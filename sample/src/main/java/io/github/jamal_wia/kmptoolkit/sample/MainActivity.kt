@@ -61,8 +61,8 @@ import kotlinx.coroutines.launch
  * that omits a transitive dependency) fails to compile or run here.
  *
  * Plus the manual-check screens: the systembars device check of RELEASING.md ([WebViewProbeActivity]), its audio device
- * checks ([AudioLabActivity]) the permission explanations ([PermissionLabActivity]) and the alarm ringing ([AlarmLabActivity]); the screens
- * of the last three live in `:sample:shared`.
+ * checks ([AudioLabActivity]), the permission explanations ([PermissionLabActivity]) and the alarm ringing
+ * ([AlarmLabActivity]); the screens of the last three live in `:sample:shared`.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

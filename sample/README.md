@@ -14,7 +14,8 @@ only: `kmptoolkit-permission` has no desktop target.
 The *Alarm ringing* button (Android), or *Alarms* at the top of the iOS host, opens a screen over
 `kmptoolkit-scheduler` and `kmptoolkit-scheduler-ringing`: two alarms with a chosen delay and options, stop, snooze,
 cancel, readiness, the alarm permissions and an event log that outlives the process. Android also shows the built-in
-ringing screen, restyled for the light and the dark theme; iOS adds what only AlarmKit has. The manifest permissions and
+ringing screen, restyled for the light and the dark theme; iOS adds what only AlarmKit has. A reboot drops the alarms: the sample stores none, while a real app
+must [schedule them again](../docs/kmptoolkit-scheduler-ringing/03-guide.md#android-after-a-reboot). The manifest permissions and
 `Info.plist` keys it needs are the sample's own: the libraries declare none. Android and iOS only.
 
 ## Desktop

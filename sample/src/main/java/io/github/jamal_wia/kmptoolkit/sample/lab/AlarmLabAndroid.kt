@@ -28,7 +28,12 @@ import kotlin.time.Duration.Companion.seconds
 internal val ANDROID_ALARM_FLAGS: List<String> =
     listOf("limit-stop-30s", "limit-snooze-30s", "silent", "broken-sound", "fade-in-20s", "no-vibration", "no-screen")
 
-/** The scheduler and the ringing of the sample, built in `Application.onCreate`. */
+/**
+ * The scheduler and the ringing of the sample, built in `Application.onCreate`.
+ *
+ * The sample keeps no list of its alarms, so a reboot drops them. A real app stores them and schedules them again: see
+ * "Android: after a reboot" in docs/kmptoolkit-scheduler-ringing/03-guide.md.
+ */
 internal class AlarmLabAndroid(application: Application) {
 
     private val preferences: SharedPreferences =
@@ -53,7 +58,7 @@ internal class AlarmLabAndroid(application: Application) {
             val flags: Set<String> = labFlags(alarm)
             labPresentation(alarm.id, flags, androidOptions(flags))
         },
-        listener = { event: AlarmRingingEvent -> log.add("$event".take(EVENT_LENGTH)) },
+        listener = { event: AlarmRingingEvent -> log.add(describe(event)) },
     )
 
     val lab: AlarmLab
@@ -67,7 +72,8 @@ internal class AlarmLabAndroid(application: Application) {
                 PendingIntent.getActivity(
                     application,
                     0,
-                    Intent(application, AlarmLabActivity::class.java),
+                    Intent(application, AlarmLabActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                     PendingIntent.FLAG_IMMUTABLE,
                 )
             },
@@ -94,3 +100,10 @@ private fun androidOptions(flags: Set<String>): AndroidRingOptions = AndroidRing
 
 private const val LOG_KEY: String = "events"
 private const val EVENT_LENGTH: Int = 200
+
+/** `Snoozed` starts with the whole armed alarm, which would push what matters out of the line. */
+private fun describe(event: AlarmRingingEvent): String = if (event is AlarmRingingEvent.Snoozed) {
+    "Snoozed(id=${event.id}, untilEpochMillis=${event.untilEpochMillis}, result=${event.result})"
+} else {
+    "$event".take(EVENT_LENGTH)
+}

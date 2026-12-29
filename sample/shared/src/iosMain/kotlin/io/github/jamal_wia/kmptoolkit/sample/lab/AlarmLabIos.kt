@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import io.github.jamal_wia.kmptoolkit.permission.CommonPermission
 import io.github.jamal_wia.kmptoolkit.permission.IosAlarmAuthorization
 import io.github.jamal_wia.kmptoolkit.permission.IosAlarmAuthorizationStatus
@@ -133,7 +132,7 @@ internal fun IosAlarmLabScreen() {
 
 @Composable
 private fun AlarmKitPanel(id: String, flags: Set<String>) {
-    val scope: CoroutineScope = rememberCoroutineScope()
+    val scope: CoroutineScope = iosAlarmLab.scope
     val authorization: AlarmKitAuthorization? by remember { ringing.authorization }.collectAsState(null)
     val alarms: List<AlarmKitAlarmState>? by remember { ringing.alarms }.collectAsState(null)
 
@@ -194,6 +193,8 @@ private fun inTwoMinutes(weekly: Boolean): AlarmKitSchedule.Daytime {
 
 /** Arms stop-only alarms a day ahead until AlarmKit refuses one. */
 private suspend fun findLimit() {
+    // Alarms of an earlier search would fill the limit and be forgotten by the new count.
+    cancelLimitAlarms()
     val defaults: NSUserDefaults = NSUserDefaults.standardUserDefaults
     var accepted = 0
     var answer: AlarmClockUnavailable? = null

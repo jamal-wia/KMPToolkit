@@ -14,7 +14,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -34,6 +33,8 @@ import io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingSnooze
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,10 +52,24 @@ private const val LOG_LIMIT: Int = 300
 private val ALARM_IDS: List<String> = listOf("lab-a", "lab-b")
 
 private val DELAYS: List<Pair<String, Int>> =
-    listOf("1 s" to 1, "15 s" to 15, "1 min" to 60, "3 min" to 180, "10 min" to 600)
+    listOf("1 s" to 1, "15 s" to 15, "1 min" to 60, "3 min" to 180, "10 min" to 600, "1 h" to 3_600, "8 h" to 28_800)
 
 private val FLAGS: List<String> =
     listOf("snooze", "long-texts", "blank-stop-label", "tint-light", "tint-dark", "standard-delivery", "fail-no-fallback")
+
+/** Options of which only one can apply: choosing one drops the others of its group. */
+private val EXCLUSIVE_FLAGS: List<Set<String>> = listOf(
+    setOf("tint-light", "tint-dark"),
+    setOf("limit-stop-30s", "limit-snooze-30s"),
+    setOf("silent", "broken-sound"),
+    setOf("custom-button", "bad-intent"),
+)
+
+private fun toggled(flags: Set<String>, flag: String, on: Boolean): Set<String> {
+    if (!on) return flags - flag
+    val others: Set<String> = EXCLUSIVE_FLAGS.firstOrNull { flag in it }.orEmpty()
+    return flags - others + flag
+}
 
 public fun labNowMillis(): Long = Clock.System.now().toEpochMilliseconds()
 
@@ -90,12 +105,20 @@ public class AlarmLabLog(stored: String, private val save: (String) -> Unit) {
         val time: String = listOf(seconds / 3600, seconds / 60 % 60, seconds % 60)
             .joinToString(":") { it.toString().padStart(2, '0') }
         state.update { (listOf("$time UTC  $text") + it).take(LOG_LIMIT) }
-        save(state.value.joinToString("\n"))
+        persist()
     }
 
     public fun clear() {
         state.value = emptyList()
-        save("")
+        persist()
+    }
+
+    /** Lines arrive from several threads: whoever saves last checks that what it saved is still the newest list. */
+    private fun persist() {
+        do {
+            val saved: List<String> = state.value
+            save(saved.joinToString("\n"))
+        } while (saved !== state.value)
     }
 }
 
@@ -104,7 +127,10 @@ public class AlarmLab(
     public val scheduler: AlarmScheduler,
     public val ringing: AlarmRinging,
     public val log: AlarmLabLog,
-)
+) {
+    /** The buttons work in this scope, not the composition's: a rotation must not cancel a `schedule` half-way. */
+    public val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+}
 
 /**
  * The alarm ringing screen.
@@ -125,7 +151,7 @@ public fun AlarmLabScreen(
     var delaySeconds: Int by rememberSaveable { mutableStateOf(15) }
     var chosen: String by rememberSaveable { mutableStateOf("snooze") }
     val flags: Set<String> = chosen.split(',').filter { it.isNotEmpty() }.toSet()
-    val scope: CoroutineScope = rememberCoroutineScope()
+    val scope: CoroutineScope = lab.scope
 
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
@@ -141,14 +167,19 @@ public fun AlarmLabScreen(
         Buttons { DELAYS.forEach { (label, value) -> Switch(label, delaySeconds == value) { delaySeconds = value } } }
         Buttons {
             (FLAGS + platformFlags).forEach { flag: String ->
-                Switch(flag, flag in flags) { on -> chosen = (if (on) flags + flag else flags - flag).joinToString(",") }
+                Switch(flag, flag in flags) { on -> chosen = toggled(flags, flag, on).joinToString(",") }
             }
         }
         Buttons {
             Action("Schedule") {
                 scope.launch {
-                    val result = lab.scheduler.schedule(labAlarm(id, delaySeconds, flags))
-                    lab.log.add("schedule $id in $delaySeconds s: $result")
+                    val answer: String = try {
+                        "${lab.scheduler.schedule(labAlarm(id, delaySeconds, flags))}"
+                    } catch (refused: IllegalArgumentException) {
+                        // A wrong platform option, such as an iOS intent of another type, is a programming error.
+                        "${refused.message}"
+                    }
+                    lab.log.add("schedule $id in $delaySeconds s: $answer")
                 }
             }
             Action("Stop") { scope.launch { lab.ringing.stop(id); lab.log.add("stop $id") } }
