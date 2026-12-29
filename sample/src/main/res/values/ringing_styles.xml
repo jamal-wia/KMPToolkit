@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Restyles the built-in ringing screen of kmptoolkit-scheduler-ringing: light here, dark in values-night. -->
+    <style name="KMPToolkitRingingScreen" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

@@ -99,7 +99,7 @@ public fun PermissionLabScreen(
 }
 
 @Composable
-private fun ScenarioPanel(scenario: PermissionScenario, permissions: PermissionController, policy: ExplanationPolicy) {
+internal fun ScenarioPanel(scenario: PermissionScenario, permissions: PermissionController, policy: ExplanationPolicy) {
     val flow: PermissionRequestFlow =
         rememberPermissionRequestFlow(scenario.permission, permissions, policy, scenario.requiresFullAccess)
     val state: PermissionFlowState by flow.state.collectAsState()

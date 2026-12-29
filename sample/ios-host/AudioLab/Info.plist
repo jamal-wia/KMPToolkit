@@ -27,6 +27,9 @@
 	<!-- Compose Multiplatform refuses to start on a ProMotion phone without it. -->
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<!-- The alarm screen: without it AlarmKit arms nothing. -->
+	<key>NSAlarmKitUsageDescription</key>
+	<string>The sample rings the alarms you schedule.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Audio Lab records the microphone for the device checks.</string>
 	<!-- The permission explanation screen asks for these. -->

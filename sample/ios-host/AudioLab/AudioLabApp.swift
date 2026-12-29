@@ -3,6 +3,10 @@ import SwiftUI
 
 @main
 struct AudioLabApp: App {
+    init() {
+        registerAlarmIntents()
+    }
+
     var body: some Scene {
         WindowGroup { LabView().ignoresSafeArea() }
     }

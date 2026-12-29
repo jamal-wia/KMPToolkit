@@ -1,6 +1,6 @@
 // Not published, and deliberately not named kmptoolkit-*: the BOM must not list it. The multiplatform half of :sample —
 // the Audio Lab screen (plan F3), the hand-run device checks of the audio capture release, and the permission
-// explanation screen (Android and iOS only). Android runs them from the
+// explanation and alarm ringing screens (Android and iOS only). Android runs them from the
 // :sample app, the desktop from this module's `run` task, iOS from the sample/ios-host Xcode project.
 //
 // A module of its own because AGP 9 does not let the Android application plugin share a module with the Kotlin
@@ -36,6 +36,12 @@ kotlin {
         target.binaries.framework(listOf(NativeBuildType.DEBUG)) {
             baseName = "SampleShared"
             isStatic = true
+            // The host app builds AlarmKitOptions with its own App Intents in Swift.
+            if (usePublishedArtifacts) {
+                export("io.github.jamal-wia:kmptoolkit-scheduler-ringing:$publishedVersion")
+            } else {
+                export(project(":kmptoolkit-scheduler-ringing"))
+            }
         }
         target.compilations.configureEach {
             compileTaskProvider.configure {
@@ -51,12 +57,17 @@ kotlin {
     applyDefaultHierarchyTemplate()
 
     sourceSets {
-        // Android and iOS: the permission screen. kmptoolkit-permission has no desktop target.
+        // Android and iOS: the permission and alarm screens. Neither module has a desktop target.
         val mobileMain = create("mobileMain") {
             dependsOn(commonMain.get())
             dependencies {
                 implementation(libs.compose.runtime.saveable)
-                // api: the Android application builds the controller and names the catalog entries.
+                // api: the Android application builds the controller, the scheduler and the ringing.
+                if (usePublishedArtifacts) {
+                    api("io.github.jamal-wia:kmptoolkit-scheduler-ringing:$publishedVersion")
+                } else {
+                    api(project(":kmptoolkit-scheduler-ringing"))
+                }
                 if (usePublishedArtifacts) {
                     api("io.github.jamal-wia:kmptoolkit-permission:$publishedVersion")
                     api("io.github.jamal-wia:kmptoolkit-permission-compose:$publishedVersion")

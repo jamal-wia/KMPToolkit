@@ -1,19 +1,22 @@
 # Audio Lab (iOS host)
 
 The iOS host of the Audio Lab screen (`:sample:shared`), for the audio device checks and
-the permission explanation checks (*Open permission explanations* at the top). Two targets:
+the permission explanation checks (*Permissions* at the top) and the alarm ringing screen (*Alarms*). Three targets:
 
 - `AudioLab`, the app: framework `SampleShared`, built by `:sample:shared`.
 - `AudioLabBroadcast`, the broadcast upload extension (device audio of other apps): framework `SampleBroadcast`, built by
   `:sample:broadcast`. It is separate from the screen so that the extension stays under its memory cap.
   It also writes its own WAV and FLAC files into the `broadcast` directory of the App Group (`SampleHandler.swift`).
 
-Each target runs Gradle from a build phase, so Gradle, a JDK and the Android SDK must be available to Xcode.
+- `AlarmLabWidget`, the widget extension AlarmKit needs for a snooze or a countdown: the template of the ringing
+  guide, without Kotlin. The alarm buttons' App Intents are in the app (`AlarmIntents.swift`).
+
+The first two targets run Gradle from a build phase, so Gradle, a JDK and the Android SDK must be available to Xcode.
 
 ## Run
 
 1. Open `AudioLab.xcodeproj`.
-2. On a device, choose your team in *Signing & Capabilities* for both targets. The App Group
+2. On a device, choose your team in *Signing & Capabilities* for all three targets. The App Group
    `group.io.github.jamal-wia.kmptoolkit.sample` must be registered for the team; if you use another name, change it in
    both `.entitlements` files, `SampleHandler.swift` and `IosLabPlatform.kt`.
 3. Run the `AudioLab` scheme.
