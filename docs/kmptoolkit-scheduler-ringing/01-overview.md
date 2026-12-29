@@ -21,3 +21,7 @@ built on these types. Until then, the scheduler's guide has a
 - Not a scheduler: it keeps no list of alarms, and after a reboot the app re-arms from its own.
 - Not repeating alarms: the app arms the next occurrence.
 - Not for plain reminders: `kmptoolkit-scheduler` alone is enough, and adds no components to your app.
+
+## Testing
+
+`kmptoolkit-scheduler-ringing-testing` has a fake `AlarmRinging`: see [testing](06-testing.md).
