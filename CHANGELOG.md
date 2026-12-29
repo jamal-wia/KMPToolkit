@@ -327,17 +327,28 @@ reshaped around the moments an app explains. New: alarm clocks in the scheduler,
   `FileError.NotFound`.
 - Build: the internal `kmptoolkit.swiftshim` convention plugin compiles a module's Swift sources into a static archive per iOS target and embeds it in the klib through a cinterop. It runs on a Mac only; other hosts skip it and infer the iOS ABI dump.
 - The Android artifacts depend on newer libraries, so these versions move up in your dependency graph:
-  `androidx.core` 1.20.0, `androidx.lifecycle` 2.11.1, `androidx.activity` 1.13.1 and Media3 1.11.2. The minimum
-  `compileSdk` and `minSdk` stay the same.
-- `kmptoolkit-audio-player-javafx` depends on OpenJFX 27.0.1.1 (was 27.0.1).
+  `androidx.biometric` 1.4.0 (was 1.2.0-alpha05), `androidx.core` 1.20.0, `androidx.activity` 1.13.1 and Media3 1.11.2.
+  The minimum `compileSdk` and `minSdk` stay the same.
+- `androidx.lifecycle` moves to 2.11.1, on Android and iOS.
+- `kmptoolkit-biometric` (Android): the newer `androidx.biometric` changes what your app and its users see.
+  - Your merged manifest gains `<applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (app-private, no prompt) and
+    the `androidx.startup` provider with the `lifecycle` and `profileinstaller` initializers, and
+    `ProfileInstallReceiver`.
+  - `availability()` answers `Available` during a temporary lockout that used to read `UNKNOWN` (the prompt then reports
+    the lockout), and `HARDWARE_UNAVAILABLE` where biometrics are disabled for apps; a prompt refused because of that or
+    of the sensor privacy switch reports the same.
+  - Stopping the activity with the prompt up cancels it only when the prompt is being removed for good.
+  - `BIOMETRIC_OR_DEVICE_CREDENTIAL` asks for strong biometrics on older Android versions too, and the prompt shows the
+    app icon.
+- `kmptoolkit-video-player-javafx` is compiled against OpenJFX 27.0.1.1 (was 27.0.1). The app still supplies the runtime;
+  27 or newer is supported.
 - Build: Gradle 9.9.4, Android Gradle plugin 9.5.3 and, for tests, Robolectric 4.18.1.
 
 ### Fixed
 
-- `kmptoolkit-biometric` (Android 9 and older): an app that resolved `androidx.core` 1.18 or 1.19 had no working
-  fingerprint prompt, because those versions emptied a class `androidx.biometric` 1.2.0-alpha05 relies on.
-  `androidx.core` 1.20.0 restores it and comes with `kmptoolkit-permission`, `-notification`, `-systembars` and
-  `-hardware-keys`; an app that uses none of them has to resolve `androidx.core` 1.20.0 or newer itself.
+- `kmptoolkit-biometric`: the fingerprint prompt on Android 9 and older works again, also in minified apps.
+  `androidx.biometric` 1.2.0-alpha05 relied on a class of `androidx.core` that versions 1.18 and 1.19 emptied, and R8
+  stripped its callbacks in an app compiled with `compileSdk` 37.
 - `kmptoolkit-scheduler`: the platform notes said `SCHEDULE_EXACT_ALARM` is granted on install to apps targeting API
   33+; on Android 14+ it is denied by default for most new installs.
 - `kmptoolkit-video-player-javafx` (and `kmptoolkit-audio-player-javafx`, which plays through the same engine): a speed set shortly after `play()`,

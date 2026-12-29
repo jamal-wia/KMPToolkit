@@ -6,24 +6,28 @@
 
 This module's own `AndroidManifest.xml` declares **nothing** — a repository-wide rule
 ([`docs/01-architecture.md`](../01-architecture.md#android-manifests)). But depending on it means
-depending on `androidx.biometric`, whose manifest contributes three permissions that will appear in
-your app:
+depending on `androidx.biometric` and the AndroidX libraries behind it, whose manifests contribute
+these permissions to your app:
 
-| Permission        | Why it is there                                                        |
-|-------------------|------------------------------------------------------------------------|
-| `USE_BIOMETRIC`   | required by the framework's own `BiometricPrompt` from API 28 up       |
-| `USE_FINGERPRINT` | its pre-28 predecessor, for the `minSdk 24`-to-27 range                |
-| `REORDER_TASKS`   | used by the device-credential flow to bring the task back to the front |
+| Permission | From | Why it is there |
+|---|---|---|
+| `USE_BIOMETRIC` | `androidx.biometric` | required by the framework's own `BiometricPrompt` from API 28 up |
+| `USE_FINGERPRINT` | `androidx.biometric` | its pre-28 predecessor, for the `minSdk 24`-to-27 range |
+| `<applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | `androidx.core` | app-private signature permission that guards receivers registered as not exported |
 
-All three are **install-time** permissions: they show up in your Play Store listing and app-info
-screen, and none of them triggers a runtime prompt. This module never asks the user for a
-permission.
+None of them triggers a runtime prompt, and this module never asks the user for a permission. The
+last one belongs to your app alone, and an app that already uses a current AndroidX has it.
 
-They are deliberately **not** stripped by this module with `tools:node="remove"`. `androidx.biometric`
-genuinely needs them; removing one trades a line in a listing for a `SecurityException` on somebody's
-device. The module's `LibraryManifestTest` pins the set by name, so a new dependency — or an
-`androidx.biometric` upgrade that starts asking for something new — fails the build rather than
-appearing in your listing unannounced.
+They are deliberately **not** stripped by this module with `tools:node="remove"`. The libraries that
+declare them need them; removing one trades a line in a manifest for a `SecurityException` on
+somebody's device. The module's `LibraryManifestTest` pins the set by name, so a new dependency, or
+an upgrade that starts asking for something new, fails the build rather than appearing in your app
+unannounced.
+
+Besides permissions, the same libraries register components of their own in your merged manifest:
+`androidx.startup.InitializationProvider` with the initializers of `androidx.lifecycle`
+(`ProcessLifecycleInitializer`) and `androidx.profileinstaller` (`ProfileInstallerInitializer`), and
+`ProfileInstallReceiver`, which only a caller holding `android.permission.DUMP` can reach.
 
 #### Keeping them out of a variant that never authenticates
 
@@ -53,9 +57,6 @@ manifest outranks `main`, so the managed variant's own declaration survives. Two
   of `BiometricGate` there instead, so the code path that would need the permission does not exist.
 - **Assert the merged manifest per variant** in a test, the same way this module asserts its own. The
   merge rules are easy to get wrong and silent when you do.
-
-Leave `REORDER_TASKS` alone unless you are sure nothing else in the app needs it; it is not specific
-to biometrics.
 
 ### Your activity must be a `FragmentActivity`
 
@@ -97,11 +98,6 @@ prompt is over, so a prompt that was showing during a rotation is not pinned by 
 Cancelling `authenticate` is safe from any thread, at any moment: a cancellation that arrives before the
 sheet has been started stops it from appearing, and one that arrives later dismisses it, with no result
 delivered. The prompt itself is always driven on the main thread.
-
-### Fingerprint on Android 9 and older needs a matching `androidx.core`
-
-There `androidx.biometric` reaches the fingerprint sensor through a class of `androidx.core` that versions 1.18 and 1.19
-left empty: with either of them the gate finds no usable sensor. Resolve `androidx.core` 1.20.0 or newer.
 
 ### Authenticator strength
 
@@ -226,8 +222,9 @@ Two consequences you can observe:
 | `BIOMETRIC_ERROR_UNSUPPORTED`                | `Unavailable(UNSUPPORTED)`             |
 | `BIOMETRIC_STATUS_UNKNOWN`, anything unknown | `Unavailable(UNKNOWN)`                 |
 
-A temporary lockout is **not** visible here — the platform reports it as `HW_UNAVAILABLE` at query
-time. It only becomes `LOCKED_OUT` through an authentication attempt.
+A temporary lockout is **not** reported here as such: the query can answer `Available` or
+`HARDWARE_UNAVAILABLE` while the sensor is locked. It becomes `LOCKED_OUT` through an authentication
+attempt.
 
 ### `BiometricPrompt` error mapping
 

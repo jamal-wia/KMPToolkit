@@ -29,8 +29,8 @@ class LibraryManifestTest {
             ?.toList()
             ?: emptyList()
 
-        // The test harness adds REORDER_TASKS and a per-package receiver permission; neither reaches
-        // a consumer, because the test application is never published.
+        // REORDER_TASKS comes from the test harness and reaches no consumer. The per-package receiver
+        // permission is androidx.core's own app-private one, which a consumer does get.
         assertEquals(
             emptyList(),
             declared.filterNot {

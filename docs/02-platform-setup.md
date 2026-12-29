@@ -43,6 +43,7 @@ automatically.
 
 Most modules need no setup beyond constructing them where you need them. Where a module does need
 one-time initialization (for example, registering a platform callback at app launch), that is
-called out explicitly in the module's `02-getting-started.md` — there is no implicit
+called out explicitly in the module's `02-getting-started.md` — the toolkit's own code does no implicit
 auto-initialization via a content provider, app-start library, or similar mechanism, so a missing
-initialization step fails loudly rather than silently doing nothing.
+initialization step fails loudly rather than silently doing nothing. AndroidX libraries that some
+modules depend on do register `androidx.startup` initializers of their own in your merged manifest.
