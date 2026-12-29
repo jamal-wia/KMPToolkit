@@ -43,7 +43,7 @@ internal object PlatformAudioEnginePort : AudioEnginePort {
     override fun open(onConfigurationChange: () -> Unit): AudioEngineInstance =
         PlatformAudioEngineInstance {
             // Never on the posting thread: the system forbids tearing the engine down from there.
-            dispatch_async(queue) { marked { runCatching(onConfigurationChange) } }
+            dispatch_async(queue) { marked { val _ = runCatching(onConfigurationChange) } }
         }
 
     override fun observeMediaServicesReset(onReset: () -> Unit) {
@@ -52,7 +52,7 @@ internal object PlatformAudioEnginePort : AudioEnginePort {
             AVAudioSessionMediaServicesWereResetNotification,
             null,
             null,
-        ) { _: NSNotification? -> dispatch_async(queue) { marked { runCatching(onReset) } } }
+        ) { _: NSNotification? -> dispatch_async(queue) { marked { val _ = runCatching(onReset) } } }
     }
 
     private inline fun marked(block: () -> Unit) {

@@ -209,7 +209,7 @@ fun main() {
         Verdict("SMOKE-RESULT: FAIL ${e::class.java.name}: ${e.message}", ok = false)
     } finally {
         // Release is idempotent: this covers a player whose engine never ran and a creation that threw half-way.
-        created.forEach { player: AudioPlayer -> runCatching { bounded("release") { player.release() } } }
+        created.forEach { player: AudioPlayer -> val _ = runCatching { bounded("release") { player.release() } } }
         directory.deleteRecursively()
     }
     println(verdict.line)

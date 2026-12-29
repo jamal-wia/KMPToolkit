@@ -188,7 +188,7 @@ internal class DefaultAudioEngineHost(private val port: AudioEnginePort) : Audio
             client.onAttach(engine)
         } catch (failure: Throwable) {
             if (switching) {
-                if (voiceProcessing) runCatching { switchVoiceProcessing(engine, false) }
+                if (voiceProcessing) { val _ = runCatching { switchVoiceProcessing(engine, false) } }
                 // The engine was stopped for the switch, whether or not it took.
                 tellConfigurationChanged(engine)
             }
@@ -213,8 +213,8 @@ internal class DefaultAudioEngineHost(private val port: AudioEnginePort) : Audio
         val engine: AudioEngineInstance = instance ?: return
         instance = null
         voiceProcessing = false
-        runCatching { if (engine.isRunning) engine.stop() }
-        runCatching { engine.close() }
+        val _ = runCatching { if (engine.isRunning) engine.stop() }
+        val _ = runCatching { engine.close() }
     }
 
     // A player's request takes effect only next to an input: with none there is no echo to cancel, and
@@ -233,7 +233,7 @@ internal class DefaultAudioEngineHost(private val port: AudioEnginePort) : Audio
         val engine: AudioEngineInstance = instance ?: return
         if (engine.isRunning || leases.none { it.wantsRunning }) return
         runCatching { engine.start() }.onFailure { failure: Throwable ->
-            leases.filter { it.wantsRunning }.forEach { runCatching { it.client.onEngineFailed(failure) } }
+            leases.filter { it.wantsRunning }.forEach { val _ = runCatching { it.client.onEngineFailed(failure) } }
         }
     }
 
@@ -249,7 +249,7 @@ internal class DefaultAudioEngineHost(private val port: AudioEnginePort) : Audio
             // A callback may release leases, and the last release drops the engine.
             if (lease === except || lease !in leases) return@forEach
             runCatching { lease.client.onConfigurationChange(engine) }
-                .onFailure { runCatching { lease.client.onEngineFailed(it) } }
+                .onFailure { val _ = runCatching { lease.client.onEngineFailed(it) } }
         }
     }
 
@@ -260,8 +260,8 @@ internal class DefaultAudioEngineHost(private val port: AudioEnginePort) : Audio
         // Emptied first: a client may attach again from its callback.
         val dead: List<Lease> = leases.toList()
         leases.clear()
-        runCatching { engine.close() }
-        dead.forEach { runCatching { it.client.onEngineFailed(AudioEngineResetException()) } }
+        val _ = runCatching { engine.close() }
+        dead.forEach { val _ = runCatching { it.client.onEngineFailed(AudioEngineResetException()) } }
     }
 
     private inner class Lease(val client: AudioEngineClient) : AudioEngineLease {
@@ -299,19 +299,19 @@ internal class DefaultAudioEngineHost(private val port: AudioEnginePort) : Audio
                 if (!leases.remove(this)) return@onQueue
                 val engine: AudioEngineInstance = instance ?: return@onQueue
                 val wasRunning: Boolean = engine.isRunning
-                runCatching { client.onDetach(engine) }
+                val _ = runCatching { client.onDetach(engine) }
                 if (leases.isEmpty()) {
                     close()
                     return@onQueue
                 }
                 if (voiceProcessing && !wantsVoiceProcessing(leases)) {
-                    runCatching { switchVoiceProcessing(engine, false) }
+                    val _ = runCatching { switchVoiceProcessing(engine, false) }
                     tellConfigurationChanged(engine)
                     // A callback may have released the remaining leases.
                     if (instance !== engine) return@onQueue
                 }
                 if (leases.none { it.wantsRunning }) {
-                    if (engine.isRunning) runCatching { engine.stop() }
+                    if (engine.isRunning) { val _ = runCatching { engine.stop() } }
                 } else if (wasRunning) {
                     restart()
                 }

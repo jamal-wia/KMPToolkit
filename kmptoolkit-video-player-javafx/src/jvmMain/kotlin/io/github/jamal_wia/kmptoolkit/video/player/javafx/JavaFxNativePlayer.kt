@@ -58,7 +58,7 @@ internal object JavaFxHost : FxHost {
     override fun offFx(block: () -> Unit) {
         if (!RUNS_ON_WINDOWS) return block()
         // A daemon thread: the wait it carries must not keep the JVM alive, and a failure of the free is nobody to report to.
-        Thread({ runCatching(block) }, "kmptoolkit-javafx-player-dispose").apply { isDaemon = true }.start()
+        Thread({ val _ = runCatching(block) }, "kmptoolkit-javafx-player-dispose").apply { isDaemon = true }.start()
     }
 
     override fun post(block: () -> Unit) = FxThread.post(block)

@@ -48,7 +48,7 @@ internal object PlatformIosMonitor : IosMonitorPlatform {
             AudioGraph.connect(av, input, level, format)
             AudioGraph.connect(av, level, av.mainMixerNode, format)
         } catch (broken: AudioEngineException) {
-            runCatching { AudioGraph.detach(av, level) }
+            val _ = runCatching { AudioGraph.detach(av, level) }
             throw broken
         }
         level.outputVolume = gain
@@ -62,7 +62,7 @@ internal object PlatformIosMonitor : IosMonitorPlatform {
             override fun close() {
                 if (closed) return
                 closed = true
-                runCatching { AudioGraph.detach(av, level) }
+                val _ = runCatching { AudioGraph.detach(av, level) }
             }
         }
     }

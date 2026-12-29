@@ -82,7 +82,7 @@ private class CountingIdleTimerHolder(
     private var savedValue: Boolean = false
 
     override fun acquire(): IdleTimerHold {
-        holds.incrementAndGet()
+        val _ = holds.incrementAndGet()
         applySoon()
         return Hold()
     }
@@ -109,7 +109,7 @@ private class CountingIdleTimerHolder(
 
         override fun release() {
             if (!released.compareAndSet(0, 1)) return
-            holds.decrementAndGet()
+            val _ = holds.decrementAndGet()
             applySoon()
         }
     }

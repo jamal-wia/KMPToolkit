@@ -572,7 +572,7 @@ internal class AvPlayerEngine(
         // The swap comes first and is atomic: from here on no callback of that session passes its
         // "still current" check, whichever thread release() was called from.
         val released: Session? = withCallbackLock {
-            releases.incrementAndFetch()
+            val _ = releases.incrementAndFetch()
             session.getAndUpdate { null }
         }
         // Ends a load still waiting for its body (the main queue may not be turning); after the count above, so a load
@@ -754,11 +754,11 @@ internal class AvPlayerEngine(
             block()
             return
         }
-        queued.incrementAndFetch()
+        val _ = queued.incrementAndFetch()
         dispatch_async(dispatch_get_main_queue()) {
             // Uncounted before it runs: a call made from inside it comes after it anyway, and only what is
             // still queued may hold that call back.
-            queued.decrementAndFetch()
+            val _ = queued.decrementAndFetch()
             block()
         }
     }

@@ -661,11 +661,11 @@ internal class AvPlayerVideoEngine(
             block()
             return
         }
-        queued.incrementAndFetch()
+        val _ = queued.incrementAndFetch()
         dispatch_async(dispatch_get_main_queue()) {
             // Uncounted before it runs: a call made from inside it comes after it anyway, and only
             // what is still queued may hold that call back.
-            queued.decrementAndFetch()
+            val _ = queued.decrementAndFetch()
             block()
         }
     }

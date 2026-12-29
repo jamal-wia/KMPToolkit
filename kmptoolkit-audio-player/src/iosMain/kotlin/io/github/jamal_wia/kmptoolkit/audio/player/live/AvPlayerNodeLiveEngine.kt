@@ -239,7 +239,7 @@ internal class AvPlayerNodeLiveEngine(
             }
         } ?: return
         current.observer?.cancel()
-        runCatching { current.lease?.release() }
+        val _ = runCatching { current.lease?.release() }
         current.lease = null
         current.hold?.release()
         current.hold = null

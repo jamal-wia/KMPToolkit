@@ -102,7 +102,7 @@ internal object PlatformIosLive : IosLivePlatform {
         try {
             AudioGraph.connect(av, player, av.mainMixerNode, playback)
         } catch (broken: AudioEngineException) {
-            runCatching { AudioGraph.detach(av, player) }
+            val _ = runCatching { AudioGraph.detach(av, player) }
             throw broken
         }
         player.volume = volume
@@ -135,8 +135,8 @@ internal object PlatformIosLive : IosLivePlatform {
             override fun close() {
                 if (closed) return
                 closed = true
-                runCatching { AudioGraph.stop(player) }
-                runCatching { AudioGraph.detach(av, player) }
+                val _ = runCatching { AudioGraph.stop(player) }
+                val _ = runCatching { AudioGraph.detach(av, player) }
             }
         }
     }
