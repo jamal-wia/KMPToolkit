@@ -591,7 +591,9 @@ class AlarmRingActivityTest {
         service.get().onStartCommand(start, 0, 1)
         ring.run()
 
-        assertNull(RecordingShadowService.foregrounded.single().fullScreenIntent)
+        // Robolectric reports one start twice from API 34, where one override calls the other.
+        assertTrue(RecordingShadowService.foregrounded.isNotEmpty())
+        assertTrue(RecordingShadowService.foregrounded.all { it.fullScreenIntent == null })
     }
 
     @Test
