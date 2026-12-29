@@ -63,6 +63,7 @@ class LibraryConventionPlugin : Plugin<Project> {
 
             extensions.configure<KotlinMultiplatformExtension> {
                 explicitApi()
+                ignoreUnusedResultsInTests(this)
 
                 // The plugin creates exactly one Android target, named `android`, as it is applied;
                 // the module's own `kotlin { android { } }` block then only adds the namespace.
