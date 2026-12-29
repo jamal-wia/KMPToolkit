@@ -53,8 +53,8 @@ class LibraryManifestTest {
      * including one arriving from a dependency rather than from this module's own manifest.
      *
      * It cannot assert an empty list: the manifest merged for a Robolectric run also carries the
-     * test harness's own permissions, which are not in the published artifact. Everything outside
-     * that known set would reach a consumer, so subtracting it keeps the assertion total rather
+     * test harness's permission and `androidx.core`'s app-private one. Everything outside that known
+     * set would reach a consumer unannounced, so subtracting it keeps the assertion total rather
      * than a list of guesses. If this fails after a dependency upgrade, the right response is to
      * decide whether the new permission is acceptable, pin it here, and document it in
      * `05-platform-notes.md` — not to widen the set quietly.
@@ -76,9 +76,9 @@ class LibraryManifestTest {
         val TEST_HARNESS_PERMISSIONS: Set<String> = setOf("android.permission.REORDER_TASKS")
 
         /**
-         * Synthesised by AGP for the **test** application only, prefixed with the test package.
-         * It exists so a locally registered receiver in an instrumented run is not exported; it is
-         * not in the published artifact and never reaches a consumer.
+         * `androidx.core`'s app-private signature permission, prefixed with the application id (here
+         * the test package). It guards receivers registered as not exported, and a consumer of this
+         * module gets it in their own manifest.
          */
         const val DYNAMIC_RECEIVER_PERMISSION: String = "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
     }

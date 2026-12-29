@@ -45,9 +45,9 @@ internal fun supportsCombinedAuthenticators(): Boolean = Build.VERSION.SDK_INT >
 /**
  * Translates a `BiometricManager.canAuthenticate` status into this module's vocabulary.
  *
- * `BIOMETRIC_ERROR_HW_UNAVAILABLE` covers both a busy sensor and a temporary lockout — the platform
- * does not separate them at query time — so it maps to [BiometricUnavailability.HARDWARE_UNAVAILABLE]
- * and the lockout only becomes visible through [mapAuthenticationError]. An unrecognised status is
+ * A temporary lockout is not reported as such at query time: `androidx.biometric` answers success or
+ * `BIOMETRIC_ERROR_HW_UNAVAILABLE`, and the lockout only becomes visible through
+ * [mapAuthenticationError]. An unrecognised status is
  * [BiometricUnavailability.UNKNOWN] rather than an exception: a future Android adding a status must
  * not crash an app built against this version.
  */
