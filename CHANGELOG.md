@@ -326,9 +326,18 @@ reshaped around the moments an app explains. New: alarm clocks in the scheduler,
   sound, and a file that was deleted or replaced during the recording is reported `complete = false` with
   `FileError.NotFound`.
 - Build: the internal `kmptoolkit.swiftshim` convention plugin compiles a module's Swift sources into a static archive per iOS target and embeds it in the klib through a cinterop. It runs on a Mac only; other hosts skip it and infer the iOS ABI dump.
+- The Android artifacts depend on newer libraries, so these versions move up in your dependency graph:
+  `androidx.biometric` 1.4.0 (was 1.2.0-alpha05; it brings `androidx.fragment` 1.6.2), `androidx.core` 1.20.0,
+  `androidx.lifecycle` 2.11.1, `androidx.activity` 1.13.1 and Media3 1.11.2. The minimum `compileSdk` and `minSdk` stay
+  the same.
+- `kmptoolkit-audio-player-javafx` depends on OpenJFX 27.0.1.1 (was 27.0.1).
+- Build: Gradle 9.9.4, Android Gradle plugin 9.5.3 and, for tests, Robolectric 4.18.1.
 
 ### Fixed
 
+- `kmptoolkit-biometric` (Android 9 and older): in an app that also resolved `androidx.core` 1.18 or 1.19, the
+  fingerprint prompt had no working sensor access behind it, because those versions of `androidx.core` emptied the class
+  `androidx.biometric` 1.2.0-alpha05 relied on. `androidx.biometric` 1.4.0 carries its own.
 - `kmptoolkit-scheduler`: the platform notes said `SCHEDULE_EXACT_ALARM` is granted on install to apps targeting API
   33+; on Android 14+ it is denied by default for most new installs.
 - `kmptoolkit-video-player-javafx` (and `kmptoolkit-audio-player-javafx`, which plays through the same engine): a speed set shortly after `play()`,

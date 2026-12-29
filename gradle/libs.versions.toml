@@ -18,11 +18,11 @@ coroutines = "1.11.0"
 datetime = "0.8.0"
 
 # --- AndroidX (consumed by kmptoolkit-platform, -permission, -notification, -biometric, -uploader, sample) ---
-coreKtx = "1.19.1"
+coreKtx = "1.20.0"
 androidxMedia = "1.8.0"
-lifecycleRuntimeKtx = "2.11.0"
-activityCompose = "1.13.0"
-biometric = "1.2.0-alpha05"
+lifecycleRuntimeKtx = "2.11.1"
+activityCompose = "1.13.1"
+biometric = "1.4.0"
 workRuntime = "2.12.0"
 
 # --- Persistence (kmptoolkit-uploader-sqldelight) ---
@@ -40,16 +40,16 @@ composeBom = "2026.09.00"
 junit = "4.13.2"
 androidxTestExtJunit = "1.3.0"
 espressoCore = "3.7.0"
-robolectric = "4.17"
+robolectric = "4.18.1"
 
 # Video: Media3 (Android engine of kmptoolkit-video-player), VLCJ (GPL-3, desktop engine in
 # kmptoolkit-video-player-vlcj only), OpenJFX (GPL-2 + Classpath Exception, desktop engine in
 # kmptoolkit-video-player-javafx only, compileOnly — the app supplies the runtime). 27 needs JDK 25+
 # (it is compiled with `--release 25`); the suite requires current toolchains, so the older
 # 21 / JDK 17+ line is no longer the baseline.
-media3 = "1.11.1"
+media3 = "1.11.2"
 vlcj = "4.12.1"
-openjfx = "27.0.1"
+openjfx = "27.0.1.1"
 
 # JNA core (jna-jpms), for kmptoolkit-storage-jna only: the JDK 21 binding of the desktop secure store. It MUST equal
 # the JNA version vlcj 4.12.1 resolves (through vlcj-natives 4.12.0, which pins 5.16.0), so an app that also uses
