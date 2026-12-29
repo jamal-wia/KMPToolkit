@@ -161,11 +161,15 @@ internal class RingCore(
 
     private fun add(ring: Ring): StartOutcome {
         val old: Ring? = state.value.find(ring.id)
-        state.update { it.started(ring) }
-        if (old == null || old.alarm.fireAtEpochMillis != ring.alarm.fireAtEpochMillis) {
-            limits.remove(ring.id)?.cancel()
-            ring.behaviour.deadline?.let { startLimit(ring.id, it) }
+        if (old != null && old.alarm.fireAtEpochMillis == ring.alarm.fireAtEpochMillis) {
+            // The limit keeps running, so the ring keeps saying what that limit is.
+            val kept: Ring = ring.copy(behaviour = ring.behaviour.copy(deadline = old.behaviour.deadline))
+            state.update { it.started(kept) }
+            return StartOutcome.Updated(kept)
         }
+        state.update { it.started(ring) }
+        limits.remove(ring.id)?.cancel()
+        ring.behaviour.deadline?.let { startLimit(ring.id, it) }
         return if (old == null) StartOutcome.Started(ring) else StartOutcome.Updated(ring)
     }
 

@@ -278,6 +278,20 @@ class RingCoreTest {
     }
 
     @Test
+    fun aRepeatedDeliveryKeepsTheRunningLimitInTheRingToo() = runTest {
+        val core: RingCore = core()
+        val limit = RingDeadline(1.minutes, RingDeadline.Action.Stop)
+        core.fire(alarm("a"), limit = limit)
+
+        core.fire(alarm("a"), limit = RingDeadline(5.minutes, RingDeadline.Action.Snooze))
+
+        assertEquals(limit, core.ringing.value.rings.single().behaviour.deadline)
+        advanceTimeBy(1.minutes + 1.seconds)
+        assertEquals(emptyList(), core.ids())
+        assertEquals(emptyList(), recording.scheduleCalls)
+    }
+
+    @Test
     fun aNewOccurrenceBringsItsOwnLimit() = runTest {
         val core: RingCore = core()
         core.fire(alarm("a"), limit = RingDeadline(10.minutes, RingDeadline.Action.Stop))

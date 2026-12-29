@@ -64,10 +64,13 @@ class RingCoreModelTest {
                         core.start(fired, { presentation() }, { behaviour })
                         val original: String = fired.id.removeSuffix("#snooze")
                         val old: Expected? = ringing[original]
-                        val endsAt: Long? =
-                            if (old != null && old.fireAt == fired.fireAtEpochMillis) old.endsAt
-                            else behaviour.deadline?.let { currentTime + it.after.inWholeMilliseconds }
-                        ringing[original] = Expected(fired.fireAtEpochMillis, behaviour, endsAt)
+                        ringing[original] = if (old != null && old.fireAt == fired.fireAtEpochMillis) {
+                            // A repeated delivery: everything new but the limit that is running.
+                            old.copy(behaviour = behaviour.copy(deadline = old.behaviour.deadline))
+                        } else {
+                            val endsAt: Long? = behaviour.deadline?.let { currentTime + it.after.inWholeMilliseconds }
+                            Expected(fired.fireAtEpochMillis, behaviour, endsAt)
+                        }
                     }
                 }
 
