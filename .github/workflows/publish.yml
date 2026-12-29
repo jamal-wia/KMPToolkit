@@ -10,18 +10,19 @@ concurrency:
 
 jobs:
   publish:
-    # Pinned rather than macos-latest, so the Xcode selected below is known to be installed.
-    runs-on: macos-26
+    # The image that carries Xcode 27. Pinned by that label rather than macos-latest, so the Xcode selected below is
+    # known to be installed.
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # Kotlin/Native 2.4.x supports Xcode 26.4; the image's default Xcode is newer than that.
-      - name: Select Xcode 26.4.1
-        run: sudo xcode-select -s /Applications/Xcode_26.4.1.app
+      # Kotlin/Native 2.5.0 supports Xcode 27.0; the image's default Xcode is newer than that.
+      - name: Select Xcode 27.0
+        run: sudo xcode-select -s /Applications/Xcode_27.app
 
-      # The JDK the Gradle daemon runs on (gradle/gradle-daemon-jvm.properties). The macos-26 image
+      # The JDK the Gradle daemon runs on (gradle/gradle-daemon-jvm.properties). The xcode-27 image
       # ships Temurin 21 preinstalled (JAVA_HOME_21_arm64), so nothing is downloaded: a download step
       # (actions/setup-java) fetches the JDK from GitHub Releases and fails whenever that service does.
       - name: Use the preinstalled JDK 21
@@ -35,7 +36,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
 
       # The wrapper downloads its distribution through services.gradle.org, which redirects to GitHub
-      # Releases and fails whenever that service does. The macos-26 image ships Gradle preinstalled;
+      # Releases and fails whenever that service does. The xcode-27 image ships Gradle preinstalled;
       # use it when it is exactly the wrapper's version, and fall back to the wrapper otherwise.
       - name: Pick the Gradle launcher
         run: |
@@ -53,8 +54,32 @@ jobs:
       - name: Check public API surface
         run: $GRADLE checkKotlinAbi --no-configuration-cache
 
-      # No test step: the full test suite is run locally before a release is cut (RELEASING.md step 1),
-      # so the workflow only publishes.
+      # The ringing module carries compiled Swift, and nothing that publishing runs links it: a static Kotlin
+      # framework links even when a library is missing. So link a test binary, which is a real link, require the
+      # iOS 26 frameworks to be weak (an app must launch below iOS 26), and run the module's iOS simulator tests.
+      # A failure here stops the release before anything is published.
+      - name: Check that the Swift shim links
+        run: |
+          $GRADLE :kmptoolkit-scheduler-ringing:linkDebugTestIosArm64 \
+            :kmptoolkit-scheduler-ringing:iosSimulatorArm64Test --no-configuration-cache
+          otool -l kmptoolkit-scheduler-ringing/build/bin/iosArm64/debugTest/test.kexe > "$RUNNER_TEMP/load-commands.txt"
+          awk '
+            $1 == "cmd" { command = $2 }
+            $1 == "name" && $2 ~ /\/(AlarmKit|AppIntents|ActivityKit)\.framework\// {
+              print command, $2
+              found++
+              if (command != "LC_LOAD_WEAK_DYLIB") strong = 1
+            }
+            END {
+              if (found != 3 || strong) {
+                print "AlarmKit, AppIntents and ActivityKit must each be linked, and weakly"
+                exit 1
+              }
+            }
+          ' "$RUNNER_TEMP/load-commands.txt"
+
+      # The full test suite is run locally before a release is cut (RELEASING.md step 1), so beyond the link
+      # check above the workflow only publishes.
       - name: Publish to Maven Central
         run: $GRADLE publishAndReleaseToMavenCentral --no-configuration-cache
         env:
