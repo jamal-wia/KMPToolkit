@@ -219,7 +219,8 @@ class AlarmRingActivityTest {
         ring.ring(alarm("b"))
         val heard = CompletableDeferred<Unit>()
         ring.listening = { if (it is AlarmRingingEvent.Stopped) heard.await() }
-        val screen: ActivityController<AlarmRingActivity> = ring.open(ring.front().fullScreenIntent)
+        val screen: ActivityController<AlarmRingActivity> =
+            ring.open(requireNotNull(ring.posted("b")).fullScreenIntent)
 
         screen.press(ring, "stop")
         settle(ring)
@@ -240,7 +241,7 @@ class AlarmRingActivityTest {
         ring.ring(alarm("b"))
         assertEquals("b", screen.texts().first())
 
-        screen.newIntent(shadowOf(requireNotNull(ring.posted("a")).contentIntent).savedIntent)
+        screen.newIntent(shadowOf(ring.front().contentIntent).savedIntent)
         ring.run()
         assertEquals("a", screen.texts().first())
 
@@ -298,7 +299,7 @@ class AlarmRingActivityTest {
         ring.titles()
         ring.ring(alarm("a"))
         ring.ring(alarm("b"))
-        val screen: ActivityController<AlarmRingActivity> = ring.open(requireNotNull(ring.posted("a")).contentIntent)
+        val screen: ActivityController<AlarmRingActivity> = ring.open(ring.front().contentIntent)
         assertEquals("a", screen.texts().first())
 
         screen.recreate()
@@ -568,7 +569,7 @@ class AlarmRingActivityTest {
         assertNull(ring.posted("b"))
     }
 
-    /** The screen intent of the alarm `a`, if one was ever made: its data is the id in hex. */
+    /** The screen intent of the alarm `a`, if one was made: its data is the id in hex. */
     private fun RingHarness.madeScreenIntent(): PendingIntent? = PendingIntent.getActivity(
         app,
         "a".hashCode(),
@@ -577,7 +578,9 @@ class AlarmRingActivityTest {
     )
 
     @Test
+    @Config(shadows = [FullScreenShadowNotificationManager::class, RecordingShadowService::class])
     fun aLateStartOfAnEndedAlarmOpensNoScreen() = runTest {
+        RecordingShadowService.foregrounded.clear()
         val ring = RingHarness(this)
         ring.fire()
         val start: Intent = ring.sent().single()
@@ -588,7 +591,7 @@ class AlarmRingActivityTest {
         service.get().onStartCommand(start, 0, 1)
         ring.run()
 
-        assertNull(ring.madeScreenIntent())
+        assertNull(RecordingShadowService.foregrounded.single().fullScreenIntent)
     }
 
     @Test

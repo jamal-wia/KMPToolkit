@@ -6,6 +6,7 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
@@ -29,6 +30,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowAlarmManager
 import org.robolectric.shadows.ShadowNotificationManager
+import org.robolectric.shadows.ShadowService
 
 internal const val NOTIFICATION_ID: Int = 77
 internal const val CHANNEL: String = "ring"
@@ -59,6 +61,27 @@ class FullScreenShadowNotificationManager : ShadowNotificationManager() {
 
     companion object {
         var allowed: Boolean = true
+    }
+}
+
+/** Keeps what a service showed in the foreground, which stopping it makes Robolectric forget. */
+@Implements(Service::class)
+class RecordingShadowService : ShadowService() {
+
+    @Implementation
+    override fun startForeground(id: Int, notification: Notification) {
+        foregrounded += notification
+        super.startForeground(id, notification)
+    }
+
+    @Implementation(minSdk = 29)
+    override fun startForeground(id: Int, notification: Notification, foregroundServiceType: Int) {
+        foregrounded += notification
+        super.startForeground(id, notification, foregroundServiceType)
+    }
+
+    companion object {
+        val foregrounded: MutableList<Notification> = mutableListOf()
     }
 }
 
