@@ -27,6 +27,9 @@ internal object AlarmIntents {
 
     fun stampArming(intent: Intent): Intent = intent.putExtra(EXTRA_ARMED_AT, AlarmCancellations.stamp())
 
+    /** What [AlarmCancellations] knows the alarm of [intent] by. */
+    fun cancellationKey(intent: Intent): String = intent.data?.toString().orEmpty()
+
     /** Zero for an alarm armed by a version that wrote no stamp. */
     fun armedAt(intent: Intent): Long = intent.getLongExtra(EXTRA_ARMED_AT, 0L)
 

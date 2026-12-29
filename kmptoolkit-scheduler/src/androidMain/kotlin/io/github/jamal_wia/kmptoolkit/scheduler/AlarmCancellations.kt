@@ -12,7 +12,8 @@ import kotlinx.coroutines.flow.updateAndGet
 /**
  * Which alarms were cancelled, so that a broadcast AlarmManager had already sent is not delivered.
  * Each arming and each cancel takes a [stamp]: a delivery armed before the last cancel of its id is
- * over. The stamps follow the clock of the current boot, which an armed alarm does not outlive, so they
+ * over. An alarm is known by the data URI its intent carries, which is what a cancel matches too: an alarm
+ * a cancel cannot reach, armed under an earlier intent scheme, is still delivered. The stamps follow the clock of the current boot, which an armed alarm does not outlive, so they
  * hold for an alarm armed by an earlier process too.
  */
 internal object AlarmCancellations {
@@ -24,11 +25,11 @@ internal object AlarmCancellations {
     /** Greater than every stamp taken before, also where the clock has not moved. */
     fun stamp(): Long = last.updateAndGet { maxOf(SystemClock.elapsedRealtimeNanos(), it + 1) }
 
-    fun cancel(id: String) {
-        cancelled[id] = stamp()
+    fun cancel(alarm: String) {
+        cancelled[alarm] = stamp()
     }
 
-    fun isCancelled(id: String, armedAt: Long): Boolean = cancelled[id]?.let { it > armedAt } == true
+    fun isCancelled(alarm: String, armedAt: Long): Boolean = cancelled[alarm]?.let { it > armedAt } == true
 
     /** Test seam. */
     fun reset() {
@@ -38,7 +39,7 @@ internal object AlarmCancellations {
 
 /** The alarm a handler is being given, as the receiver got it. */
 internal class AlarmDeliveryContext(
-    val id: String,
+    val alarm: String,
     val armedAt: Long,
 ) : AbstractCoroutineContextElement(Key) {
 
@@ -53,5 +54,5 @@ internal class AlarmDeliveryContext(
 @ToolkitInternalApi
 public suspend fun alarmCancellationCheck(): () -> Boolean {
     val delivery: AlarmDeliveryContext = currentCoroutineContext()[AlarmDeliveryContext] ?: return { false }
-    return { AlarmCancellations.isCancelled(delivery.id, delivery.armedAt) }
+    return { AlarmCancellations.isCancelled(delivery.alarm, delivery.armedAt) }
 }

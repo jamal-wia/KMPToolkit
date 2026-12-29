@@ -29,6 +29,7 @@ internal class AlarmReceiver : BroadcastReceiver() {
         val registration: AlarmDispatch.Registration = AlarmDispatch.current() ?: return
         val alarm: ScheduledAlarm = AlarmIntents.fromIntent(intent, registration.keys) ?: return
 
+        val key: String = AlarmIntents.cancellationKey(intent)
         val armedAt: Long = AlarmIntents.armedAt(intent)
 
         // Nullable: the framework only supplies a PendingResult while genuinely dispatching a
@@ -48,8 +49,8 @@ internal class AlarmReceiver : BroadcastReceiver() {
                     null
                 }
                 // Asked after the provider, which may take long: a cancel in the meantime wins.
-                if (handler != null && !AlarmCancellations.isCancelled(alarm.id, armedAt)) {
-                    withContext(AlarmDeliveryContext(alarm.id, armedAt)) { handler.onFire(alarm) }
+                if (handler != null && !AlarmCancellations.isCancelled(key, armedAt)) {
+                    withContext(AlarmDeliveryContext(key, armedAt)) { handler.onFire(alarm) }
                 }
             } finally {
                 pendingResult?.finish()

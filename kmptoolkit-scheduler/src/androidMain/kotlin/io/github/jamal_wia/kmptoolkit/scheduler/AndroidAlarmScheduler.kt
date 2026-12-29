@@ -304,7 +304,10 @@ internal class AndroidAlarmScheduler(
     override suspend fun cancel(id: String) {
         val manager: AlarmManager = alarmManager ?: return
         platformCalls.withLock {
-            AlarmCancellations.cancel(id)
+            listOfNotNull(
+                AlarmIntents.cancelIntent(context, id, keys),
+                AlarmIntents.legacyCancelIntent(context, id, keys),
+            ).forEach { AlarmCancellations.cancel(AlarmIntents.cancellationKey(it)) }
             // Each slot on its own, so a refusal for one does not skip the others.
             for (slot: Int in SLOTS) {
                 try {
