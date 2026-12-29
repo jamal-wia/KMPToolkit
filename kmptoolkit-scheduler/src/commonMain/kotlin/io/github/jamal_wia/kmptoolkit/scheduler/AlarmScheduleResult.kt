@@ -17,6 +17,9 @@ public sealed interface AlarmScheduleResult {
     /** Something is armed. */
     public sealed interface Armed : AlarmScheduleResult
 
+    /** What a [AlarmDelivery.Standard] alarm can be armed as: [Exact] or [Inexact]. */
+    public sealed interface StandardArmed : Armed
+
     /**
      * The alarm is armed for the exact instant requested.
      *
@@ -24,7 +27,7 @@ public sealed interface AlarmScheduleResult {
      * requested time even in Doze. On iOS it means `UNUserNotificationCenter` accepted the pending
      * request; see `05-platform-notes.md` for what "exact" does and does not guarantee there.
      */
-    public data object Exact : Armed
+    public data object Exact : StandardArmed
 
     /**
      * The alarm **is** armed, but only inexactly — the OS may deliver it late, typically by
@@ -34,28 +37,24 @@ public sealed interface AlarmScheduleResult {
      * live with drift needs to do nothing. A caller that cannot should treat this as a failure,
      * cancel the alarm, and ask the user to grant exact-alarm permission.
      */
-    public data class Inexact(val reason: InexactReason) : Armed
+    public data class Inexact(val reason: InexactReason) : StandardArmed
 
     /** The alarm is armed as an alarm clock, as [AlarmDelivery.AlarmClock] asked. */
     public data object AlarmClock : Armed
 
     /**
-     * An alarm clock was asked for and could not be armed; [armed] ([Exact] or [Inexact]) was armed
-     * instead, because the alarm's [AlarmDelivery.AlarmClock.whenUnavailable] is
-     * [AlarmClockFallback.Standard].
-     *
-     * @throws IllegalArgumentException if [armed] is neither [Exact] nor [Inexact].
+     * An alarm clock was asked for and could not be armed; [armed] was armed instead, because the
+     * alarm's [AlarmDelivery.AlarmClock.whenUnavailable] is [AlarmClockFallback.Standard].
      */
     public data class FellBack(
         val reason: AlarmClockUnavailable,
-        val armed: Armed,
-    ) : Armed {
-        init {
-            require(armed is Exact || armed is Inexact) { "FellBack.armed must be Exact or Inexact, was $armed." }
-        }
-    }
+        val armed: StandardArmed,
+    ) : Armed
 
-    /** The alarm is **not** armed. Nothing will fire. */
+    /**
+     * The alarm of this call is **not** armed, and nothing new will fire. An alarm armed earlier under
+     * the same id is generally left as it was; see [AlarmScheduler.schedule].
+     */
     public data class Failed(val reason: AlarmFailure) : AlarmScheduleResult
 }
 

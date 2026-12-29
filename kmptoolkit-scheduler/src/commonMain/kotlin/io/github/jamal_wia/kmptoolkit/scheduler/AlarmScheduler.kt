@@ -3,8 +3,8 @@ package io.github.jamal_wia.kmptoolkit.scheduler
 /**
  * Arms and cancels exact-time, one-shot local alarms.
  *
- * Obtain one from the platform factory — `createAlarmScheduler(context, handlers, config)` in
- * `androidMain`, `createAlarmScheduler(soundResolver, config)` in `iosMain` — and hold it wherever
+ * Obtain one from the platform factory — `createAlarmScheduler(context, handlers, config, showIntentResolver)`
+ * in `androidMain`, `createAlarmScheduler(soundResolver, config, alarmClockEngine)` in `iosMain` — and hold it wherever
  * you hold your other singletons. The factories differ because the two platforms genuinely need
  * different inputs; everything after construction is this one common interface.
  *
@@ -39,9 +39,12 @@ public interface AlarmScheduler {
      *   [AlarmScheduleResult.Failed]. On iOS every refusal arrives from `UNUserNotificationCenter`
      *   as a value (the authorization status, the pending list, the `NSError` of the add) and is
      *   mapped to a result; on Android the `RuntimeException`s `AlarmManager` refuses with are.
-     *   An exception that is not a refusal - one thrown by your [AlarmSoundResolver], or a
+     *   An exception that is not a refusal - one thrown by your [AlarmSoundResolver],
+     *   `AlarmShowIntentResolver` or `AlarmClockEngine.schedule`, or a
      *   [kotlin.coroutines.cancellation.CancellationException] - is not turned into a result: it
-     *   propagates, nothing is armed, and the scheduler stays usable.
+     *   propagates, nothing new is armed, and the scheduler stays usable. One exception to that: on
+     *   iOS a cancellation that lands after the new alarm was armed, while an alarm of the other kind
+     *   is being removed, keeps the new alarm.
      */
     public suspend fun schedule(alarm: ScheduledAlarm): AlarmScheduleResult
 

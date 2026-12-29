@@ -45,6 +45,9 @@ class IosAlarmClockEngineTest {
         val armed: LinkedHashMap<String, ScheduledAlarm> = LinkedHashMap()
         val entered: CompletableDeferred<Unit> = CompletableDeferred()
         var gate: CompletableDeferred<Unit>? = null
+        var cancelGate: CompletableDeferred<Unit>? = null
+        val cancelEntered: CompletableDeferred<Unit> = CompletableDeferred()
+        var cancelFailure: Exception? = null
 
         override suspend fun schedule(alarm: ScheduledAlarm): AlarmClockUnavailable? {
             entered.complete(Unit)
@@ -55,6 +58,9 @@ class IosAlarmClockEngineTest {
         }
 
         override suspend fun cancel(ids: List<String>) {
+            cancelEntered.complete(Unit)
+            cancelGate?.await()
+            cancelFailure?.let { throw it }
             ids.forEach { armed.remove(it) }
         }
     }
@@ -270,5 +276,97 @@ class IosAlarmClockEngineTest {
         assertFailsWith<IllegalStateException> { scheduler.schedule(alarm(orStandard)) }
 
         assertEquals(AlarmScheduleResult.Exact, scheduler.schedule(alarm(AlarmDelivery.Standard)))
+    }
+
+    @Test
+    fun `an engine whose cancel throws does not fail a schedule that armed nor a cancel`() = test {
+        val center = FakeCenter()
+        val engine = FakeEngine().also { it.cancelFailure = IllegalStateException("cancel") }
+        val scheduler: AlarmScheduler = scheduler(center, engine)
+        scheduler.schedule(alarm(orStandard))
+
+        assertEquals(AlarmScheduleResult.Exact, scheduler.schedule(alarm(AlarmDelivery.Standard)))
+        engine.refusal = AlarmClockUnavailable.LimitReached
+        assertEquals(
+            AlarmScheduleResult.FellBack(AlarmClockUnavailable.LimitReached, AlarmScheduleResult.Exact),
+            scheduler.schedule(alarm(orStandard)),
+        )
+        assertEquals(setOf("a"), center.pending)
+
+        scheduler.cancel("a")
+        assertEquals(emptySet(), center.pending)
+        scheduler.schedule(alarm(AlarmDelivery.Standard))
+        scheduler.cancelAll(listOf("a"))
+        assertEquals(emptySet(), center.pending)
+
+        engine.cancelFailure = null
+        scheduler.cancel("a")
+        assertEquals(emptySet(), engine.armed.keys, "a later cancel asks the engine again")
+    }
+
+    @Test
+    fun `a schedule cancelled while the engine alarm is removed keeps only the new notification`() = test {
+        val center = FakeCenter()
+        val engine = FakeEngine()
+        val scheduler: AlarmScheduler = scheduler(center, engine)
+        scheduler.schedule(alarm(orStandard))
+        engine.cancelGate = CompletableDeferred()
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { scheduler.schedule(alarm(AlarmDelivery.Standard)) }
+        engine.cancelEntered.await()
+
+        job.cancel()
+        yield()
+        assertTrue(!job.isCompleted, "the removal is not cancellable")
+        engine.cancelGate?.complete(Unit)
+        job.join()
+
+        assertEquals(emptySet(), engine.armed.keys)
+        assertEquals(setOf("a"), center.pending)
+    }
+
+    @Test
+    fun `a cancel cancelled while the engine is removing still removes both kinds`() = test {
+        val center = FakeCenter()
+        val engine = FakeEngine()
+        val scheduler: AlarmScheduler = scheduler(center, engine)
+        scheduler.schedule(alarm(orStandard, id = "clock"))
+        scheduler.schedule(alarm(AlarmDelivery.Standard, id = "plain"))
+        engine.cancelGate = CompletableDeferred()
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { scheduler.cancelAll(listOf("clock", "plain")) }
+        engine.cancelEntered.await()
+
+        job.cancel()
+        yield()
+        assertTrue(!job.isCompleted, "the removal is not cancellable")
+        engine.cancelGate?.complete(Unit)
+        job.join()
+
+        assertEquals(emptySet(), engine.armed.keys)
+        assertEquals(emptySet(), center.pending)
+    }
+
+    @Test
+    fun `a fallback the center refuses keeps the earlier alarm clock`() = test {
+        for (full: Boolean in listOf(false, true)) {
+            val center = FakeCenter()
+            val engine = FakeEngine()
+            val scheduler: AlarmScheduler = scheduler(center, engine)
+            scheduler.schedule(alarm(orStandard))
+            engine.refusal = AlarmClockUnavailable.LimitReached
+            if (full) {
+                repeat(PENDING_REQUEST_CAP) { center.pending += "other-$it" }
+            } else {
+                center.addError = NSError.errorWithDomain("test", 1, null)
+            }
+
+            val result: AlarmScheduleResult = scheduler.schedule(alarm(orStandard))
+
+            assertTrue(
+                result is AlarmScheduleResult.Failed && result.reason is AlarmFailure.PlatformError,
+                "full=$full: $result",
+            )
+            assertEquals(setOf("a"), engine.armed.keys, "full=$full")
+            assertTrue("a" !in center.pending, "full=$full")
+        }
     }
 }

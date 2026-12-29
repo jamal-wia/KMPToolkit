@@ -80,6 +80,7 @@ class AndroidAlarmClockDeliveryTest {
     private fun delivered(): ScheduledAlarm =
         assertNotNull(AlarmIntents.fromIntent(shadowOf(requireNotNull(armed().single().operation)).savedIntent, keys))
 
+    @Config(sdk = [24, 31, 34])
     @Test
     fun `an alarm clock is armed with its time and the resolved show intent`() = runTest {
         val show: PendingIntent = showActivity()
@@ -136,6 +137,16 @@ class AndroidAlarmClockDeliveryTest {
         assertNull(assertNotNull(alarmManager.nextAlarmClock).showIntent)
     }
 
+    @Config(sdk = [24])
+    @Test
+    fun `below Android S there is no access to miss - an alarm clock is armed even with Fail`() = runTest {
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+
+        assertEquals(AlarmScheduleResult.AlarmClock, scheduler().schedule(alarm(orFail)))
+        assertEquals(10_000L, alarmManager.nextAlarmClock?.triggerTime)
+    }
+
+    @Config(sdk = [31, 34])
     @Test
     fun `without exact access the standard fallback arms an inexact alarm`() = runTest {
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
@@ -153,6 +164,7 @@ class AndroidAlarmClockDeliveryTest {
         assertEquals(alarm(orStandard), delivered(), "the delivery asked for survives the fallback")
     }
 
+    @Config(sdk = [31, 34])
     @Test
     fun `without exact access Fail changes nothing`() = runTest {
         val scheduler: AlarmScheduler = scheduler()
@@ -196,6 +208,24 @@ class AndroidAlarmClockDeliveryTest {
             assertEquals(listOf(5_000L), armed().map { it.triggerAtTime })
             assertEquals(alarm(AlarmDelivery.Standard, fireAt = 5_000L), delivered())
         }
+
+    @Config(sdk = [34], shadows = [ClockLimitShadowAlarmManager::class])
+    @Test
+    fun `an alarm clock refused at the alarm cap is a platform error with no fallback and no leftover slot`() = runTest {
+        val scheduler: AlarmScheduler = scheduler()
+        scheduler.schedule(alarm(AlarmDelivery.Standard, fireAt = 5_000L))
+
+        // More attempts than the id has slots: a slot left behind would change the message.
+        repeat(AlarmIntents.SLOT_COUNT + 1) {
+            assertEquals(
+                AlarmScheduleResult.Failed(AlarmFailure.PlatformError(LIMIT_MESSAGE)),
+                scheduler.schedule(alarm(orStandard, fireAt = 20_000L)),
+            )
+        }
+
+        assertEquals(listOf(5_000L), armed().map { it.triggerAtTime })
+        assertEquals(alarm(AlarmDelivery.Standard, fireAt = 5_000L), delivered())
+    }
 
     @Test
     fun `replacing a standard alarm with an alarm clock and back leaves one alarm`() = runTest {
@@ -284,7 +314,18 @@ class AndroidAlarmClockDeliveryTest {
         }
     }
 
+    /** Rejects the alarm-clock call the way Android 12+ does once an app holds 500 alarms. */
+    @Implements(AlarmManager::class)
+    class ClockLimitShadowAlarmManager : ShadowAlarmManager() {
+
+        @Implementation
+        public override fun setAlarmClock(info: AlarmManager.AlarmClockInfo?, operation: PendingIntent?) {
+            throw IllegalStateException(LIMIT_MESSAGE)
+        }
+    }
+
     private companion object {
+        const val LIMIT_MESSAGE: String = "Maximum limit of concurrent alarms 500 reached"
         val REFUSED: AlarmScheduleResult = AlarmScheduleResult.Failed(
             AlarmFailure.AlarmClockNotAvailable(AlarmClockUnavailable.PermissionDenied),
         )

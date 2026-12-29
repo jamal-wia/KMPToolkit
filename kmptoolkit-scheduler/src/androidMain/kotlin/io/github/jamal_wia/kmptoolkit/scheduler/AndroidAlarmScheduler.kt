@@ -283,7 +283,7 @@ internal class AndroidAlarmScheduler(
         manager: AlarmManager,
         alarm: ScheduledAlarm,
         pendingIntent: PendingIntent,
-    ): AlarmScheduleResult.Armed {
+    ): AlarmScheduleResult.StandardArmed {
         if (!canScheduleExact(manager)) {
             manager.armInexact(alarm, pendingIntent)
             return AlarmScheduleResult.Inexact(InexactReason.EXACT_ALARM_PERMISSION_MISSING)

@@ -124,14 +124,25 @@ fun stop(context: Context, id: String) {
     NotificationManagerCompat.from(context).cancel(id, RingingAlarmHandler.RINGING_NOTIFICATION_ID)
 }
 
-suspend fun snooze(context: Context, scheduler: AlarmScheduler, alarm: ScheduledAlarm) {
-    stop(context, alarm.id)
-    scheduler.schedule(alarm.copy(fireAtEpochMillis = System.currentTimeMillis() + SNOOZE_MILLIS))
+private const val SNOOZE_SUFFIX: String = "#snooze"
+
+suspend fun snooze(context: Context, scheduler: AlarmScheduler, alarm: ScheduledAlarm): AlarmScheduleResult {
+    // An id of its own: a snooze under the alarm's id would replace tomorrow's occurrence, if that is already
+    // armed. A snooze that rings and is snoozed again keeps the same one.
+    val snoozeId: String = alarm.id.removeSuffix(SNOOZE_SUFFIX) + SNOOZE_SUFFIX
+    val result: AlarmScheduleResult = scheduler.schedule(
+        alarm.copy(id = snoozeId, fireAtEpochMillis = System.currentTimeMillis() + SNOOZE_MILLIS),
+    )
+    // Arm first, then silence: if nothing was armed, the alarm keeps ringing.
+    if (result is AlarmScheduleResult.Armed) stop(context, alarm.id)
+    return result
 }
 ```
 
 Put what `snooze` needs (id, type, texts, channel) into the activity's intent, or read it from your own alarm table by
-the id. `alarm.copy` keeps the delivery, so a snoozed alarm clock stays one.
+the id. `alarm.copy` keeps the delivery, so a snoozed alarm clock stays one. Pass `stop` the id that is ringing, tell the
+user when `snooze` answers `Failed`, and when the user deletes an alarm cancel both ids:
+`scheduler.cancelAll(listOf(id, id + "#snooze"))`.
 
 For ringing that must outlive the notification's own sound (a volume ramp, vibration patterns, a long melody), start a
 foreground service from `onFire`; an exact alarm is one of the cases in which Android allows that from the background.

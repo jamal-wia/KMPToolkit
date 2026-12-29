@@ -47,11 +47,17 @@ class SchedulerDocumentedShapeAdversarialTest {
 
     @Test
     fun `FellBack holds only an exact or inexact result`() {
-        val reason: AlarmClockUnavailable = AlarmClockUnavailable.LimitReached
-        assertFailsWith<IllegalArgumentException> { AlarmScheduleResult.FellBack(reason, AlarmScheduleResult.AlarmClock) }
-        assertFailsWith<IllegalArgumentException> {
-            AlarmScheduleResult.FellBack(reason, AlarmScheduleResult.FellBack(reason, AlarmScheduleResult.Exact))
+        // No else branch: StandardArmed has exactly these two cases, so nothing else fits FellBack.armed.
+        val names: List<String> = listOf(
+            AlarmScheduleResult.Exact,
+            AlarmScheduleResult.Inexact(InexactReason.EXACT_ALARM_PERMISSION_MISSING),
+        ).map { armed: AlarmScheduleResult.StandardArmed ->
+            when (val held = AlarmScheduleResult.FellBack(AlarmClockUnavailable.LimitReached, armed).armed) {
+                AlarmScheduleResult.Exact -> "exact"
+                is AlarmScheduleResult.Inexact -> "inexact:${held.reason.name}"
+            }
         }
+        assertEquals(listOf("exact", "inexact:EXACT_ALARM_PERMISSION_MISSING"), names)
     }
 
     @Test

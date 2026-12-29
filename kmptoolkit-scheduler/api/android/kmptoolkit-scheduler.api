@@ -154,7 +154,7 @@ public final class io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$
 public abstract interface class io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed : io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult {
 }
 
-public final class io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Exact : io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed {
+public final class io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Exact : io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$StandardArmed {
 	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Exact;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
@@ -173,19 +173,19 @@ public final class io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$
 }
 
 public final class io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$FellBack : io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmClockUnavailable;Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed;)V
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmClockUnavailable;Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$StandardArmed;)V
 	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmClockUnavailable;
-	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed;
-	public final fun copy (Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmClockUnavailable;Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed;)Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$FellBack;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$FellBack;Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmClockUnavailable;Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$FellBack;
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$StandardArmed;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmClockUnavailable;Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$StandardArmed;)Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$FellBack;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$FellBack;Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmClockUnavailable;Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$StandardArmed;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$FellBack;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getArmed ()Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed;
+	public final fun getArmed ()Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$StandardArmed;
 	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmClockUnavailable;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Inexact : io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed {
+public final class io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Inexact : io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$StandardArmed {
 	public fun <init> (Lio/github/jamal_wia/kmptoolkit/scheduler/InexactReason;)V
 	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/scheduler/InexactReason;
 	public final fun copy (Lio/github/jamal_wia/kmptoolkit/scheduler/InexactReason;)Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Inexact;
@@ -194,6 +194,9 @@ public final class io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$
 	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/scheduler/InexactReason;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$StandardArmed : io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed {
 }
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduler {

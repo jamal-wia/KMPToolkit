@@ -103,8 +103,8 @@ internal class IosAlarmScheduler(
                 AlarmScheduleResult.Failed(AlarmFailure.AlarmClockNotAvailable(unavailable))
 
             AlarmClockFallback.Standard -> when (val standard: AlarmScheduleResult = scheduleStandard(alarm)) {
-                is AlarmScheduleResult.Armed -> AlarmScheduleResult.FellBack(unavailable, standard)
-                is AlarmScheduleResult.Failed -> standard
+                is AlarmScheduleResult.StandardArmed -> AlarmScheduleResult.FellBack(unavailable, standard)
+                else -> standard
             }
         }
     }
@@ -148,7 +148,7 @@ internal class IosAlarmScheduler(
         if (error != null) {
             return AlarmScheduleResult.Failed(AlarmFailure.PlatformError(error.localizedDescription))
         }
-        if (engine != null) withContext(NonCancellable) { engine.cancel(listOf(alarm.id)) }
+        cancelInEngine(listOf(alarm.id))
         return AlarmScheduleResult.Exact
     }
 
@@ -168,7 +168,23 @@ internal class IosAlarmScheduler(
     private suspend fun remove(ids: List<String>) {
         withContext(NonCancellable) {
             center.remove(ids)
-            engine?.cancel(ids)
+            cancelInEngine(ids)
+        }
+    }
+
+    /**
+     * Not cancellable, and never fails: it runs after the other kind was armed or removed, so a throw
+     * would report a failure for a call that already took effect. An engine that throws against its
+     * contract may leave its alarm armed; the next schedule or cancel of the id asks it again.
+     */
+    private suspend fun cancelInEngine(ids: List<String>) {
+        val engine: AlarmClockEngine = engine ?: return
+        withContext(NonCancellable) {
+            try {
+                engine.cancel(ids)
+            } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
+                println("KmpToolkitScheduler: the alarm clock engine failed to cancel $ids: $failure")
+            }
         }
     }
 

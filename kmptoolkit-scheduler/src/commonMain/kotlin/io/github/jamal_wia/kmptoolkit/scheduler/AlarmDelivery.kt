@@ -33,7 +33,13 @@ public sealed interface AlarmDelivery {
 /** What [AlarmScheduler.schedule] does with an [AlarmDelivery.AlarmClock] that cannot be armed. */
 public enum class AlarmClockFallback {
 
-    /** Arm a [AlarmDelivery.Standard] alarm instead and answer [AlarmScheduleResult.FellBack]. */
+    /**
+     * Arm a [AlarmDelivery.Standard] alarm instead and answer [AlarmScheduleResult.FellBack].
+     *
+     * On Android only missing exact-alarm access leads here. Any other refusal of `AlarmManager`
+     * (its cap of 500 alarms, a restarting system server) would refuse the standard alarm too, and is
+     * [AlarmScheduleResult.Failed] with [AlarmFailure.PlatformError].
+     */
     Standard,
 
     /** Arm nothing and answer [AlarmScheduleResult.Failed] with [AlarmFailure.AlarmClockNotAvailable]. */

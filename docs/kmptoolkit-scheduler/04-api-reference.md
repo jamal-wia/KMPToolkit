@@ -84,10 +84,14 @@ public interface AlarmClockEngine {
 | Member | Contract of an implementation |
 |---|---|
 | `schedule` | Arms `alarm`, replacing what the engine holds under `alarm.id`; returns `null` on success, otherwise why nothing was armed. A call that returns a reason or throws, cancellation included, leaves the new alarm unarmed and should leave an earlier one as it was. Never prompts and never throws for a platform refusal. |
-| `cancel` | Removes the alarms with these ids, ignoring ids it holds none for. Never throws for a platform refusal. |
+| `cancel` | Removes the not yet fired alarms with these ids, ignoring ids it holds none for. Never throws for a platform refusal; an exception thrown all the same is logged and ignored by the scheduler. |
 
 Both are called while the scheduler holds its process-wide lock: they never overlap, and they must not call back into an
-`AlarmScheduler`.
+`AlarmScheduler`. They must finish promptly, without waiting for the user or for a lock of the app's own: while one runs,
+every other `schedule` and `cancel` waits, and the removal cannot be cancelled.
+
+`cancel`, and a replacement by `schedule`, remove only what has not fired yet. An alarm that is alerting, or was snoozed
+and waits to alert again, has fired and is left as it is.
 
 What the scheduler does around it:
 
@@ -100,7 +104,9 @@ What the scheduler does around it:
 - A `Standard` alarm that was armed removes the engine's alarm of the id.
 - `cancel` and `cancelAll` clear both kinds.
 - A cancellation that lands after the new alarm was armed, while the other kind is being removed, does not undo it: the
-  id is never left armed twice.
+  id is not left armed twice by it.
+- If the engine fails to remove its alarm (it throws, or swallows a refusal), the call still reports what it armed. The
+  old alarm may then fire once more; the next `schedule` or `cancel` of the id asks the engine again.
 
 ## `AlarmScheduler`
 
@@ -120,7 +126,7 @@ content.
 
 | Member | Contract |
 |---|---|
-| `schedule` | Arms `alarm`, replacing any pending alarm with the same `id`. A fire time in the past is legal — Android fires it immediately, iOS clamps the trigger to one second out. On Android, if the platform refuses to cancel the replaced alarm, or the process dies after the new alarm was armed and before the old one was retired, that alarm stays armed and may still fire once more; the call still reports the new alarm, and the next successful `schedule` or a `cancel` of the id retires it. After three such refusals or deaths in a row for one id (no successful `schedule` or `cancel` in between), `schedule` answers `Failed` until `cancel(id)` — see the `Failed` row. Never throws for a permission or platform refusal; those come back in the result — including Android's cap of 500 concurrent alarms per app, reported as `Failed(PlatformError)`. A system service that cannot be reached on Android (the lookup answers null, or throws because the system server is restarting) is a refusal too: `Failed(SchedulerUnavailable)`, nothing armed. On iOS every refusal arrives from `UNUserNotificationCenter` as a value (authorization status, pending list, the add's `NSError`) and is mapped to a result. An exception that is not a refusal - one thrown by your `AlarmSoundResolver`, or a cancellation - propagates instead; nothing is armed and the scheduler stays usable. On iOS a cancellation that arrives while the notification center is adding a replacement also removes the alarm it was replacing (iOS had already replaced it), so the id is left with no alarm until your next reconcile pass. |
+| `schedule` | Arms `alarm`, replacing any pending alarm with the same `id`. A fire time in the past is legal — Android fires it immediately, iOS clamps the trigger to one second out. On Android, if the platform refuses to cancel the replaced alarm, or the process dies after the new alarm was armed and before the old one was retired, that alarm stays armed and may still fire once more; the call still reports the new alarm, and the next successful `schedule` or a `cancel` of the id retires it. After three such refusals or deaths in a row for one id (no successful `schedule` or `cancel` in between), `schedule` answers `Failed` until `cancel(id)` — see the `Failed` row. Never throws for a permission or platform refusal; those come back in the result — including Android's cap of 500 concurrent alarms per app, reported as `Failed(PlatformError)`. A system service that cannot be reached on Android (the lookup answers null, or throws because the system server is restarting) is a refusal too: `Failed(SchedulerUnavailable)`, nothing armed. On iOS every refusal arrives from `UNUserNotificationCenter` as a value (authorization status, pending list, the add's `NSError`) and is mapped to a result. An exception that is not a refusal - one thrown by your `AlarmSoundResolver`, `AlarmShowIntentResolver` or `AlarmClockEngine.schedule`, or a cancellation - propagates instead; nothing new is armed and the scheduler stays usable (except that on iOS a cancellation that lands after the new alarm was armed, while an alarm of the other kind is being removed, keeps the new alarm). On iOS a cancellation that arrives while the notification center is adding a replacement also removes the alarm it was replacing (iOS had already replaced it), so the id is left with no alarm until your next reconcile pass. |
 | `cancel` | Cancels `id`. Cancelling an id that is not armed is a no-op, not an error — neither platform can tell those apart. Never throws for a platform refusal: on Android any `RuntimeException` from `AlarmManager` (a refusal, a revoked right, a restarting system server), and a failing lookup of the service itself, is caught and logged under the tag `KmpToolkitScheduler`, and the alarm may stay armed (the call returns nothing, so the failure is not reported). On iOS removing a pending request has no failure channel at all, so there is nothing to catch. It only removes an alarm that has not fired yet. What a fired alarm left on screen stays: on iOS the delivered notification stays in Notification Centre, on Android whatever your handler posted. |
 | `cancelAll` | Cancels exactly the ids passed, in order. An empty collection is a no-op. It is **not** "cancel everything". Like `cancel`, it never throws for a platform refusal, and a refusal on one id does not stop the ids after it. The ids are copied first, so a collection you change while it runs does not break it. Like `cancel`, it removes only alarms that have not fired yet. |
 
@@ -200,10 +206,11 @@ field by design: Android takes the sound from the channel, iOS resolves it throu
 ```kotlin
 public sealed interface AlarmScheduleResult {
     public sealed interface Armed : AlarmScheduleResult
-    public data object Exact : Armed
-    public data class Inexact(val reason: InexactReason) : Armed
+    public sealed interface StandardArmed : Armed
+    public data object Exact : StandardArmed
+    public data class Inexact(val reason: InexactReason) : StandardArmed
     public data object AlarmClock : Armed
-    public data class FellBack(val reason: AlarmClockUnavailable, val armed: Armed) : Armed
+    public data class FellBack(val reason: AlarmClockUnavailable, val armed: StandardArmed) : Armed
     public data class Failed(val reason: AlarmFailure) : AlarmScheduleResult
 }
 ```
@@ -213,7 +220,7 @@ public sealed interface AlarmScheduleResult {
 | `Exact` | yes | Android accepted `setExactAndAllowWhileIdle`, or iOS accepted the notification request. |
 | `Inexact` | yes | Android could not schedule exactly and fell back to `setAndAllowWhileIdle`. |
 | `AlarmClock` | yes | An `AlarmDelivery.AlarmClock` alarm was armed as one. |
-| `FellBack` | yes | An alarm clock was asked for with `AlarmClockFallback.Standard` and could not be armed; `armed` is `Exact` or `Inexact` (anything else is an `IllegalArgumentException` at construction). If the fallback fails too, the result is `Failed` with the fallback's reason. |
+| `FellBack` | yes | An alarm clock was asked for with `AlarmClockFallback.Standard` and could not be armed; `armed` is a `StandardArmed`: `Exact` or `Inexact`. If the fallback fails too, the result is `Failed` with the fallback's reason. |
 | `Failed` | **no** | Nothing was armed. On Android this includes any `RuntimeException` from `AlarmManager`, not only a refusal. Whatever the platform call died of, including an `Error` that then propagates (an `OutOfMemoryError` while the request is marshalled), the `PendingIntent` slot the call took is released, so a failed call never counts toward the four slots. A refused *replacement* leaves the alarm that was armed exactly as it was, content and time included. On Android an id owns four `PendingIntent` slots, and a retirement that did not happen leaves its slot occupied (the platform refused the cancel, or the process died in the one platform call between arming the new alarm and retiring the old one); when all four are occupied, a further `schedule` of that id answers `Failed(PlatformError)` without touching anything, and `cancel(id)` frees the slots so the id can be scheduled again. |
 
 ## `InexactReason`

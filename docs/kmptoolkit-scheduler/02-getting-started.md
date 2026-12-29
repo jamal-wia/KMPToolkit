@@ -30,7 +30,9 @@ one to your **app's** manifest:
 Skipping this is a legitimate choice: alarms are still armed, just inexactly, and `schedule`
 returns `AlarmScheduleResult.Inexact` so you know. Read
 [`05-platform-notes.md`](05-platform-notes.md#the-exact-alarm-permission) before deciding — the
-permission has Play Store consequences, and `USE_EXACT_ALARM` may be the right one instead.
+permission has Play Store consequences, and `USE_EXACT_ALARM` may be the right one instead. `USE_EXACT_ALARM` exists
+only from Android 13 (API 33), so an app that uses it also declares `SCHEDULE_EXACT_ALARM` with
+`android:maxSdkVersion="32"`.
 
 Nothing else goes into your manifest. The broadcast receiver that delivers fired alarms is declared
 by the library.

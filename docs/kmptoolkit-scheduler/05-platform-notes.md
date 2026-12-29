@@ -17,8 +17,8 @@ manifest:
 
 | Permission | Granted | Use when |
 |---|---|---|
-| `SCHEDULE_EXACT_ALARM` | By the user, in Settings > Apps > *your app* > Alarms & reminders. On Android 14+ it is **denied by default** for most new installs of apps targeting API 33+, and it can be revoked at any time. | The user schedules the alarms themselves — reminders, timers, task deadlines. |
-| `USE_EXACT_ALARM` | At install, not revocable. | The app's core purpose *is* alarms or calendar-style notifications. Google Play restricts it to those categories and will reject a listing that claims it otherwise. |
+| `SCHEDULE_EXACT_ALARM` | Android 12-13: granted at install. Android 14+: **denied by default** for most new installs of apps targeting API 33+ (also after a restore from backup), so the user grants it in Settings > Apps > *your app* > Alarms & reminders; an app that already had it keeps it when the device upgrades. Revocable at any time. | The user schedules the alarms themselves — reminders, timers, task deadlines. |
+| `USE_EXACT_ALARM` | At install, not revocable. | The app's core purpose *is* alarms or calendar-style notifications. Google Play restricts it to those categories and will reject a listing that claims it otherwise. **API 33+ only**: declare `SCHEDULE_EXACT_ALARM` with `android:maxSdkVersion="32"` next to it for Android 12 and 12L. |
 
 Neither is needed below API 31 — the scheduler does not even check there.
 
@@ -92,7 +92,8 @@ provisional authorization does deliver notifications quietly, so refusing either
 an alarm the OS would have honored.
 
 `AlarmDelivery.AlarmClock` needs an `AlarmClockEngine`; whatever that engine uses (an `Info.plist` usage description,
-an authorization of its own) is its requirement, not this module's.
+an authorization of its own) is its requirement, not this module's. If the engine cannot remove an alarm that a new
+one replaced or that was cancelled, the old one may fire once more; the next `schedule` or `cancel` of the id retries.
 
 ## Delivery guarantees
 
