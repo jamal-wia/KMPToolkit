@@ -103,6 +103,11 @@ internal class RingCore(
 
     val ringing: StateFlow<RingList> = state.asStateFlow()
 
+    private val published = MutableStateFlow<List<RingingAlarm>>(emptyList())
+
+    /** [ringing] as the public sees it, changed in the same step. */
+    val alarms: StateFlow<List<RingingAlarm>> = published.asStateFlow()
+
     fun isRinging(id: String): Flow<Boolean> = state.map { it.find(id) != null }.distinctUntilChanged()
 
     /**
@@ -142,6 +147,15 @@ internal class RingCore(
     suspend fun snooze(id: String): SnoozeOutcome = mutex.withLock { snoozeLocked(id) }
 
     /**
+     * Snoozes a ring this process does not hold: its notification outlived the process that posted it.
+     * If the id rings after all, that ring is snoozed.
+     */
+    suspend fun snoozeDetached(fired: ScheduledAlarm, presentation: RingPresentation): SnoozeOutcome = mutex.withLock {
+        val alarm: ScheduledAlarm = snoozeIds.originalOf(fired)
+        snoozeRing(state.value.find(alarm.id) ?: Ring(alarm, presentation))
+    }
+
+    /**
      * Removes the alarm, its snooze and its ring, and returns the ring it ended. The ring ends even if
      * the scheduler throws.
      */
@@ -164,10 +178,10 @@ internal class RingCore(
         if (old != null && old.alarm.fireAtEpochMillis == ring.alarm.fireAtEpochMillis) {
             // The limit keeps running, so the ring keeps saying what that limit is.
             val kept: Ring = ring.copy(behaviour = ring.behaviour.copy(deadline = old.behaviour.deadline))
-            state.update { it.started(kept) }
+            change { it.started(kept) }
             return StartOutcome.Updated(kept)
         }
-        state.update { it.started(ring) }
+        change { it.started(ring) }
         limits.remove(ring.id)?.cancel()
         ring.behaviour.deadline?.let { startLimit(ring.id, it) }
         return if (old == null) StartOutcome.Started(ring) else StartOutcome.Updated(ring)
@@ -176,12 +190,21 @@ internal class RingCore(
     private fun end(id: String): Ring? {
         limits.remove(id)?.cancel()
         val ring: Ring? = state.value.find(id)
-        state.update { it.ended(id) }
+        change { it.ended(id) }
         return ring
+    }
+
+    private fun change(transition: (RingList) -> RingList) {
+        state.update(transition)
+        published.value = state.value.rings.map { RingingAlarm(it.alarm, it.presentation) }
     }
 
     private suspend fun snoozeLocked(id: String): SnoozeOutcome {
         val ring: Ring = state.value.find(id) ?: return SnoozeOutcome.NotRinging
+        return snoozeRing(ring)
+    }
+
+    private suspend fun snoozeRing(ring: Ring): SnoozeOutcome {
         val duration: Duration = ring.presentation.snooze?.duration ?: return SnoozeOutcome.NotOffered
         return withContext(NonCancellable) {
             val until: Long = now() + duration.inWholeMilliseconds
@@ -189,7 +212,7 @@ internal class RingCore(
             when (val result: AlarmScheduleResult = arm(snooze)) {
                 is AlarmScheduleResult.Failed -> SnoozeOutcome.Refused(result)
                 is AlarmScheduleResult.Armed -> {
-                    end(id)
+                    end(ring.id)
                     SnoozeOutcome.Armed(ring, snooze, until, result)
                 }
             }
