@@ -369,4 +369,17 @@ class IosAlarmClockEngineTest {
             assertTrue("a" !in center.pending, "full=$full")
         }
     }
+
+    @Test
+    fun theHookRemovesThePendingNotificationOnlyWhenTheAlarmWasArmed(): Unit = runBlocking {
+        val center = FakeCenter()
+        center.pending += listOf("a", "b")
+
+        replacePendingNotification("a", center) { AlarmClockUnavailable.LimitReached }
+        assertFailsWith<IllegalStateException> { replacePendingNotification("a", center) { error("boom") } }
+        assertEquals(listOf("a", "b"), center.pending.toList())
+
+        replacePendingNotification("a", center) { null }
+        assertEquals(listOf("b"), center.pending.toList())
+    }
 }

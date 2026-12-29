@@ -97,7 +97,8 @@ public annotation class ToolkitInternalApi
 `kmptoolkit-core` is not a module you depend on: it is pulled in transitively by the modules that
 share something through it (today: the `StateMachineLock` the audio player, the video player and
 the audio recorder serialize their state machines with; the iOS idle-timer holder the system-bars
-wake lock and the video surface share; the iOS audio-session coordinator and audio engine; and the marker itself, which `kmptoolkit-files` exposes as an
+wake lock and the video surface share; the iOS audio-session coordinator and audio engine; the hook through which `kmptoolkit-scheduler-ringing` replaces a
+pending notification of `kmptoolkit-scheduler` on iOS; and the marker itself, which `kmptoolkit-files` exposes as an
 `api` dependency for its internal SPI). Everything in it
 is `@ToolkitInternalApi`; see [`kmptoolkit-core/`](kmptoolkit-core/01-overview.md).
 

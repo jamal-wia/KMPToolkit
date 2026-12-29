@@ -6,6 +6,48 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.jamal-wia:kmptoolkit-scheduler-ringing>
+final enum class io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization : kotlin/Enum<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization> { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization|null[0]
+    enum entry Authorized // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization.Authorized|null[0]
+    enum entry Denied // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization.Denied|null[0]
+    enum entry NotDetermined // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization.NotDetermined|null[0]
+    enum entry Unsupported // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization.Unsupported|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization.values|values#static(){}[0]
+}
+
+final enum class io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState : kotlin/Enum<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState> { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState|null[0]
+    enum entry Alerting // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState.Alerting|null[0]
+    enum entry Countdown // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState.Countdown|null[0]
+    enum entry Paused // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState.Paused|null[0]
+    enum entry Scheduled // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState.Scheduled|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState.values|values#static(){}[0]
+}
+
+final enum class io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday : kotlin/Enum<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday> { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday|null[0]
+    enum entry Friday // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday.Friday|null[0]
+    enum entry Monday // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday.Monday|null[0]
+    enum entry Saturday // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday.Saturday|null[0]
+    enum entry Sunday // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday.Sunday|null[0]
+    enum entry Thursday // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday.Thursday|null[0]
+    enum entry Tuesday // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday.Tuesday|null[0]
+    enum entry Wednesday // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday.Wednesday|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday.values|values#static(){}[0]
+}
+
 final enum class io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem : kotlin/Enum<io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem> { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem|null[0]
     enum entry AlarmAuthorization // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.AlarmAuthorization|null[0]
     enum entry ExactAlarmAccess // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.ExactAlarmAccess|null[0]
@@ -37,7 +79,188 @@ abstract interface io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmRinging
     abstract suspend fun stop(kotlin/String) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmRinging.stop|stop(kotlin.String){}[0]
 }
 
+abstract interface io.github.jamal_wia.kmptoolkit.scheduler.ringing/IosAlarmRinging : io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmRinging { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/IosAlarmRinging|null[0]
+    abstract val alarms // io.github.jamal_wia.kmptoolkit.scheduler.ringing/IosAlarmRinging.alarms|{}alarms[0]
+        abstract fun <get-alarms>(): kotlinx.coroutines.flow/Flow<kotlin.collections/List<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState>> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/IosAlarmRinging.alarms.<get-alarms>|<get-alarms>(){}[0]
+    abstract val authorization // io.github.jamal_wia.kmptoolkit.scheduler.ringing/IosAlarmRinging.authorization|{}authorization[0]
+        abstract fun <get-authorization>(): kotlinx.coroutines.flow/Flow<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/IosAlarmRinging.authorization.<get-authorization>|<get-authorization>(){}[0]
+    abstract val engine // io.github.jamal_wia.kmptoolkit.scheduler.ringing/IosAlarmRinging.engine|{}engine[0]
+        abstract fun <get-engine>(): io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockEngine // io.github.jamal_wia.kmptoolkit.scheduler.ringing/IosAlarmRinging.engine.<get-engine>|<get-engine>(){}[0]
+
+    abstract suspend fun pause(kotlin/String) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/IosAlarmRinging.pause|pause(kotlin.String){}[0]
+    abstract suspend fun requestAuthorization(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAuthorization // io.github.jamal_wia.kmptoolkit.scheduler.ringing/IosAlarmRinging.requestAuthorization|requestAuthorization(){}[0]
+    abstract suspend fun resume(kotlin/String) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/IosAlarmRinging.resume|resume(kotlin.String){}[0]
+    abstract suspend fun schedule(io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm): io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/IosAlarmRinging.schedule|schedule(io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitAlarm){}[0]
+}
+
 abstract interface io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPlatformOptions // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPlatformOptions|null[0]
+
+sealed interface io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule|null[0]
+    final class Daytime : io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime|null[0]
+        constructor <init>(kotlin/Int, kotlin/Int, kotlin.collections/Set<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday> = ...) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.collections.Set<io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitWeekday>){}[0]
+
+        final val hour // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.hour|{}hour[0]
+            final fun <get-hour>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.hour.<get-hour>|<get-hour>(){}[0]
+        final val minute // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.minute|{}minute[0]
+            final fun <get-minute>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.minute.<get-minute>|<get-minute>(){}[0]
+        final val weekdays // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.weekdays|{}weekdays[0]
+            final fun <get-weekdays>(): kotlin.collections/Set<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.weekdays.<get-weekdays>|<get-weekdays>(){}[0]
+
+        final fun component1(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.component1|component1(){}[0]
+        final fun component2(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.component2|component2(){}[0]
+        final fun component3(): kotlin.collections/Set<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.component3|component3(){}[0]
+        final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/Set<io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitWeekday> = ...): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.copy|copy(kotlin.Int;kotlin.Int;kotlin.collections.Set<io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitWeekday>){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Daytime.toString|toString(){}[0]
+    }
+
+    final class Fixed : io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Fixed|null[0]
+        constructor <init>(kotlin/Long) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Fixed.<init>|<init>(kotlin.Long){}[0]
+
+        final val epochMillis // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Fixed.epochMillis|{}epochMillis[0]
+            final fun <get-epochMillis>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Fixed.epochMillis.<get-epochMillis>|<get-epochMillis>(){}[0]
+
+        final fun component1(): kotlin/Long // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Fixed.component1|component1(){}[0]
+        final fun copy(kotlin/Long = ...): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Fixed // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Fixed.copy|copy(kotlin.Long){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Fixed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Fixed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule.Fixed.toString|toString(){}[0]
+    }
+}
+
+final class io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm|null[0]
+    constructor <init>(kotlin/String, io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule?, io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation, kotlin.collections/Map<kotlin/String, kotlin/String> = ...) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.<init>|<init>(kotlin.String;io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitSchedule?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingPresentation;kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
+
+    final val id // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.id|{}id[0]
+        final fun <get-id>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.id.<get-id>|<get-id>(){}[0]
+    final val metadata // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.metadata|{}metadata[0]
+        final fun <get-metadata>(): kotlin.collections/Map<kotlin/String, kotlin/String> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.metadata.<get-metadata>|<get-metadata>(){}[0]
+    final val presentation // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.presentation|{}presentation[0]
+        final fun <get-presentation>(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.presentation.<get-presentation>|<get-presentation>(){}[0]
+    final val schedule // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.schedule|{}schedule[0]
+        final fun <get-schedule>(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.schedule.<get-schedule>|<get-schedule>(){}[0]
+
+    final fun component1(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.component1|component1(){}[0]
+    final fun component2(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.component2|component2(){}[0]
+    final fun component3(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.component3|component3(){}[0]
+    final fun component4(): kotlin.collections/Map<kotlin/String, kotlin/String> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.component4|component4(){}[0]
+    final fun copy(kotlin/String = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitSchedule? = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation = ..., kotlin.collections/Map<kotlin/String, kotlin/String> = ...): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.copy|copy(kotlin.String;io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitSchedule?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingPresentation;kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarm.toString|toString(){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState|null[0]
+    constructor <init>(kotlin/String, io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState.<init>|<init>(kotlin.String;io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitState){}[0]
+
+    final val state // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState.state|{}state[0]
+        final fun <get-state>(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState.state.<get-state>|<get-state>(){}[0]
+    final val uuid // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState.uuid|{}uuid[0]
+        final fun <get-uuid>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState.uuid.<get-uuid>|<get-uuid>(){}[0]
+
+    final fun component1(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState.component1|component1(){}[0]
+    final fun component2(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState.component2|component2(){}[0]
+    final fun copy(kotlin/String = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitState = ...): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState.copy|copy(kotlin.String;io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitState){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitAlarmState.toString|toString(){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown|null[0]
+    constructor <init>(kotlin/String, kotlin.time/Duration? = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause? = ...) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.<init>|<init>(kotlin.String;kotlin.time.Duration?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitPause?){}[0]
+
+    final val pause // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.pause|{}pause[0]
+        final fun <get-pause>(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.pause.<get-pause>|<get-pause>(){}[0]
+    final val preAlert // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.preAlert|{}preAlert[0]
+        final fun <get-preAlert>(): kotlin.time/Duration? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.preAlert.<get-preAlert>|<get-preAlert>(){}[0]
+    final val title // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.title|{}title[0]
+        final fun <get-title>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.title.<get-title>|<get-title>(){}[0]
+
+    final fun component1(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.component1|component1(){}[0]
+    final fun component2(): kotlin.time/Duration? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.component2|component2(){}[0]
+    final fun component3(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.component3|component3(){}[0]
+    final fun copy(kotlin/String = ..., kotlin.time/Duration? = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause? = ...): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.copy|copy(kotlin.String;kotlin.time.Duration?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitPause?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown.toString|toString(){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/Any) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.<init>|<init>(kotlin.String;kotlin.String;kotlin.Any){}[0]
+
+    final val intent // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.intent|{}intent[0]
+        final fun <get-intent>(): kotlin/Any // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.intent.<get-intent>|<get-intent>(){}[0]
+    final val label // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.label|{}label[0]
+        final fun <get-label>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.label.<get-label>|<get-label>(){}[0]
+    final val systemImageName // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.systemImageName|{}systemImageName[0]
+        final fun <get-systemImageName>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.systemImageName.<get-systemImageName>|<get-systemImageName>(){}[0]
+
+    final fun component1(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.component1|component1(){}[0]
+    final fun component2(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.component2|component2(){}[0]
+    final fun component3(): kotlin/Any // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.component3|component3(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/Any = ...): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.copy|copy(kotlin.String;kotlin.String;kotlin.Any){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton.toString|toString(){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText|null[0]
+    constructor <init>(kotlin/String, kotlin/String? = ...) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText.<init>|<init>(kotlin.String;kotlin.String?){}[0]
+
+    final val key // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText.key|{}key[0]
+        final fun <get-key>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText.key.<get-key>|<get-key>(){}[0]
+    final val table // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText.table|{}table[0]
+        final fun <get-table>(): kotlin/String? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText.table.<get-table>|<get-table>(){}[0]
+
+    final fun component1(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText.component1|component1(){}[0]
+    final fun component2(): kotlin/String? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText.component2|component2(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String? = ...): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText.copy|copy(kotlin.String;kotlin.String?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText.toString|toString(){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions : io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPlatformOptions { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions|null[0]
+    constructor <init>(io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText? = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown? = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton? = ..., kotlin/Any? = ...) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.<init>|<init>(io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitLocalizedText?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitCountdown?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitCustomButton?;kotlin.Any?){}[0]
+
+    final val countdown // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.countdown|{}countdown[0]
+        final fun <get-countdown>(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.countdown.<get-countdown>|<get-countdown>(){}[0]
+    final val customButton // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.customButton|{}customButton[0]
+        final fun <get-customButton>(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.customButton.<get-customButton>|<get-customButton>(){}[0]
+    final val localizedTitle // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.localizedTitle|{}localizedTitle[0]
+        final fun <get-localizedTitle>(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.localizedTitle.<get-localizedTitle>|<get-localizedTitle>(){}[0]
+    final val stopIntent // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.stopIntent|{}stopIntent[0]
+        final fun <get-stopIntent>(): kotlin/Any? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.stopIntent.<get-stopIntent>|<get-stopIntent>(){}[0]
+
+    final fun component1(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.component1|component1(){}[0]
+    final fun component2(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.component2|component2(){}[0]
+    final fun component3(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.component3|component3(){}[0]
+    final fun component4(): kotlin/Any? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.component4|component4(){}[0]
+    final fun copy(io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitLocalizedText? = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCountdown? = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitCustomButton? = ..., kotlin/Any? = ...): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.copy|copy(io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitLocalizedText?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitCountdown?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmKitCustomButton?;kotlin.Any?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitOptions.toString|toString(){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.<init>|<init>(kotlin.String;kotlin.String;kotlin.String){}[0]
+
+    final val pauseLabel // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.pauseLabel|{}pauseLabel[0]
+        final fun <get-pauseLabel>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.pauseLabel.<get-pauseLabel>|<get-pauseLabel>(){}[0]
+    final val pausedTitle // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.pausedTitle|{}pausedTitle[0]
+        final fun <get-pausedTitle>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.pausedTitle.<get-pausedTitle>|<get-pausedTitle>(){}[0]
+    final val resumeLabel // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.resumeLabel|{}resumeLabel[0]
+        final fun <get-resumeLabel>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.resumeLabel.<get-resumeLabel>|<get-resumeLabel>(){}[0]
+
+    final fun component1(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.component1|component1(){}[0]
+    final fun component2(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.component2|component2(){}[0]
+    final fun component3(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.component3|component3(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ...): io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.copy|copy(kotlin.String;kotlin.String;kotlin.String){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmKitPause.toString|toString(){}[0]
+}
 
 final class io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation|null[0]
     constructor <init>(kotlin/String, kotlin/String, kotlin/String? = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze? = ..., kotlin/Int? = ..., kotlin/String? = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPlatformOptions? = ...) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.<init>|<init>(kotlin.String;kotlin.String;kotlin.String?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingSnooze?;kotlin.Int?;kotlin.String?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingPlatformOptions?){}[0]
@@ -85,3 +308,9 @@ final class io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze { // io.
     final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze.toString|toString(){}[0]
 }
+
+final const val io.github.jamal_wia.kmptoolkit.scheduler.ringing/ALARM_KIT_SLOTS // io.github.jamal_wia.kmptoolkit.scheduler.ringing/ALARM_KIT_SLOTS|{}ALARM_KIT_SLOTS[0]
+    final fun <get-ALARM_KIT_SLOTS>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/ALARM_KIT_SLOTS.<get-ALARM_KIT_SLOTS>|<get-ALARM_KIT_SLOTS>(){}[0]
+
+final fun io.github.jamal_wia.kmptoolkit.scheduler.ringing/alarmKitIdentifier(kotlin/String, kotlin/Int = ...): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/alarmKitIdentifier|alarmKitIdentifier(kotlin.String;kotlin.Int){}[0]
+final fun io.github.jamal_wia.kmptoolkit.scheduler.ringing/createAlarmRinging(kotlin/Function0<io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduler>, io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentationResolver): io.github.jamal_wia.kmptoolkit.scheduler.ringing/IosAlarmRinging // io.github.jamal_wia.kmptoolkit.scheduler.ringing/createAlarmRinging|createAlarmRinging(kotlin.Function0<io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduler>;io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingPresentationResolver){}[0]

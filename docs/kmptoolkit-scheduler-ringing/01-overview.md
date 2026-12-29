@@ -5,10 +5,11 @@ Alarms that **ring until stopped**, with stop and snooze, on top of
 
 ## Status
 
-The module holds the shared types: the `AlarmRinging` contract, the presentation of an alarm and the problems a device
-can report. It has no factory yet, so nothing rings through it: the Android ringing and the iOS (AlarmKit) ringing are
-built on these types. Until then, the scheduler's guide has a
-[ringing recipe](../kmptoolkit-scheduler/03-guide.md#ringing-android) for Android.
+iOS rings through AlarmKit on iOS 26 and later. The module carries its own Swift code for that, so the app adds only the
+dependency. Android has no factory yet, so nothing rings through this module there; the scheduler's guide has a
+[ringing recipe](../kmptoolkit-scheduler/03-guide.md#ringing-android) for it.
+
+On iOS the system draws the alarm and decides how long it sounds. See the [platform notes](05-platform-notes.md).
 
 ## How it fits with the scheduler
 
@@ -19,7 +20,8 @@ built on these types. Until then, the scheduler's guide has a
 ## What this is not
 
 - Not a scheduler: it keeps no list of alarms, and after a reboot the app re-arms from its own.
-- Not repeating alarms: the app arms the next occurrence.
+- Not repeating alarms in the shared API: the app arms the next occurrence. iOS can also repeat weekly through
+  `IosAlarmRinging.schedule`.
 - Not for plain reminders: `kmptoolkit-scheduler` alone is enough, and adds no components to your app.
 
 ## Testing
