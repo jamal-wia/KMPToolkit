@@ -84,6 +84,9 @@ class SwiftShimPluginTest {
             assertEquals(File(output, "Shim.def"), cinterop.definitionFile.get().asFile)
             val interop = project.tasks.getByName(cinterop.interopProcessingTaskName)
             assertTrue(task in interop.taskDependencies.getDependencies(interop), "$name: cinterop runs after swiftc")
+            // The definition holds names only: these two are how cinterop finds the header and the archive.
+            assertTrue(output in cinterop.includeDirs.allHeadersDirs.files, "$name: the header's directory")
+            assertEquals(listOf("-libraryPath", output.absolutePath), cinterop.extraOpts)
         }
     }
 
@@ -108,9 +111,34 @@ class SwiftShimPluginTest {
         assertEquals(listOf("Shim-Swift.h", "Shim.def", "libShim.a"), output.list().orEmpty().sorted())
         assertTrue("@interface KMPTProbe" in File(output, "Shim-Swift.h").readText())
         assertEquals(swiftShimDefinition("Shim", "a.shim", emptyList(), emptyList()), File(output, "Shim.def").readText())
+        // The probe holds `fatalError`, `#file` and `#filePath`, which all put the source's path into the binary.
+        assertTrue("Probe.swift" in File(output, "libShim.a").readText(Charsets.ISO_8859_1))
         output.listFiles().orEmpty().forEach { file: File ->
             assertFalse(root.name + "/src" in file.readText(Charsets.ISO_8859_1), "${file.name} records the checkout")
         }
+    }
+
+    @KotlinTest
+    fun `two checkouts compiled separately give the same archive`() {
+        assumeSwift()
+        val first: File = fixture("first")
+        val second: File = fixture("second")
+
+        assertEquals(TaskOutcome.SUCCESS, run(first, "shim", "--no-build-cache").task(":shim")?.outcome)
+        assertEquals(TaskOutcome.SUCCESS, run(second, "shim", "--no-build-cache").task(":shim")?.outcome)
+
+        assertContentEquals(File(first, ARCHIVE).readBytes(), File(second, ARCHIVE).readBytes())
+    }
+
+    @KotlinTest
+    fun `an Xcode that cannot be asked for its version fails the build with its own reason`() {
+        assumeSwift()
+        val root: File = fixture("broken", sdk = "nosuchsdk")
+
+        val result: BuildResult = runner(root, "shim").buildAndFail()
+
+        assertTrue("xcode-select" in result.output, result.output)
+        assertTrue("SDK \"nosuchsdk\" cannot be located" in result.output, result.output)
     }
 
     @KotlinTest
@@ -118,12 +146,10 @@ class SwiftShimPluginTest {
         assumeSwift()
         val first: File = fixture("first")
         val second: File = fixture("second")
-        val archive = "build/shim/libShim.a"
 
         assertEquals(TaskOutcome.SUCCESS, run(first, "shim", "--build-cache").task(":shim")?.outcome)
         assertEquals(TaskOutcome.UP_TO_DATE, run(first, "shim", "--build-cache").task(":shim")?.outcome)
         assertEquals(TaskOutcome.FROM_CACHE, run(second, "shim", "--build-cache").task(":shim")?.outcome)
-        assertContentEquals(File(first, archive).readBytes(), File(second, archive).readBytes())
 
         File(second, "src/Probe.swift").appendText("@objc public class KMPTSecond: NSObject {}\n")
         assertEquals(TaskOutcome.SUCCESS, run(second, "shim", "--build-cache").task(":shim")?.outcome)
@@ -135,7 +161,7 @@ class SwiftShimPluginTest {
     }
 
     /** A build with the task alone, so that it needs neither the Kotlin plugin nor the network. */
-    private fun fixture(name: String, hostOsName: String? = null): File {
+    private fun fixture(name: String, hostOsName: String? = null, sdk: String = "iphonesimulator"): File {
         val root: File = folder.newFolder(name)
         val cache: String = File(folder.root, "build-cache").absolutePath.replace('\\', '/')
         File(root, "settings.gradle").writeText(
@@ -148,7 +174,7 @@ class SwiftShimPluginTest {
                 sources.from(fileTree('src'))
                 moduleName = 'Shim'
                 packageName = 'a.shim'
-                sdk = 'iphonesimulator'
+                sdk = '$sdk'
                 triple = 'arm64-apple-ios15.0-simulator'
                 weakFrameworks = []
                 frameworks = []
@@ -162,15 +188,23 @@ class SwiftShimPluginTest {
         File(root, "src").mkdirs()
         File(root, "src/Probe.swift").writeText(
             "import Foundation\n@objc public class KMPTProbe: NSObject {\n" +
-                "    @objc public func answer() -> Int { 42 }\n}\n",
+                "    @objc public func answer() -> Int { 42 }\n" +
+                "    @objc public func trap() { fatalError(\"x\") }\n" +
+                "    @objc public func file() -> String { #file }\n" +
+                "    @objc public func filePath() -> String { #filePath }\n}\n",
         )
         return root
     }
 
-    private fun run(root: File, vararg args: String): BuildResult = GradleRunner.create()
+    private fun run(root: File, vararg args: String): BuildResult = runner(root, *args).build()
+
+    private fun runner(root: File, vararg args: String): GradleRunner = GradleRunner.create()
         .withProjectDir(root)
         .withTestKitDir(File(checkNotNull(System.getProperty("kmptoolkit.testKitDir"))))
         .withPluginClasspath()
         .withArguments(*args, "--console=plain")
-        .build()
+
+    private companion object {
+        const val ARCHIVE: String = "build/shim/libShim.a"
+    }
 }

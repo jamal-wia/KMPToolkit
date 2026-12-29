@@ -18,6 +18,7 @@ import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
+import org.gradle.process.ExecResult
 import java.io.ByteArrayOutputStream
 import java.io.File
 import javax.inject.Inject
@@ -69,12 +70,21 @@ internal abstract class XcodeToolchainValueSource @Inject constructor(
     }
 
     private fun xcrun(vararg args: String): String {
+        val command: List<String> = listOf("xcrun", "--sdk", parameters.sdk.get()) + args
         val output = ByteArrayOutputStream()
-        exec.exec {
-            commandLine(listOf("xcrun", "--sdk", parameters.sdk.get()) + args)
+        // Kept apart: swiftc prints its driver version to stderr, noise unless the command fails.
+        val errors = ByteArrayOutputStream()
+        val result: ExecResult = exec.exec {
+            commandLine(command)
             standardOutput = output
-            // swiftc prints its driver version to stderr; it is noise here.
-            errorOutput = ByteArrayOutputStream()
+            errorOutput = errors
+            isIgnoreExitValue = true
+        }
+        if (result.exitValue != 0) {
+            throw GradleException(
+                "`${command.joinToString(" ")}` failed with exit code ${result.exitValue}: " +
+                    "${errors.toString(Charsets.UTF_8).trim()}\nSelect a full Xcode with `xcode-select`.",
+            )
         }
         return output.toString(Charsets.UTF_8)
     }
@@ -121,7 +131,10 @@ internal abstract class CompileSwiftShimTask @Inject constructor(
     @get:Input
     abstract val toolchain: Property<String>
 
-    /** Replaced by `.` in every path the compiler records, so the archive does not depend on the checkout's location. */
+    /**
+     * The compiler runs here and is given the sources relative to it, so no path it records, `#file` and `#filePath`
+     * included, depends on the checkout's location.
+     */
     @get:Internal
     abstract val pathPrefix: DirectoryProperty
 
@@ -144,13 +157,13 @@ internal abstract class CompileSwiftShimTask @Inject constructor(
 
     @TaskAction
     fun compile() {
-        val swift: List<File> = sources.files.map(File::getCanonicalFile).sortedBy(File::getPath)
+        val root: File = pathPrefix.get().asFile.canonicalFile
+        val swift: List<String> = sources.files.map { it.canonicalFile.relativeTo(root).path }.sorted()
         if (swift.isEmpty()) throw GradleException("$path: no Swift sources to compile")
         val output: File = outputDirectory.get().asFile
         output.deleteRecursively()
         output.mkdirs()
         val module: String = moduleName.get()
-        val prefix: String = pathPrefix.get().asFile.canonicalPath
 
         val command: List<String> = buildList {
             addAll(listOf("xcrun", "--sdk", sdk.get(), "swiftc"))
@@ -161,16 +174,19 @@ internal abstract class CompileSwiftShimTask @Inject constructor(
             addAll(listOf("-runtime-compatibility-version", "none"))
             addAll(listOf("-target", triple.get(), "-module-name", module))
             addAll(listOf("-emit-objc-header", "-emit-objc-header-path", File(output, "$module-Swift.h").path))
-            addAll(listOf("-file-prefix-map", "$prefix=.", "-debug-prefix-map", "$prefix=."))
+            addAll(listOf("-file-prefix-map", "${root.path}=.", "-debug-prefix-map", "${root.path}=."))
+            // Leaves out the module hash of incremental code generation, which differs from one run to the next.
+            addAll(listOf("-Xfrontend", "-disable-incremental-llvm-codegen"))
             autolinkDisabledFrameworks.get().forEach {
                 addAll(listOf("-Xfrontend", "-disable-autolink-framework", "-Xfrontend", it))
             }
-            swift.forEach { add(it.path) }
+            addAll(swift)
             addAll(listOf("-o", File(output, "lib$module.a").path))
         }
         exec.exec {
             commandLine(command)
-            // No file timestamps in the archive: the same sources give the same bytes.
+            workingDir = root
+            // No file dates in the archive: the same sources give the same bytes.
             environment("ZERO_AR_DATE", "1")
         }
         File(output, "$module.def").writeText(

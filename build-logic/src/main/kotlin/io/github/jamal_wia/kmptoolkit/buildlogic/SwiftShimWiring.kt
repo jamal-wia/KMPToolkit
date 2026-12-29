@@ -53,7 +53,8 @@ private fun Project.wireSwiftShimTarget(target: KotlinNativeTarget, extension: S
     cinterop.definitionFile.set(compile.flatMap { task -> task.outputDirectory.file(task.moduleName.map { "$it.def" }) })
     cinterop.includeDirs(output)
     cinterop.extraOpts("-libraryPath", output.get().asFile.absolutePath)
-    // cinterop does not track what `staticLibraries` names: without this a changed archive would stay stale in the klib.
+    // Already covered: the include directory makes the whole output, archive included, an input of cinterop (which does
+    // not track what `staticLibraries` names). Stated so that moving the header elsewhere does not lose the archive.
     tasks.matching { it.name == cinterop.interopProcessingTaskName }.configureEach {
         inputs.files(compile).withPropertyName("swiftShim").withPathSensitivity(PathSensitivity.RELATIVE)
     }
