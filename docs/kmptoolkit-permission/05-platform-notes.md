@@ -91,8 +91,9 @@ one dialog.
 **App Store review looks at what the binary links, not at what it calls.** Linking this module links
 CoreLocation, CoreBluetooth, MediaPlayer, Photos, Contacts, EventKit, CoreMotion,
 AppTrackingTransparency, Speech and Intents into your iOS app even if you only ever request the
-microphone (AlarmKit is not among them: the app supplies that call), and App Store Connect has been known to ask for the matching purpose strings on the
-strength of that alone. If it does, add the strings — they are shown only if a request is made.
+microphone (AlarmKit is not among them: the app supplies that call), and App Store Connect has been
+known to ask for the matching purpose strings on the strength of that alone. If it does, add the
+strings — they are shown only if a request is made.
 
 ## Availability
 

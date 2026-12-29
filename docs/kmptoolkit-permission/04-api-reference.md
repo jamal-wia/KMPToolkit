@@ -647,7 +647,7 @@ default) such a request returns `Limited` at once, as in 4.x. A blank key throws
 default) makes that entry `Unavailable`.
 
 Each new parameter is added last, so existing Kotlin calls compile unchanged, but the constructor and
-`copy` signatures change with it (in 5.x for the purpose key, in 8.0 for `alarmAuthorization`): code
+`copy` signatures change with it (in 6.0 for the purpose key, in 8.0 for `alarmAuthorization`): code
 compiled against an earlier version must be recompiled, and Swift code that calls the initializer must
 pass the new argument (Kotlin default arguments are not exported to Swift).
 
@@ -675,8 +675,9 @@ any Swift code — see [the guide](03-guide.md#alarms-ios-26).
 | `status()` throws | `Unavailable`, logged once | `Unavailable`, `request()` is not called |
 | `request()` throws | — | logged; what `status()` reads now |
 
-A `CancellationException` from either function is passed on to the caller. Below iOS 26 neither function
-is called.
+A `CancellationException` thrown by either function while the caller is not cancelled (a timeout inside the
+implementation) is handled like any other exception; a cancellation of the caller is passed on. Below iOS 26
+neither function is called. An empty or blank `NSAlarmKitUsageDescription` counts as missing.
 
 ### `requestTemporaryFullAccuracy` (iOS only)
 

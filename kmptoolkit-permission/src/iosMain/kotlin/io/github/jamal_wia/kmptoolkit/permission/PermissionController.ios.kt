@@ -4,8 +4,9 @@ import io.github.jamal_wia.kmptoolkit.logging.Logger
 import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
 import io.github.jamal_wia.kmptoolkit.logging.w
 import kotlin.coroutines.resume
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -308,7 +309,7 @@ internal class IosPermissionController(
         IosPermission.Reminders ->
             listOf(if (isIosAtLeast(17)) "NSRemindersFullAccessUsageDescription" else "NSRemindersUsageDescription")
         IosPermission.FocusStatus -> listOf("NSFocusStatusUsageDescription")
-        IosPermission.Alarms -> listOf("NSAlarmKitUsageDescription")
+        IosPermission.Alarms -> listOf(ALARM_USAGE_DESCRIPTION_KEY)
         else -> null
     }
 
@@ -433,9 +434,10 @@ internal class IosPermissionController(
         }
         return try {
             alarmStatus(authorization.status())
-        } catch (cancellation: CancellationException) {
-            throw cancellation
         } catch (error: Exception) {
+            // A CancellationException of the adapter's own (a timeout inside it, say) is a failure like any
+            // other; only the caller's cancellation is passed on.
+            currentCoroutineContext().ensureActive()
             if (markReported(ALARM_AUTHORIZATION_UNREADABLE)) {
                 logger.w { "Reading the alarm authorization failed: $error" }
             }
@@ -448,9 +450,8 @@ internal class IosPermissionController(
         val authorization: IosAlarmAuthorization = options.alarmAuthorization ?: return checkAlarms()
         return try {
             alarmStatus(authorization.request())
-        } catch (cancellation: CancellationException) {
-            throw cancellation
         } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
             logger.w { "Alarm authorization failed: $error" }
             checkAlarms()
         }

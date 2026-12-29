@@ -8,7 +8,9 @@ package io.github.jamal_wia.kmptoolkit.permission
  * Implement the two functions over `AlarmManager.shared`, or over whatever already wraps it in your app.
  * The controller calls them only on iOS 26 and later, with `NSAlarmKitUsageDescription` in `Info.plist`.
  *
- * An exception other than a cancellation is logged and does not reach the caller of the controller.
+ * An exception from either function is logged and does not reach the caller of the controller, a
+ * `CancellationException` of the implementation's own (a timeout inside it) included. A cancellation of
+ * the caller is passed on.
  */
 public interface IosAlarmAuthorization {
 

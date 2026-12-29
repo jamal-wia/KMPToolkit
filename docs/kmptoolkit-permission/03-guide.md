@@ -485,34 +485,47 @@ controller through such a parameter, say — answers `Unavailable` and shows not
 ## Alarms (iOS 26+)
 
 `IosPermission.Alarms` is the AlarmKit authorization. AlarmKit has a Swift API only and Kotlin cannot call
-it, so the app hands the controller two functions, and this module stays free of Swift for everyone who
-does not schedule alarms. For example, with Swift code of yours wrapping `AlarmManager.shared` and passing
-its two calls to Kotlin:
+it, so the app implements `IosAlarmAuthorization` in Swift, and this module stays free of Swift for everyone
+who does not schedule alarms. In the app target, with `Shared` standing for your Kotlin framework (which
+exports `kmptoolkit-permission`):
+
+```swift
+import AlarmKit
+import Shared
+
+final class AlarmKitAuthorization: NSObject, IosAlarmAuthorization {
+    func status() async throws -> IosAlarmAuthorizationStatus {
+        guard #available(iOS 26.0, *) else { return .notdetermined } // not called below iOS 26
+        return map(AlarmManager.shared.authorizationState)
+    }
+
+    func request() async throws -> IosAlarmAuthorizationStatus {
+        guard #available(iOS 26.0, *) else { return .notdetermined }
+        return map(try await AlarmManager.shared.requestAuthorization())
+    }
+
+    @available(iOS 26.0, *)
+    private func map(_ state: AlarmManager.AuthorizationState) -> IosAlarmAuthorizationStatus {
+        switch state {
+        case .notDetermined: return .notdetermined
+        case .denied: return .denied
+        case .authorized: return .authorized
+        @unknown default: return .denied
+        }
+    }
+}
+```
+
+An error thrown here needs no handling: the controller logs it and reads the status again. Hand the object to
+your Kotlin code, which builds the controller with it:
 
 ```kotlin
 // iosMain
-class AlarmKitAuthorizationCalls(
-    private val read: () -> IosAlarmAuthorizationStatus,
-    private val ask: (done: (IosAlarmAuthorizationStatus) -> Unit) -> Unit,
-) : IosAlarmAuthorization {
-    override suspend fun status(): IosAlarmAuthorizationStatus = read()
-
-    override suspend fun request(): IosAlarmAuthorizationStatus =
-        suspendCancellableCoroutine { continuation ->
-            ask { answer -> if (continuation.isActive) continuation.resume(answer) }
-        }
-}
-
-val controller: PermissionController = createPermissionController(
-    options = IosPermissionOptions(alarmAuthorization = AlarmKitAuthorizationCalls(read, ask)),
-)
+fun permissionController(alarms: IosAlarmAuthorization): PermissionController =
+    createPermissionController(options = IosPermissionOptions(alarmAuthorization = alarms))
 ```
 
-`read` maps `AlarmManager.shared.authorizationState` to the three values; `ask` awaits
-`AlarmManager.shared.requestAuthorization()` and calls `done` with the result, or with the current state
-if it throws. Both sit behind `if #available(iOS 26.0, *)`; the controller calls neither below iOS 26.
-
-Add `NSAlarmKitUsageDescription` to `Info.plist`. `IosPermission.Alarms` then drives a
+Add a non-empty `NSAlarmKitUsageDescription` to `Info.plist`. `IosPermission.Alarms` then drives a
 `PermissionRequestFlow` like any other entry. Ask before you schedule: AlarmKit shows the prompt by itself
 when an alarm is scheduled while the authorization is undetermined, without your explanation in front of it.
 
