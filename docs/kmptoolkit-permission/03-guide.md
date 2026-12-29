@@ -671,7 +671,7 @@ device admins); each must call back exactly once when it returns `true`, and nev
   flow ends at the settings-only moment. Drive `Location` to a grant, then `LocationBackground`.
 - **Treating `Limited` as refused.** An approximate location or a few photos is usually enough;
   `isUsable` is the check for "may I proceed".
-- **Calling `request` from a resume.** Ask on a user's action. A request answered with nothing on screen
+- **Calling `request` or `flow.start()` from a resume.** Ask on a user's action. A request answered with nothing on screen
   may still pause and resume the activity, so a request made on every resume repeats without end. On
   resume use `check`, `observe` or `flow.refresh()`.
 - **Forgetting `refresh()` on resume.** After a settings trip the flow stays at
