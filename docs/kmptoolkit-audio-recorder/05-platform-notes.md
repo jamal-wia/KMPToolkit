@@ -80,7 +80,7 @@ written as the audio arrives.
 - `captureTimestamps` is `Unknown`: some devices have no capture position, and their chunks carry no capture time.
 - Input selection includes Bluetooth; `preferHighQuality` has no effect. A Bluetooth headset whose input is not listed
   when recording opens is not pinned, so its removal is not reported as a lost device.
-- **Bluetooth headset:** `prepare` waits up to 4 seconds for the link (the communication device from API 31, plus the
+- **Bluetooth headset:** `prepare` waits up to 4 seconds (or the timeout of an `InputStart`) for the link (the communication device from API 31, plus the
   call link for a classic headset; the SCO link below 31) and otherwise fails with
   `InputUnavailable(HARDWARE_ABSENT)`. If the platform tells only one of the two signals of a classic headset, that
   one is accepted after the wait. The route stays held over a pause that releases the input, and the mode is asked for
@@ -109,9 +109,13 @@ written as the audio arrives.
 - One microphone owner per **process**: a recording in another process of your app (a `android:process` service) counts
   as another app (`MicrophoneBusy(null)` below API 29, silencing from API 29).
 - On API 24 to 28 a phone call is seen from the audio mode, looked at twice a second while audio is read: it is
-  `AudioSessionInterrupted`, handled by the `InterruptionPolicy`. With `CONTINUE`, nothing of the call is recorded:
+  `AudioSessionInterrupted`, handled by the `phoneCall` rule. With `CONTINUE`, nothing of the call is recorded:
   its time is reported as lost audio. The first half second of a ringing call may still be in the recording. Not seen
   during a pause that released the input.
+- From API 29 a silenced input is a phone call's (`phoneCall` rule) where `AudioManager.mode` says a call of the phone
+  is on or ringing; it needs no permission. A VoIP call of another app is not told from any other app.
+- A headset whose link drops counts as a lost input at once, not after the time it is given to come back: under a
+  `PAUSE` rule the phone's microphone must not go on listening unasked.
 - Silencing is detected from API 29; on 24 to 28 a silenced recording is simply silent. A start refused by the system
   is `StartRefused(UNKNOWN)`, never `BACKGROUND_RESTRICTED`; a silenced start shows as `InputSilenced`. Below API 29 a
   microphone that does not record after start is `MicrophoneBusy(null)`.
@@ -142,7 +146,8 @@ written as the audio arrives.
   call) is over. One whose link never came up (not refused, only slow) is also asked for again 10 s and then 30 s
   after being given up, so that a late link is still used; a retry waits while another link is held, the recording is
   paused or the input silenced. A link that was up and was lost is not asked for again.
-  Explicit `BluetoothHeadset` waits 4 s once and fails `prepare`; call `prepare` again for a slow headset.
+  Explicit `BluetoothHeadset` without an `InputStart` waits 4 s once and fails `prepare`; give it
+  `WaitOrFail(timeout)` for a slow headset.
   Where Bluetooth is not in the list, or no headset is held, the built-in output is requested while the
   call mode is held, so that echo cancellation does not move the call to a headset; an LE headset is left to a live
   `VoiceCommunication` player that is using it.
@@ -235,6 +240,10 @@ written as the audio arrives.
   and the mode picker offers the mode only during a voice-processing recording.
 - A refused start says why where iOS does: `StartRefused(BACKGROUND_RESTRICTED)` for a recording started from the
   background, `StartRefused(BUSY)` during a call or while Siri records.
+- A lost headset: from iOS 17 the system may post an interruption with the reason `RouteDisconnected` besides the route
+  change. The library does not treat it as an interruption: it takes the session back, restarts the input on what is
+  left and applies `inputLost`. With `managesAudioSession = false` it is an interruption and follows `audioTaken`.
+- A phone call, Siri, an alarm and another app are one kind of interruption to iOS, so `phoneCall` never applies.
 - A closed iPad cover mutes the built-in microphone: `InterruptionReason.BuiltInMicrophoneMuted` (iOS 14.5+).
 - Device audio: only `DeviceAudioScope.ThisApp` (what the suite itself plays: live player, monitor, file and video
   players; not streamed HLS items, and clocks are not aligned) and a broadcast extension. No app can capture other apps
@@ -324,9 +333,9 @@ Behavior to know about:
   desktop apps access your microphone" switched off is expected to do the same. When the first two seconds are exact
   zeros the recorder reports `InputSilenced(true)`, and takes it back when sound arrives. It is a heuristic for all of
   these: a muted or idle virtual input looks the same, so it is only reported and never ends a recording, whatever the
-  `InterruptionPolicy`.
+  interruption rules.
 - Java Sound reports no device changes. A lost device is noticed when a chosen (`InputSelection.Device`) one leaves the
-  device list, or when the line keeps returning nothing for about two seconds or does not return for four. Under `DeviceLossPolicy.FOLLOW_SYSTEM` the system default is opened instead, under `STOP` the recording
+  device list, or when the line keeps returning nothing for about two seconds or does not return for four. Unless `inputLost` is `STOP` the system default is opened instead; under `STOP` the recording
   ends. A change of the system default is not followed on macOS and Windows. On Linux the recording may switch
   microphones without notice: the `default` ALSA device is a stream of the sound server, which moves it when the user
   picks another input, and `ActualInput` still names the old one.
@@ -457,6 +466,20 @@ Behavior to know about:
 
 ## When the system ends a recording
 
+What can be told apart, and which rule applies:
+
+| Cause | Android 10+ | Android 7 to 9 | iOS | Desktop |
+|---|---|---|---|---|
+| Phone call | `phoneCall` | `phoneCall` | `audioTaken` | not told |
+| Assistant, another app | `audioTaken` | not told: silence, or the start is refused | `audioTaken` | not told |
+| App suspended, computer asleep | - | - | `audioTaken` | `audioTaken` |
+| Built-in microphone muted | - | - | `audioTaken` (iOS 14.5+) | - |
+| Recording device gone | `inputLost` | `inputLost` | `inputLost` | `inputLost` |
+
+On desktop the wait of an `InputStart` is normally none: a device that opens is ready. A wanted device that refuses is
+tried again whenever the device list changes. Without another input to move to, a `CONTINUE` rule ends the recording as
+`EngineDied` and a `PAUSE` rule leaves it paused for `resume()` to open anew.
+
 See [the guide](03-guide.md#when-the-system-ends-a-recording). Android: silencing ends a recording after the input has
-stayed silenced for `RecordingRequest.silencedGrace` (400 ms by default). iOS: an app suspended while recording is told on return, so stop on backgrounding if you
+stayed silenced for `RecordingRequest.silencedGrace` (400 ms by default), and the same delay goes before a `PAUSE`. iOS: an app suspended while recording is told on return, so stop on backgrounding if you
 have no background mode. Desktop: a stream of exact zeros is only reported (`InputSilenced`), it never ends a recording.

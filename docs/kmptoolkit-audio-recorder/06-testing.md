@@ -54,7 +54,12 @@ the next `ScriptStep.Hold`. Steps: `Audio(samples, track)`, `Gap(frames, track)`
 reports, `Event(event, track)`.
 For `InputSelection.ConnectedHeadset`, `connectHeadset(kind)` and `disconnectHeadset(kind)` (or the steps above) plug and
 unplug headsets at any time, also before `prepare` and during a pause; the input reported follows the selection's
-priority. A recording of another selection is told nothing.
+priority. A recording of another selection is told nothing, except that a `BluetoothHeadset` that may fall back is
+followed too. Unplugging the headset that records is a lost input under the request's `InterruptionRules`.
+
+`bluetoothLinkDelay` is the time a Bluetooth link takes to come up at `prepare`, on the virtual time of your test
+(`Duration.INFINITE`: it never does), for tests of an `InputStart`. A phone call is scripted as
+`ScriptStep.Event(EngineEvent.InPhoneCall(true))`. `FakeAudioRecorder.simulatePause(reason)` plays a rule of `PAUSE`.
 
 ```kotlin
 input.connectHeadset(HeadsetKind.BLUETOOTH)          // connected before prepare

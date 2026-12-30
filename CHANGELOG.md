@@ -16,6 +16,18 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
   input restarted on what is left, the time without input reported as `RecordingEvent.AudioLost`, and the new input as
   `RecordingEvent.InputChanged`. A recording of the app's own audio goes on the same way. With an app-owned audio
   session it stays an interruption.
+- `kmptoolkit-audio-recorder`: `preferNoSystemAlertInterruptions` was silently dropped for combined microphone and
+  device-audio sources.
+
+### Added
+
+- `kmptoolkit-audio-recorder`: `InterruptionRules` and `InterruptionAction`, and a second `RecordingRequest`
+  constructor that takes them in place of `interruption` and `deviceLoss`: stop, pause or continue, separately for a
+  taken input, a phone call (Android) and a lost input device.
+- `kmptoolkit-audio-recorder`: `InputStart` for `AudioSources.microphone(input, start)`: begin at once, wait for the
+  wanted input and fall back, or wait and fail. `release()` ends such a wait.
+- `kmptoolkit-audio-recorder-testing`: `ScriptedAudioInput.bluetoothLinkDelay` and
+  `FakeAudioRecorder.simulatePause`. An unplugged headset that records is now told to the recorder as a lost input.
 
 ## [8.0.0] - 2026-12-29
 

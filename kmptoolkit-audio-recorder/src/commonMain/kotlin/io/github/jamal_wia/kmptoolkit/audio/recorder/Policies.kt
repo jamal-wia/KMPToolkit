@@ -7,15 +7,19 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * What a system interruption does to a recording.
+ * What a system interruption does to a recording: the short form of [InterruptionRules.audioTaken] and
+ * [InterruptionRules.phoneCall]. Pausing, and a rule of its own for calls, are said with
+ * [RecordingRequest.interruptions].
  *
  * @since 8.0.0
  */
 public enum class InterruptionPolicy { STOP, CONTINUE }
 
 /**
- * What the loss of the input device does to a recording. It does not apply to [InputSelection.ConnectedHeadset],
- * which follows the headsets instead.
+ * What the loss of the input device does to a recording: the short form of [InterruptionRules.inputLost]. It does not
+ * apply to [InputSelection.ConnectedHeadset], which follows the headsets instead, and with
+ * [InputSelection.SystemDefault] only desktop can tell that a device was lost. Pausing, and both of these cases, are
+ * said with [RecordingRequest.interruptions].
  *
  * @since 8.0.0
  */
