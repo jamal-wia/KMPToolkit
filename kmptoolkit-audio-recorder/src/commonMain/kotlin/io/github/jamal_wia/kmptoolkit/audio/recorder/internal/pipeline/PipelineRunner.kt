@@ -322,6 +322,11 @@ internal class PipelineRunner(
 
             is EngineEvent.InPhoneCall -> inCall = event.active
 
+            // Only before the start does it end the recording; later the pause for the loss has been told.
+            is EngineEvent.InputGone -> if (phase == Phase.Idle) {
+                emit { RecordingEvent.Interrupted(request.id, it, InterruptionReason.EngineDied(event.platformCode)) }
+            }
+
             is EngineEvent.Died -> emit {
                 RecordingEvent.Interrupted(request.id, it, InterruptionReason.EngineDied(event.platformCode))
             }

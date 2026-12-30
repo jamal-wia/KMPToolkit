@@ -18,6 +18,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -108,6 +109,27 @@ class InterruptionRulesTest {
                 harness.recorder.release()
                 harness.settle()
             }
+        }
+    }
+
+    private val harnesses: MutableList<Harness> = mutableListOf()
+
+    /** A harness that [end] releases, also after a failed assertion: a recorder left recording never stops polling. */
+    private fun TestScope.released(): Harness = Harness(this).also(harnesses::add)
+
+    private fun end() {
+        harnesses.forEach {
+            it.recorder.release()
+            it.settle()
+        }
+        harnesses.clear()
+    }
+
+    private fun ending(block: suspend TestScope.() -> Unit): TestResult = runTest {
+        try {
+            block()
+        } finally {
+            end()
         }
     }
 
@@ -330,4 +352,85 @@ class InterruptionRulesTest {
         assertTrue(microphone.openedRequest!!.preferNoSystemAlertInterruptions)
         assertEquals(InputStart.Immediate, microphone.openedRequest!!.sources.microphoneStart)
     }
+    @Test
+    fun aLostInputWithNothingToMoveToWaitsOnlyWhereThereIsSomethingToPause() = ending {
+        for (stage in Stage.entries) {
+            val harness: Harness = released()
+            harness.enter(stage, InterruptionRules(inputLost = PAUSE))
+
+            harness.engine.event(EngineEvent.DeviceLost)
+            harness.engine.event(EngineEvent.InputGone(null))
+            harness.settle()
+
+            if (stage == Stage.READY || stage == Stage.ARMED) {
+                val ended = assertIs<RecorderState.Interrupted>(harness.state, "$stage")
+                assertEquals(InterruptionReason.EngineDied(null), ended.reason, "$stage")
+            } else {
+                assertEquals(Stage.PAUSED, harness.stage(), "$stage")
+                assertTrue(harness.recorder.resume().isSuccess, "$stage")
+            }
+            end()
+        }
+    }
+
+    @Test
+    fun aRecordingPausedForALostInputIsNotEndedByTheEndOfACall() = ending {
+        val rules = InterruptionRules(audioTaken = CONTINUE, inputLost = PAUSE)
+        val lost: EngineEvent = EngineEvent.DeviceLost
+        val call: EngineEvent = EngineEvent.Interrupted(taken)
+        for (order in listOf(listOf(lost, call), listOf(call, lost))) {
+            for (pausedFirst in listOf(true, false)) {
+                val cell = "$order $pausedFirst"
+                val harness: Harness = released()
+                harness.enter(Stage.RECORDING, rules)
+                order.forEach(harness.engine::event)
+                if (pausedFirst) harness.settle()
+
+                harness.engine.event(EngineEvent.InterruptionEnded(shouldResume = false))
+                harness.settle()
+
+                assertEquals(Stage.PAUSED, harness.stage(), cell)
+                assertEquals(
+                    listOf(false),
+                    harness.events<RecordingEvent.InterruptionEnded>().map { it.resumed },
+                    cell,
+                )
+                end()
+            }
+        }
+    }
+
+    @Test
+    fun aLossWhileTheAppHasPausedKeepsTheRecordingFromTheEndOfACall() = ending {
+        val harness: Harness = released()
+        harness.enter(Stage.PAUSED, InterruptionRules(audioTaken = CONTINUE, inputLost = PAUSE))
+
+        harness.engine.event(EngineEvent.Interrupted(taken))
+        harness.engine.event(EngineEvent.DeviceLost)
+        harness.engine.event(EngineEvent.InterruptionEnded(shouldResume = false))
+        harness.settle()
+
+        assertEquals(Stage.PAUSED, harness.stage())
+        end()
+    }
+
+    @Test
+    fun anEndThatArrivesAfterTheAppResumedSaysTheRecordingGoesOn() = ending {
+        for (advice in listOf(true, false)) {
+            val harness: Harness = released()
+            harness.enter(Stage.RECORDING, InterruptionRules(audioTaken = PAUSE))
+            harness.engine.event(EngineEvent.Interrupted(taken))
+            harness.settle()
+            assertTrue(harness.recorder.resume().isSuccess, "$advice")
+
+            harness.engine.event(EngineEvent.InterruptionEnded(shouldResume = advice))
+            harness.settle()
+
+            assertEquals(Stage.RECORDING, harness.stage(), "$advice")
+            assertEquals(listOf(true), harness.events<RecordingEvent.InterruptionEnded>().map { it.resumed }, "$advice")
+            assertEquals(1, harness.engine.calls.count { it == "resume" }, "$advice")
+            end()
+        }
+    }
+
 }

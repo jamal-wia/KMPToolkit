@@ -1669,6 +1669,17 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineEv
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineEvent$InputGone : io/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineEvent {
+	public fun <init> (Ljava/lang/Integer;)V
+	public final fun component1 ()Ljava/lang/Integer;
+	public final fun copy (Ljava/lang/Integer;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineEvent$InputGone;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineEvent$InputGone;Ljava/lang/Integer;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineEvent$InputGone;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPlatformCode ()Ljava/lang/Integer;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineEvent$Interrupted : io/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineEvent {
 	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionReason;)V
 	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionReason;

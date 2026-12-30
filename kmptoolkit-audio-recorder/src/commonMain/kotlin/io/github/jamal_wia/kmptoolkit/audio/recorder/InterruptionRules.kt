@@ -12,7 +12,8 @@ public enum class InterruptionAction {
     /**
      * The recording moves to [RecorderState.Paused] after a [RecordingEvent.Interrupted] that says why, and stays there
      * until the app calls [AudioRecorder.resume] (or stop, cancel). It never resumes by itself. The time paused is no
-     * lost audio. Before `start` there is nothing to pause: it acts as [CONTINUE].
+     * lost audio. Before `start` there is nothing to pause: it acts as [CONTINUE]. Once asked for, no end of another
+     * interruption ends or resumes the recording.
      */
     PAUSE,
 

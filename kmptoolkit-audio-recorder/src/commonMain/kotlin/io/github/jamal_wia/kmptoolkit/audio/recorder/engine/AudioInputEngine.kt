@@ -185,6 +185,15 @@ public sealed interface EngineEvent {
     public data object DeviceLost : EngineEvent
 
     /**
+     * Told after [DeviceLost], where the input is to pause for its loss and no other one can be opened: nothing records
+     * until a resume opens anew. A recording that pauses, or is paused, waits for the app; any other has no input left
+     * and ends as with [Died].
+     *
+     * @since 8.1.0
+     */
+    public data class InputGone(public val platformCode: Int?) : EngineEvent
+
+    /**
      * A phone call began or ended, told before the event it explains. Only a platform that names a call says so.
      *
      * @since 8.1.0

@@ -253,8 +253,14 @@ internal class DefaultAudioRecorder(
         var watchdogEpoch: Long = 0
         var interruptedBy: InterruptionReason? = null
 
-        /** Whether the recording waits paused for the app after [interruptedBy], rather than going on by itself. */
-        var interruptionPauses: Boolean = false
+        /**
+         * Whether a rule asked the recording to pause and wait for the app, also while that pause is still on its way.
+         * Until the app resumes, no end of an interruption ends or resumes the recording.
+         */
+        var pausedByRule: Boolean = false
+
+        /** Whether the app resumed a recording a rule had paused, whose interruption may still report its end. */
+        var resumedByApp: Boolean = false
 
         /** What the engine last said about silencing and about a phone call; guarded by the gate. */
         var silenced: Boolean = false
@@ -709,6 +715,10 @@ internal class DefaultAudioRecorder(
             session.messages.trySend(PipelineMessage.Pause(session.pauseToken))
             return@exclusive RecorderResult.Failure(resumed.error)
         }
+        if (session.pausedByRule) {
+            session.pausedByRule = false
+            session.resumedByApp = true
+        }
         startMonitor(session)
         startWatchdog(session)
         _state.value = if (waiting) {
@@ -1154,8 +1164,19 @@ internal class DefaultAudioRecorder(
 
             EngineEvent.DeviceLost -> when (session.request.interruptions.inputLost) {
                 InterruptionAction.STOP -> endBySystem(session, InterruptionReason.InputDeviceLost)
-                InterruptionAction.PAUSE -> if (capturing) pauseBySystem(session, InterruptionReason.InputDeviceLost)
+                InterruptionAction.PAUSE -> when {
+                    capturing -> pauseBySystem(session, InterruptionReason.InputDeviceLost)
+                    state is RecorderState.Paused -> session.pausedByRule = true
+                }
+
                 InterruptionAction.CONTINUE -> Unit
+            }
+
+            // Before the start a pausing rule acts as CONTINUE, which has nothing to go on with here.
+            is EngineEvent.InputGone -> {
+                val waits: Boolean = session.request.interruptions.inputLost == InterruptionAction.PAUSE &&
+                    (state is RecorderState.Paused || capturing && session.pausedByRule)
+                if (!waits) endBySystem(session, InterruptionReason.EngineDied(event.platformCode))
             }
 
             is EngineEvent.Died -> endBySystem(session, InterruptionReason.EngineDied(event.platformCode))
@@ -1192,8 +1213,9 @@ internal class DefaultAudioRecorder(
             return
         }
         session.interruptedBy = reason
-        session.interruptionPauses = action == InterruptionAction.PAUSE
-        if (session.interruptionPauses && capturing) pauseBySystem(session, reason)
+        session.resumedByApp = false
+        if (action != InterruptionAction.PAUSE) return
+        if (capturing) pauseBySystem(session, reason) else session.pausedByRule = true
     }
 
     /**
@@ -1201,6 +1223,8 @@ internal class DefaultAudioRecorder(
      * an engine that will not pause ends the recording.
      */
     private fun pauseBySystem(session: Session, reason: InterruptionReason) {
+        // Already now: the end of another interruption may arrive before the pause is made.
+        session.pausedByRule = true
         val pauses: Long = session.pauseToken
         timers.launch {
             gate.exclusive {
@@ -1224,8 +1248,15 @@ internal class DefaultAudioRecorder(
         val reason: InterruptionReason = session.interruptedBy ?: return
         session.interruptedBy = null
         // The app resumes a paused recording itself, whatever the system advises.
-        if (session.interruptionPauses) {
+        if (session.pausedByRule) {
             session.messages.trySend(PipelineMessage.InterruptionEnded(resumed = false))
+            return
+        }
+        // It did so already: the advice is moot, and only what the recording does now is told.
+        if (session.resumedByApp) {
+            val records: Boolean = state is RecorderState.Recording || state is RecorderState.WaitingForSound
+            if (records) session.messages.trySend(PipelineMessage.ExpectInterruptionGap)
+            session.messages.trySend(PipelineMessage.InterruptionEnded(resumed = records))
             return
         }
         if (!shouldResume) {
@@ -1292,7 +1323,7 @@ internal class DefaultAudioRecorder(
                     )
                     if (session.request.interruptions.ruleFor(session.inCall) == InterruptionAction.PAUSE) {
                         session.interruptedBy = InterruptionReason.MicrophoneSilenced
-                        session.interruptionPauses = true
+                        session.resumedByApp = false
                         pauseBySystem(session, InterruptionReason.MicrophoneSilenced)
                     } else {
                         endBySystem(session, InterruptionReason.MicrophoneSilenced)

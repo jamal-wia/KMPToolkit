@@ -567,6 +567,19 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEven
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InputChanged.toString|toString(){}[0]
     }
 
+    final class InputGone : io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent { // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InputGone|null[0]
+        constructor <init>(kotlin/Int?) // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InputGone.<init>|<init>(kotlin.Int?){}[0]
+
+        final val platformCode // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InputGone.platformCode|{}platformCode[0]
+            final fun <get-platformCode>(): kotlin/Int? // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InputGone.platformCode.<get-platformCode>|<get-platformCode>(){}[0]
+
+        final fun component1(): kotlin/Int? // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InputGone.component1|component1(){}[0]
+        final fun copy(kotlin/Int? = ...): io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InputGone // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InputGone.copy|copy(kotlin.Int?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InputGone.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InputGone.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InputGone.toString|toString(){}[0]
+    }
+
     final class Interrupted : io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent { // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.Interrupted|null[0]
         constructor <init>(io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionReason) // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.Interrupted.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason){}[0]
 
