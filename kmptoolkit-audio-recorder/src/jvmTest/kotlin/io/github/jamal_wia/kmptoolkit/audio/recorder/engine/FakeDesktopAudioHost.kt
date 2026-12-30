@@ -93,6 +93,9 @@ internal class FakeDesktopAudioHost(
     /** The device the system connects captures to, as a native host tells it. */
     var connected: String? = null
 
+    /** What an open of the device with this id throws. */
+    var openFailureFor: (String?) -> DesktopAudioError? = { null }
+
     /** Thrown by the next opens. */
     var openFailure: DesktopAudioError? = null
 
@@ -178,6 +181,7 @@ internal class FakeDesktopAudioHost(
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
         onOpenCapture()
         refuse()
+        openFailureFor(request.deviceId)?.let { throw DesktopAudioException(it) }
         if (rates?.contains(request.format.sampleRate) == false) {
             throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_FORMAT)
         }

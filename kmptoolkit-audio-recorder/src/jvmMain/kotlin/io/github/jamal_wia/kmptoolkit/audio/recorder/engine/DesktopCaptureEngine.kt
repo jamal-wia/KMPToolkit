@@ -325,19 +325,33 @@ internal class DesktopCaptureEngine(
         val timeout: Duration? = request.sources.microphoneStart.waitTimeout
         var seen: List<DesktopDevice> = host.devices.value
         var error: RecorderError? = withContext(openContext) { opening.build(strict = timeout != null) }
-        if (error != null && timeout != null && opening.wantedConnected()) {
-            val ready: Boolean = withTimeoutOrNull(timeout) {
+        if (error != null && timeout != null && error.mayPass() && opening.wantedConnected()) {
+            var ready = false
+            withTimeoutOrNull(timeout) {
                 host.devices.first { devices ->
                     val changed: Boolean = devices != seen
                     seen = devices
-                    changed && withContext(openContext) { opening.build(strict = true) } == null
+                    when {
+                        !changed -> false
+                        // It left: nothing to wait for any more.
+                        !opening.wantedConnected() -> true
+                        else -> {
+                            val again: RecorderError? = withContext(openContext) { opening.build(strict = true) }
+                            ready = again == null
+                            ready || again?.mayPass() == false
+                        }
+                    }
                 }
-            } != null
-            if (ready) return null
+            }
+            if (ready) return opening.missingHeadset()
         }
         if (error != null && timeout != null) error = withContext(openContext) { opening.build(strict = false) }
         return error ?: opening.missingHeadset()
     }
+
+    /** Whether a later try may succeed: not a refused permission or format. */
+    private fun RecorderError.mayPass(): Boolean = this is RecorderError.StartRefused ||
+        this is RecorderError.InputUnavailable || this is RecorderError.EngineFailure
 
     private fun refusal(request: RecordingRequest): RecorderError? {
         val support: Map<ProcessingFeature, Support> =
@@ -440,10 +454,12 @@ internal class DesktopCaptureEngine(
             tracks.firstNotNullOfOrNull { it.open(RecorderOperation.PREPARE, strict) }
         }.also { if (it == null) watchHeadsets() }
 
-        /** Whether the input the request asks for is connected, so that waiting for it makes sense. */
+        /**
+         * Whether the device or headset the request names is connected, so that waiting for it makes sense; with the
+         * system's choice and the built-in microphone there is nothing to wait for.
+         */
         fun wantedConnected(): Boolean = when (val selection: InputSelection? = request.openedInput) {
-            null -> false
-            InputSelection.SystemDefault -> true
+            null, InputSelection.SystemDefault, InputSelection.BuiltIn, InputSelection.BuiltInWithBluetoothOutput -> false
             is InputSelection.Device -> inputDevice(selection.id) != null
             is InputSelection.ConnectedHeadset -> listed(selection)
             else -> ofKind(selection.wantedKinds()) != null
@@ -460,7 +476,7 @@ internal class DesktopCaptureEngine(
 
         // A native host keeps its list while it is collected; the collector runs where streams may be opened.
         private fun watchHeadsets() {
-            if (request.sources.microphoneInput !is InputSelection.ConnectedHeadset) return
+            if (request.openedInput !is InputSelection.ConnectedHeadset) return
             val microphone: Track = tracks.first()
             watchers.launch(openContext) { host.devices.collect { switching.submit { microphone.follow() } } }
         }
@@ -618,6 +634,9 @@ internal class DesktopCaptureEngine(
             private val endNanos: MutableStateFlow<Long?> = MutableStateFlow(null)
             private val switched: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+            /** The recorder was told the recorded device is lost: a resume takes another one where it is still gone. */
+            private val lossTold: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
             /** The headset that records, where the selection stays with it and it is still there. */
             private fun staying(priority: List<HeadsetKind>): String? {
                 if (followed?.switching != HeadsetSwitching.STAY_WITH_CURRENT) return null
@@ -674,19 +693,22 @@ internal class DesktopCaptureEngine(
             }
 
             /**
-             * No other device opens in the place of [dead]. A recording that pauses for a lost input waits for the app,
-             * whose resume opens anew; any other has no input left.
+             * No other device opens in the place of [dead]. Under a pausing rule whether the recording can wait for
+             * the app is the recorder's to say; under any other the input is dead.
              */
             private fun nothingToRecordFrom(dead: DesktopCaptureStream, error: DesktopAudioException) {
-                if (request.interruptions.inputLost == InterruptionAction.PAUSE && started.value) {
+                if (request.interruptions.inputLost == InterruptionAction.PAUSE && scope == null) {
                     if (stream.compareAndSet(dead, null)) dead.close()
+                    emit(index, EngineEvent.InputGone(error.platformCode?.toInt()))
                 } else {
                     emit(index, EngineEvent.Died(error.platformCode?.toInt()))
                 }
             }
 
             private fun tellLoss() {
-                if (request.interruptions.inputLost != InterruptionAction.CONTINUE) emit(index, EngineEvent.DeviceLost)
+                if (request.interruptions.inputLost == InterruptionAction.CONTINUE) return
+                lossTold.value = true
+                emit(index, EngineEvent.DeviceLost)
             }
 
             /** Frames the host said it lost by restarting, since the last delivery. */
@@ -772,11 +794,16 @@ internal class DesktopCaptureEngine(
             fun open(operation: RecorderOperation, strict: Boolean = false): RecorderError? {
                 // A followed headset is chosen again after a pause: it may have changed while nothing was open.
                 if (operation == RecorderOperation.PREPARE || followed != null) choose()?.let { return it }
+                // A followed headset that is waited for is not satisfied with the built-in microphone.
+                if (strict && followed != null && !records(followed.priority)) {
+                    return RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+                }
                 val error: RecorderError = openChosen(operation) ?: return null
                 // A headset that will not open must not fail the recording: the default records instead, as it does
                 // for a chosen device that may be replaced.
                 val replaceable: Boolean = followed != null ||
-                    selection is InputSelection.Device && request.sources.microphoneStart.mayFallBack
+                    selection is InputSelection.Device &&
+                    (request.sources.microphoneStart.mayFallBack || lossTold.value)
                 if (strict || !replaceable || deviceId.value == null) return error
                 deviceId.value = null
                 return openChosen(operation)
@@ -940,10 +967,10 @@ internal class DesktopCaptureEngine(
                 if (gone && followed != null) {
                     switching.submit { followAway(dead, error) }
                 } else if (gone && onLoss == InterruptionAction.STOP) {
-                    emit(index, EngineEvent.DeviceLost)
+                    tellLoss()
                 } else {
                     // Told before the input that replaces it.
-                    if (gone && scope == null && onLoss == InterruptionAction.PAUSE) emit(index, EngineEvent.DeviceLost)
+                    if (gone && scope == null) tellLoss()
                     if (!gone || scope != null || !reader.delivered) {
                         emit(index, EngineEvent.Died(error.platformCode?.toInt()))
                     } else if (!followDefault(dead)) {

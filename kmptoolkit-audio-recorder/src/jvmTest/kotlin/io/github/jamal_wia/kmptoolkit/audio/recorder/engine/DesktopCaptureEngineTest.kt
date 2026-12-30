@@ -1209,6 +1209,7 @@ class DesktopCaptureEngineTest {
 
             assertEquals(1, sink.kinds().count { it == EngineEvent.DeviceLost }, "$behaviour")
             assertFalse(sink.kinds().any { it is EngineEvent.Died }, "$behaviour ${sink.kinds()}")
+            assertEquals(EngineEvent.InputGone(null), sink.kinds().last(), "$behaviour")
             assertIs<EngineCallResult.Failure>(engine.resume(), "$behaviour")
 
             host.openFailure = null
@@ -1257,5 +1258,94 @@ class DesktopCaptureEngineTest {
         assertEquals(0, currentTime)
         engine.close()
     }
+    @Test
+    fun `a bluetooth headset that may fall back is moved to when it arrives`() = runTest {
+        for (start in listOf(InputStart.Immediate, InputStart.WaitOrFallBack())) {
+            val host = native(builtin)
+            val engine = engine(host)
+            engine.opened(ruled(InterruptionRules(), InputSelection.BluetoothHeadset(), start = start))
+            engine.start()
+            assertEquals("builtin", host.recording(), "$start")
+
+            host.devices.value = listOf(builtin, buds)
+
+            assertEquals("bt", host.recording(), "$start")
+            engine.close()
+        }
+    }
+
+    @Test
+    fun `a chosen device that stays gone is not asked for by a resume`() = runTest {
+        usbMicrophones()
+        val engine = engine()
+        engine.opened(
+            ruled(InterruptionRules(inputLost = InterruptionAction.PAUSE), InputSelection.Device(AudioDeviceId("usb"))),
+        )
+        engine.start()
+        host.captures.single().deliver(0.5f)
+        host.openFailure = DesktopAudioError.DEVICE_NOT_FOUND
+        host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+        engine.pause()
+
+        host.openFailure = null
+        host.openFailureFor = { id -> DesktopAudioError.DEVICE_NOT_FOUND.takeIf { id == "usb" } }
+
+        assertEquals(EngineCallResult.Success, engine.resume())
+        assertNull(host.captures.last().request.deviceId)
+        assertTrue(host.captures.last().running)
+        engine.close()
+    }
+
+    @Test
+    fun `a strict wait for a headset that leaves does not end on the built-in microphone`() = runTest {
+        val host = native(builtin, jack)
+        host.openFailureFor = { id -> DesktopAudioError.BUSY.takeIf { id == "jack" } }
+        val engine = engine(host)
+        val request = ruled(InterruptionRules(), InputSelection.ConnectedHeadset(), start = InputStart.WaitOrFail())
+        val opening = async { engine.open(EngineOpenSpec(request, 1), sink) }
+        runCurrent()
+        assertFalse(opening.isCompleted)
+
+        host.devices.value = listOf(builtin)
+        runCurrent()
+
+        val refused = assertIs<EngineOpenResult.Refused>(opening.await())
+        assertIs<RecorderError.InputUnavailable>(refused.error)
+        assertEquals(0, currentTime)
+        assertTrue(host.captures.all { it.closed })
+    }
+
+    @Test
+    fun `nothing is waited for where the selection names no device or the refusal will not pass`() = runTest {
+        usbMicrophones()
+        val cases: List<Pair<InputSelection, DesktopAudioError>> = listOf(
+            InputSelection.SystemDefault to DesktopAudioError.BUSY,
+            InputSelection.SystemDefault to DesktopAudioError.PERMISSION_DENIED,
+            InputSelection.Device(AudioDeviceId("usb")) to DesktopAudioError.PERMISSION_DENIED,
+        )
+        for ((selection, failure) in cases) {
+            host.openFailure = failure
+            val request = ruled(InterruptionRules(), selection, start = InputStart.WaitOrFail(30.seconds))
+
+            assertIs<EngineOpenResult.Refused>(engine().open(EngineOpenSpec(request, 1), sink), "$selection $failure")
+            assertEquals(0, currentTime, "$selection $failure")
+        }
+    }
+
+    @Test
+    fun `a kept input that dies during a pause under a stopping rule is told`() = runTest {
+        usbMicrophones()
+        val engine = engine()
+        engine.opened(ruled(InterruptionRules(inputLost = InterruptionAction.STOP), pause = PauseBehavior.KEEP_INPUT))
+        engine.start()
+        host.captures.single().deliver(0.5f)
+        engine.pause()
+
+        host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+
+        assertEquals(1, sink.kinds().count { it == EngineEvent.DeviceLost })
+        engine.close()
+    }
+
 }
 
