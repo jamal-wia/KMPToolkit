@@ -34,6 +34,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputStart
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionRules
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlin.time.Duration.Companion.seconds
 
 private const val SECOND: Long = 1_000_000_000L
 private const val REFUSED: Long = 561017449L
@@ -323,4 +331,134 @@ class AvEngineCaptureRouteLossTest {
         assertEquals(1, interrupted().size)
         assertEquals(emptyList(), control.log)
     }
+
+    private val buds = device("buds", InputKind.BLUETOOTH_SCO)
+
+    private fun ruled(input: InputSelection, rules: InterruptionRules, start: InputStart? = null) = RecordingRequest(
+        outputs = RecordingOutputs(files = listOf(WavOutput(path = "/tmp/a.wav"))),
+        sources = if (start == null) AudioSources.microphone(input) else AudioSources.microphone(input, start),
+        interruptions = rules,
+    )
+
+    private val followedAndOthers: List<InputSelection> = listOf(
+        InputSelection.SystemDefault,
+        InputSelection.Device(AudioDeviceId("usb")),
+        InputSelection.ConnectedHeadset(),
+    )
+
+    @Test
+    fun aLostInputIsToldOnce_whicheverComesFirstAndHoweverItWasChosen() = runTest {
+        for (input in followedAndOthers) {
+            for (action in listOf(InterruptionAction.PAUSE, InterruptionAction.STOP)) {
+                for (routeChangeFirst in listOf(true, false)) {
+                    val cell = "$input $action $routeChangeFirst"
+                    platform.ports = listOf(mic, usb)
+                    platform.current = usb
+                    val capture = recording(ruled(input, InterruptionRules(inputLost = action)))
+
+                    unplug()
+                    if (routeChangeFirst) routeChange()
+                    disconnect()
+                    if (!routeChangeFirst) routeChange()
+                    advanceUntilIdle()
+
+                    assertEquals(1, lost(), cell)
+                    assertEquals(emptyList(), interrupted(), cell)
+                    capture.close()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aLostInputThatIsWorkedAround_isNoLossForTheRecorder() = runTest {
+        for (input in followedAndOthers) {
+            platform.ports = listOf(mic, usb)
+            platform.current = usb
+            val capture = recording(ruled(input, InterruptionRules()))
+
+            disconnect()
+            routeChange()
+            advanceUntilIdle()
+
+            assertEquals(if (input is InputSelection.Device) 1 else 0, lost(), "$input")
+            assertEquals(emptyList(), interrupted(), "$input")
+            assertTrue(running, "$input")
+            capture.close()
+        }
+    }
+
+    @Test
+    fun aDeviceThatOnlyPlayed_leavesTheRecordingWhereItIs() = runTest {
+        recording(ruled(InputSelection.SystemDefault, InterruptionRules(inputLost = InterruptionAction.PAUSE)))
+
+        port.instances.last().stop()
+        post(AVAudioSessionInterruptionTypeBegan, AVAudioSessionInterruptionReasonRouteDisconnected)
+        advanceUntilIdle()
+
+        assertEquals(0, lost())
+        assertEquals(emptyList(), interrupted())
+        assertTrue(running)
+    }
+
+    @Test
+    fun aWaitForALinkEndsWithTheRouteThatHasIt() = runTest {
+        platform.ports = listOf(mic, buds)
+        platform.current = mic
+        val capture = engine()
+        val start = InputStart.WaitOrFail(10.seconds)
+        val opening = async {
+            capture.open(EngineOpenSpec(ruled(InputSelection.ConnectedHeadset(), InterruptionRules(), start), 7), sink)
+        }
+        advanceTimeBy(3.seconds)
+        runCurrent()
+        assertTrue(!opening.isCompleted)
+
+        platform.current = buds
+        routeChange()
+        runCurrent()
+
+        assertIs<EngineOpenResult.Opened>(opening.await())
+        assertEquals(3_000, currentTime)
+        capture.close()
+    }
+
+    @Test
+    fun aWaitThatRunsOut_fallsBackOrFailsAsTheStartSays() = runTest {
+        platform.ports = listOf(mic, buds)
+        platform.current = mic
+        val before: Long = currentTime
+        val patient = engine()
+        val fallBack = ruled(InputSelection.ConnectedHeadset(), InterruptionRules(), InputStart.WaitOrFallBack(2.seconds))
+        assertIs<EngineOpenResult.Opened>(patient.open(EngineOpenSpec(fallBack, 7), sink))
+        assertEquals(2_000, currentTime - before)
+        patient.close()
+
+        control.log.clear()
+        val strict = engine()
+        val fail = ruled(InputSelection.ConnectedHeadset(), InterruptionRules(), InputStart.WaitOrFail(2.seconds))
+        assertIs<EngineOpenResult.Refused>(strict.open(EngineOpenSpec(fail, 8), sink))
+        assertEquals("deactivate", control.log.last(), control.log.toString())
+    }
+
+    @Test
+    fun aPortTheSessionWillNotPrefer_isNotWaitedFor() = runTest {
+        platform.ports = listOf(mic, buds)
+        platform.current = mic
+        control.onPrefer = {
+            throw AudioSessionRefusedException(AudioSessionRefusedException.Stage.PREFERRED_INPUT, "NSOSStatus", 1L, "no")
+        }
+        val capture = engine()
+        val start = InputStart.WaitOrFallBack(30.seconds)
+
+        val opened = capture.open(
+            EngineOpenSpec(ruled(InputSelection.ConnectedHeadset(), InterruptionRules(), start), 7),
+            sink,
+        )
+
+        assertIs<EngineOpenResult.Opened>(opened)
+        assertEquals(0, currentTime)
+        capture.close()
+    }
 }
+
