@@ -9,6 +9,14 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ## [8.1.0] - <date at release>
 
+### Fixed
+
+- `kmptoolkit-audio-recorder` (iOS 17 and newer): unplugging or losing a headset no longer ends a recording. The
+  interruption the system posts for the disconnected route is not treated as one: the audio session is taken back, the
+  input restarted on what is left, the time without input reported as `RecordingEvent.AudioLost`, and the new input as
+  `RecordingEvent.InputChanged`. A recording of the app's own audio goes on the same way. With an app-owned audio
+  session it stays an interruption.
+
 ## [8.0.0] - 2026-12-29
 
 8.0.0. The audio recorder is rebuilt around a PCM pipeline and captures on Android, iOS and desktop, a live audio

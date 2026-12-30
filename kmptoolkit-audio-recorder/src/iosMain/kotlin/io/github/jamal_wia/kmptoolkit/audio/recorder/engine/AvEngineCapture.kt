@@ -15,6 +15,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.signalSupport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
+import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
@@ -66,8 +67,8 @@ import kotlin.time.Duration.Companion.seconds
 private const val NANOS_PER_SECOND: Long = 1_000_000_000L
 private const val SESSION_OWNER: String = "audio-recorder-capture"
 
-/** Wait before the one retry of a restart the system refused. */
-private val RESTART_RETRY: Duration = 1.seconds
+/** Wait before the one retry of a restart, or of taking the session back, that the system refused. */
+internal val RESTART_RETRY: Duration = 1.seconds
 
 /** How often the system's microphone mode is read: the change is key-value observable only, which Kotlin cannot do. */
 private val MODE_POLL: Duration = 1.seconds
@@ -264,7 +265,7 @@ internal class AvEngineCapture(
                 capture.delivering = true
                 capture.awaitingFirstAudio = true
                 capture.forgetGap()
-                capture.interrupted
+                capture.inactive
             }
             ((if (interrupted) capture.reactivate() else null) ?: capture.startInput(RecorderOperation.START))
                 .also { if (it == null) capture.preferQuietAlerts(true) }
@@ -314,8 +315,8 @@ internal class AvEngineCapture(
         var interrupted = false
         lock.exclusive {
             released = capture.lease == null
-            interrupted = capture.interrupted
-            capture.afterInterruption = interrupted
+            interrupted = capture.inactive
+            capture.afterInterruption = capture.interrupted
             capture.awaitingFirstAudio = released || interrupted
             capture.delivering = true
         }
@@ -449,6 +450,12 @@ internal class AvEngineCapture(
         private val follows: Boolean = selection is InputSelection.ConnectedHeadset
         private var dead: Boolean = false
 
+        // Guarded by `lock`: a route disconnection deactivated the session and it is not back yet, the second
+        // attempt to take it back, and whether the end of that interruption, if it comes, is to be swallowed.
+        private var sessionAway: Boolean = false
+        private var regaining: Job? = null
+        private var absorbedDisconnect: Boolean = false
+
         override val kind: AudioEngineClientKind = AudioEngineClientKind.INPUT
         override val voiceProcessing: Boolean = plan.voiceProcessing
 
@@ -469,7 +476,10 @@ internal class AvEngineCapture(
 
         fun dispose() {
             observer?.cancel()
-            lock.exclusive { retry?.cancel() }
+            lock.exclusive {
+                retry?.cancel()
+                regaining?.cancel()
+            }
             modePoll?.cancel()
         }
 
@@ -596,12 +606,17 @@ internal class AvEngineCapture(
             stereo = platform.requestStereo(input.id) || stereo
         }
 
+        /** The session was deactivated behind the hold's back: by an interruption, or a route that went away. */
+        val inactive: Boolean get() = lock.exclusive { interrupted || sessionAway }
+
         fun reactivate(): RecorderError? = try {
             lock.exclusive { hold }?.reactivate()
+            forgetDisconnect()
             null
         } catch (refused: AudioSessionRefusedException) {
             // A refused port preference leaves the session active and the system's choice of input in force.
             if (refused.stage == AudioSessionRefusedException.Stage.PREFERRED_INPUT) {
+                forgetDisconnect()
                 null
             } else {
                 RecorderError.StartRefused(iosStartRefusal(refused.errorCode) ?: StartRefusal.SESSION_REFUSED)
@@ -637,7 +652,16 @@ internal class AvEngineCapture(
             }
         }
 
+        /** The session is taken anew, or given up: nothing of a disconnection is waited for. */
+        private fun forgetDisconnect() {
+            lock.exclusive {
+                sessionAway = false
+                regaining?.cancel()
+            }
+        }
+
         fun releaseInput() {
+            forgetDisconnect()
             // All under attachments: a route change must not ask for channels again once they were taken back.
             val released: AudioSessionHold? = attachments.exclusive {
                 val running: AudioEngineLease? = lock.exclusive {
@@ -700,7 +724,7 @@ internal class AvEngineCapture(
         // Called with `lock` held.
         private fun scheduleRetry() {
             // An interrupted session refuses every start; resuming restarts the input.
-            if (current !== this || stopped || dead || interrupted || retry?.isActive == true) return
+            if (current !== this || stopped || dead || interrupted || sessionAway || retry?.isActive == true) return
             retry = scope.launch {
                 delay(RESTART_RETRY)
                 restartOnce()
@@ -717,13 +741,13 @@ internal class AvEngineCapture(
         private fun restartOnce() {
             attachments.exclusive {
                 val running: AudioEngineLease = lock.exclusive {
-                    lease.takeIf { current === this && !stopped && !dead && !interrupted }
+                    lease.takeIf { current === this && !stopped && !dead && !interrupted && !sessionAway }
                 } ?: return@exclusive
                 try {
                     if (lock.exclusive { untapped }) reattach(running) else running.start()
                 } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
                     // An interruption that began meanwhile explains the refusal: resuming starts the input again.
-                    report(lock.exclusive { if (interrupted) null else died() })
+                    report(lock.exclusive { if (interrupted || sessionAway) null else died() })
                 }
             }
         }
@@ -828,10 +852,17 @@ internal class AvEngineCapture(
 
         private fun onSessionEvent(event: AudioSessionEvent) {
             when (event) {
-                is AudioSessionEvent.InterruptionBegan -> report(
+                // Losing the route is no interruption of a recording, unless the session is the app's: only the
+                // app can activate that one again.
+                is AudioSessionEvent.InterruptionBegan -> if (event.routeDisconnected && managesAudioSession) {
+                    regainRoute()
+                } else report(
                     lock.exclusive {
                         if (current !== this) return@exclusive null
                         interrupted = true
+                        absorbedDisconnect = false
+                        sessionAway = false
+                        regaining?.cancel()
                         EngineEvent.Interrupted(
                             if (event.builtInMicMuted) {
                                 InterruptionReason.BuiltInMicrophoneMuted
@@ -843,11 +874,127 @@ internal class AvEngineCapture(
                 )
                 is AudioSessionEvent.InterruptionEnded -> report(
                     lock.exclusive {
-                        if (current === this) EngineEvent.InterruptionEnded(event.shouldResume) else null
+                        // The end of a disconnection that was never reported as an interruption.
+                        val swallowed: Boolean = absorbedDisconnect && !interrupted
+                        absorbedDisconnect = false
+                        if (current === this && !swallowed) {
+                            EngineEvent.InterruptionEnded(event.shouldResume)
+                        } else {
+                            null
+                        }
                     },
                 )
                 is AudioSessionEvent.RouteChanged -> routeChanged()
                 AudioSessionEvent.MediaServicesReset -> report(lock.exclusive { died() })
+            }
+        }
+
+        /**
+         * Takes the session back after the route went away and restarts the input on what is left; a pinned device
+         * that went with the route is a device loss. A refusal is tried once more, then it is an interruption: a
+         * call that came at the same moment is not posted again for a session that is already inactive.
+         */
+        private fun regainRoute() {
+            attachments.exclusive {
+                // Nothing to take back after a pause that released the input: resume takes it anew.
+                val concerned: Boolean = lock.exclusive {
+                    if (current !== this || stopped || dead || interrupted) return@exclusive false
+                    absorbedDisconnect = true
+                    (hold != null).also { if (it) sessionAway = true }
+                }
+                if (!concerned) return@exclusive
+                val refused: Boolean = reactivate() != null
+                if (lostPinned()) return@exclusive
+                if (!refused) {
+                    restartInput()
+                    return@exclusive
+                }
+                lock.exclusive {
+                    regaining?.cancel()
+                    regaining = scope.launch {
+                        delay(RESTART_RETRY)
+                        regainAgain()
+                    }
+                }
+            }
+            // Also where no route change follows, or it came while the session was inactive.
+            routeChanged()
+        }
+
+        private fun regainAgain() {
+            var interruption: EngineEvent? = null
+            var regained = false
+            attachments.exclusive {
+                val wanted: Boolean = lock.exclusive {
+                    sessionAway && current === this && !stopped && !dead && !interrupted && hold != null
+                }
+                if (!wanted) return@exclusive
+                // Not through reactivate(), which would cancel the job this runs in.
+                if (takeSessionBack()) {
+                    regained = true
+                    restartInput()
+                } else {
+                    interruption = lock.exclusive {
+                        sessionAway = false
+                        interrupted = true
+                        absorbedDisconnect = false
+                        EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
+                    }
+                }
+            }
+            report(interruption)
+            if (regained) routeChanged()
+        }
+
+        // Called with `attachments` held.
+        private fun takeSessionBack(): Boolean = try {
+            lock.exclusive { hold }?.reactivate()
+            lock.exclusive { sessionAway = false }
+            true
+        } catch (refused: AudioSessionRefusedException) {
+            (refused.stage == AudioSessionRefusedException.Stage.PREFERRED_INPUT)
+                .also { if (it) lock.exclusive { sessionAway = false } }
+        }
+
+        // Called with `attachments` held. True when the loss ends the recording: nothing is restarted then.
+        private fun lostPinned(): Boolean {
+            val inputs: List<AudioDeviceInfo> = platform.inputs()
+            val lost: Boolean = lock.exclusive {
+                val preferred: String? = preferredId
+                (!follows && preferred != null && inputs.none { it.id.value == preferred })
+                    .also { if (it) preferredId = null }
+            }
+            if (!lost) return false
+            val ends: Boolean = request.deviceLoss == DeviceLossPolicy.STOP
+            // No retry of the engine may report it dead while the recorder ends the recording.
+            if (ends) lock.exclusive { interrupted = true }
+            report(EngineEvent.DeviceLost)
+            return ends
+        }
+
+        /**
+         * Restarts a running engine on the route that is left; the time without input is measured as a restart gap.
+         * Called with `attachments` held. An input that was not started yet is left to [startInput].
+         */
+        private fun restartInput() {
+            val running: AudioEngineLease = lock.exclusive { lease.takeIf { started } } ?: return
+            if (lock.exclusive { untapped }) {
+                lock.exclusive {
+                    restarted = true
+                    awaitingFirstAudio = true
+                    scheduleRetry()
+                }
+                return
+            }
+            try {
+                running.stop()
+                lock.exclusive {
+                    restarted = true
+                    awaitingFirstAudio = true
+                }
+                running.start()
+            } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") broken: Throwable) {
+                lock.exclusive { scheduleRetry() }
             }
         }
 

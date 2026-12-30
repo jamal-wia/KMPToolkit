@@ -13,6 +13,10 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.newAudioEngineHost
 import io.github.jamal_wia.kmptoolkit.core.audio.newAudioSessionCoordinator
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.advanceUntilIdle
+import platform.AVFAudio.AVAudioSessionInterruptionReasonKey
+import platform.AVFAudio.AVAudioSessionInterruptionReasonRouteDisconnected
 import platform.Foundation.NSNotificationCenter
 import kotlin.test.Test
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
@@ -45,7 +49,7 @@ class AppAudioCaptureTest {
 
     private val capture = capture(manages = true)
 
-    private fun capture(manages: Boolean) = AppAudioCapture(
+    private fun capture(manages: Boolean, scheduler: TestCoroutineScheduler? = null) = AppAudioCapture(
         managesAudioSession = manages,
         players = {
             val queued: MutableList<Pair<Any, AppAudioFrames>> = mutableListOf()
@@ -62,7 +66,7 @@ class AppAudioCaptureTest {
                 }
             }
         },
-        eventDispatcher = UnconfinedTestDispatcher(),
+        eventDispatcher = UnconfinedTestDispatcher(scheduler),
         session = newAudioSessionCoordinator(control, center),
         host = newAudioEngineHost(port),
         platform = { _, _, onBlock ->
@@ -161,6 +165,51 @@ class AppAudioCaptureTest {
             assertTrue(port.instances.last().isRunning)
             capture.close()
         }
+    }
+
+    private fun routeDisconnected() {
+        center.postNotificationName(
+            AVAudioSessionInterruptionNotification,
+            null,
+            mapOf<Any?, Any>(
+                AVAudioSessionInterruptionTypeKey to AVAudioSessionInterruptionTypeBegan,
+                AVAudioSessionInterruptionReasonKey to AVAudioSessionInterruptionReasonRouteDisconnected,
+            ),
+        )
+    }
+
+    @Test
+    fun aLostRoute_isNoInterruption_andTheGapIsReported() = runTest {
+        capture.open(EngineOpenSpec(request(AudioSources.deviceAudio(DeviceAudioScope.ThisApp)), 3), sink)
+        capture.start()
+        block(CaptureBlock(FloatArray(480), 480, 1_000_000_000L))
+        port.instances.single().stop()
+        control.log.clear()
+        routeDisconnected()
+        interruption(AVAudioSessionInterruptionTypeEnded)
+        block(CaptureBlock(FloatArray(480), 480, 2_000_000_000L))
+
+        assertTrue("activate" in control.log, control.log.toString())
+        assertTrue(port.instances.single().isRunning)
+        assertEquals(listOf(EngineEvent.FirstAudio, EngineEvent.Restarted(47_520)), sink.events)
+        assertEquals(listOf(0L, 0L), sink.gaps)
+    }
+
+    @Test
+    fun aSessionRefusedTwiceAfterALostRoute_isAnInterruption() = runTest {
+        val capture = capture(manages = true, scheduler = testScheduler)
+        capture.open(EngineOpenSpec(request(AudioSources.deviceAudio(DeviceAudioScope.ThisApp)), 3), sink)
+        capture.start()
+        control.refuseActivation = 561017449L
+
+        routeDisconnected()
+        assertTrue(sink.events.isEmpty(), sink.events.toString())
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf<EngineEvent>(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false))),
+            sink.events,
+        )
     }
 
     @Test

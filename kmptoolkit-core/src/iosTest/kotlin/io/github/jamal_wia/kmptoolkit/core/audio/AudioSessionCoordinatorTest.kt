@@ -25,6 +25,9 @@ import platform.AVFAudio.AVAudioSessionInterruptionOptionShouldResume
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFAudio.AVAudioSessionInterruptionTypeEnded
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
+import platform.AVFAudio.AVAudioSessionInterruptionReasonBuiltInMicMuted
+import platform.AVFAudio.AVAudioSessionInterruptionReasonRouteDisconnected
+import platform.AVFAudio.AVAudioSessionInterruptionReasonKey
 import platform.AVFAudio.AVAudioSessionInterruptionWasSuspendedKey
 import platform.AVFAudio.AVAudioSessionPortDescription
 import platform.AVFAudio.AVAudioSessionRouteChangePreviousRouteKey
@@ -862,6 +865,34 @@ class AudioSessionCoordinatorTest {
                 AudioSessionEvent.InterruptionBegan(wasSuspended = true),
                 AudioSessionEvent.InterruptionEnded(shouldResume = false),
                 AudioSessionEvent.RouteChanged(reason = null),
+            ),
+            received,
+        )
+    }
+
+    @Test
+    fun `an interruption says why where the system does`() = runTest {
+        val received: MutableList<AudioSessionEvent> = mutableListOf()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { coordinator.events.collect { received.add(it) } }
+
+        for (reason in listOf(
+            AVAudioSessionInterruptionReasonRouteDisconnected,
+            AVAudioSessionInterruptionReasonBuiltInMicMuted,
+        )) {
+            center.postNotificationName(
+                AVAudioSessionInterruptionNotification,
+                null,
+                mapOf<Any?, Any>(
+                    AVAudioSessionInterruptionTypeKey to AVAudioSessionInterruptionTypeBegan,
+                    AVAudioSessionInterruptionReasonKey to reason,
+                ),
+            )
+        }
+
+        assertEquals(
+            listOf<AudioSessionEvent>(
+                AudioSessionEvent.InterruptionBegan(false, false, routeDisconnected = true),
+                AudioSessionEvent.InterruptionBegan(false, builtInMicMuted = true),
             ),
             received,
         )
