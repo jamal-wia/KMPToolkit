@@ -18,6 +18,10 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
   session it stays an interruption.
 - `kmptoolkit-audio-recorder`: `preferNoSystemAlertInterruptions` was silently dropped for combined microphone and
   device-audio sources.
+- `kmptoolkit-audio-recorder` (iOS): a pause that releases the input no longer takes the restored session category for
+  the loss of a chosen device. A loss during such a pause is now found on `resume()`.
+- `kmptoolkit-audio-recorder` (iOS, desktop): `resume()` after a chosen device was lost records on the system's default
+  where the device is still gone, instead of failing.
 
 ### Added
 
@@ -28,6 +32,8 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
   wanted input and fall back, or wait and fail. `release()` ends such a wait.
 - `kmptoolkit-audio-recorder-testing`: `ScriptedAudioInput.bluetoothLinkDelay` and
   `FakeAudioRecorder.simulatePause`. An unplugged headset that records is now told to the recorder as a lost input.
+  With a start or a link delay, a scripted `BluetoothHeadset` fails at once without a connected headset, as the
+  platforms do.
 
 ## [8.0.0] - 2026-12-29
 

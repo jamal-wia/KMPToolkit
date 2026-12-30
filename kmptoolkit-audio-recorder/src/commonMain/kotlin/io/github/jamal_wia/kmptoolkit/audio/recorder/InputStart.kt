@@ -14,8 +14,10 @@ import kotlin.time.Duration.Companion.seconds
  *   nothing to wait for.
  * - [InputSelection.PreferWired]: [WaitOrFail] fails when no wired or USB microphone is connected.
  * - [InputSelection.Device]: with [Immediate] or [WaitOrFallBack] a device that is not connected leaves the system's
- *   choice instead of failing `prepare`.
- * - [InputSelection.BluetoothHeadset]: without a start it is `WaitOrFail(4.seconds)`. With [Immediate] or
+ *   choice instead of failing `prepare`. A connected one is waited for only on iOS, where it is a Bluetooth one, and on
+ *   desktop, where it does not open yet; Android takes it as it is.
+ * - [InputSelection.BluetoothHeadset]: without a start, Android waits as for `WaitOrFail(4.seconds)`; iOS and desktop
+ *   do not wait, and fail only where no Bluetooth microphone is listed. With [Immediate] or
  *   [WaitOrFallBack] the recording may begin on another microphone and moves to the headset when its link is up, as
  *   [InputSelection.ConnectedHeadset] does for Bluetooth alone.
  * - [InputSelection.ConnectedHeadset]: without a start it is [Immediate]. [WaitOrFallBack] waits for the headset that

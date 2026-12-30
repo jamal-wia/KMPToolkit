@@ -146,6 +146,10 @@ written as the audio arrives.
   call) is over. One whose link never came up (not refused, only slow) is also asked for again 10 s and then 30 s
   after being given up, so that a late link is still used; a retry waits while another link is held, the recording is
   paused or the input silenced. A link that was up and was lost is not asked for again.
+  Under an `inputLost` of `PAUSE` or `STOP` a headset that leaves the list is lost at once. A link that drops while its
+  headset stays listed is given half a second to be told apart from a call: where a call is on or the input is silenced,
+  `phoneCall` or `audioTaken` rules and nothing is lost unless the link then fails to come back. A link that drops
+  during a pause is no loss.
   Explicit `BluetoothHeadset` without an `InputStart` waits 4 s once and fails `prepare`; give it
   `WaitOrFail(timeout)` for a slow headset.
   Where Bluetooth is not in the list, or no headset is held, the built-in output is requested while the
@@ -243,6 +247,12 @@ written as the audio arrives.
 - A lost headset: from iOS 17 the system may post an interruption with the reason `RouteDisconnected` besides the route
   change. The library does not treat it as an interruption: it takes the session back, restarts the input on what is
   left and applies `inputLost`. With `managesAudioSession = false` it is an interruption and follows `audioTaken`.
+  Where the system refuses the session twice, a recording that captures is told the interruption and that it is over
+  without the advice to resume, so `CONTINUE` ends it.
+- A loss during a releasing pause: the port list says nothing while the session is not held, so it is looked at on
+  `resume()`. `STOP` then ends the recording; otherwise it goes on from the input there is, also in place of a chosen
+  `Device`.
+- An `InputStart` waits for a Bluetooth port; without one nothing waits, also for `BluetoothHeadset`.
 - A phone call, Siri, an alarm and another app are one kind of interruption to iOS, so `phoneCall` never applies.
 - A closed iPad cover mutes the built-in microphone: `InterruptionReason.BuiltInMicrophoneMuted` (iOS 14.5+).
 - Device audio: only `DeviceAudioScope.ThisApp` (what the suite itself plays: live player, monitor, file and video
@@ -477,8 +487,10 @@ What can be told apart, and which rule applies:
 | Recording device gone | `inputLost` | `inputLost` | `inputLost` | `inputLost` |
 
 On desktop the wait of an `InputStart` is normally none: a device that opens is ready. A wanted device that refuses is
-tried again whenever the device list changes. Without another input to move to, a `CONTINUE` rule ends the recording as
-`EngineDied` and a `PAUSE` rule leaves it paused for `resume()` to open anew.
+tried again whenever the device list changes, as long as it stays connected and the refusal may pass: a refused
+permission or format fails at once. Without another input to move to, a `CONTINUE` rule ends the recording as
+`EngineDied` and a `PAUSE` rule leaves it paused for `resume()` to open anew, on the system default where the chosen
+device is still gone; before `start` there is nothing to pause, so it ends as `EngineDied` too.
 
 See [the guide](03-guide.md#when-the-system-ends-a-recording). Android: silencing ends a recording after the input has
 stayed silenced for `RecordingRequest.silencedGrace` (400 ms by default), and the same delay goes before a `PAUSE`. iOS: an app suspended while recording is told on return, so stop on backgrounding if you

@@ -338,6 +338,10 @@ Each rule is one `InterruptionAction`:
 - `CONTINUE`: the recording goes on as soon as the system allows, from another input if the device is gone; the gap is
   reported as `AudioLost`. If the system says not to resume, or refuses, the recording ends.
 
+A rule of `PAUSE` wins over whatever comes after it: once a rule has asked for a pause, no end of a call or of another
+interruption ends or resumes the recording, only the app does. Where the app resumed before that end arrives, it is told
+as `InterruptionEnded(resumed = true)`.
+
 ```kotlin
 // A lesson: an assistant is waited out, a call or a lost headset pauses until the user taps "continue".
 val request = RecordingRequest(
@@ -413,15 +417,16 @@ AudioSources.microphone(InputSelection.ConnectedHeadset(), InputStart.WaitOrFail
 AudioSources.microphone(InputSelection.BluetoothHeadset(), InputStart.WaitOrFallBack())           // the phone if it must be
 ```
 
-Only a connected input is waited for: with no headset there is no delay. `release()` or cancelling `prepare` ends the
+Only a connected input is waited for: with no headset there is no delay, and `SystemDefault` and `BuiltIn` are never
+waited for. `release()` or cancelling `prepare` ends the
 wait and leaves nothing open. `resume()` never waits.
 
 | Selection | No start given | With `Immediate` or `WaitOrFallBack` | With `WaitOrFail` |
 |---|---|---|---|
 | `SystemDefault`, `BuiltIn`, `BuiltInWithBluetoothOutput` | nothing to wait for | the same | the same |
 | `PreferWired` | the wired or USB microphone, else the system's | the same | fails without a wired or USB microphone |
-| `Device` | fails when it is not connected | the system's choice instead | waits, then fails |
-| `BluetoothHeadset` | `WaitOrFail(4.seconds)` | may begin on another microphone and moves to the headset | fails unless the headset is up in time |
+| `Device` | fails when it is not connected | the system's choice instead | as with no start given; a Bluetooth one (iOS) or one that does not open yet (desktop) is waited for, then fails |
+| `BluetoothHeadset` | Android: `WaitOrFail(4.seconds)`; iOS and desktop: no wait, fails only without a Bluetooth microphone | may begin on another microphone and moves to the headset | fails unless the headset is up in time |
 | `ConnectedHeadset` | `Immediate` | `WaitOrFallBack` waits for the headset the list selects | also fails when no listed headset can record |
 
 ## Recording in the background
