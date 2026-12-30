@@ -13,6 +13,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.RouteBluetooth
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +29,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** The device types of a headset reached over a Bluetooth link. */
 private val LINKED: Set<Int> = setOf(PlatformDeviceType.TYPE_BLUETOOTH_SCO, PlatformDeviceType.TYPE_BLE_HEADSET)
+
+/** How long a dropped link waits for the word that a call or a silencing took it, which may arrive after it. */
+internal val LOSS_GRACE: Duration = 500.milliseconds
 
 /**
  * The route of `InputSelection.ConnectedHeadset`: the first connected kind of [priority], else the built-in
@@ -60,6 +64,7 @@ internal class FollowingRoute(
     private val onLoss: InterruptionAction = InterruptionAction.CONTINUE,
     /** How long the recorder waits for the first link, which the first attempt has to give it. */
     private val firstWait: Duration = Duration.ZERO,
+    private val isInCall: () -> Boolean = { false },
 ) : MicrophoneRoute {
 
     private val lock: StateMachineLock = StateMachineLock()
@@ -103,7 +108,17 @@ internal class FollowingRoute(
     private var waiting: Boolean = firstWait > Duration.ZERO
 
     /** A loss that ends the recording and that no binding has been told about yet, as during a released pause. */
-    private var untold: Boolean = false
+    private var untold: PlatformDevice? = null
+
+    /** The headset that records now has been told as lost; guarded by [lock]. */
+    private var told: Boolean = false
+
+    /**
+     * A listed headset whose link went down and that is not told as lost: a call or a silencing may have taken the
+     * link. It is lost when it leaves the list, or when the link stays away with neither. Guarded by [lock].
+     */
+    private var doubted: PlatformDevice? = null
+    private var doubt: Job? = null
 
     init {
         lock.exclusive {
@@ -117,9 +132,11 @@ internal class FollowingRoute(
         lock.exclusive {
             binding = bound
             pin(record, pinned)
-            if (untold) {
-                untold = false
-                outbox.update { it + { bound.emit(EngineEvent.DeviceLost) } }
+            val lost: PlatformDevice? = untold
+            if (lost != null) {
+                untold = null
+                // Back again, the headset has lost nothing: the recording was paused meanwhile.
+                if (connectedAgain(lost)) told = false else outbox.update { it + { bound.emit(EngineEvent.DeviceLost) } }
             }
         }
         // What was submitted while the lock was held ran inside it: its events leave here.
@@ -138,15 +155,53 @@ internal class FollowingRoute(
         link?.up == true || pinned?.let { it.type != PlatformDeviceType.TYPE_BUILTIN_MIC && it.type !in LINKED } == true
     }
 
-    // Lock held.
-    private fun lose() {
-        if (onLoss == InterruptionAction.CONTINUE) return
+    // Lock held. Once for each headset that records.
+    private fun lose(headset: PlatformDevice) {
+        endDoubt()
+        if (onLoss == InterruptionAction.CONTINUE || told) return
+        told = true
         val bound: Binding? = binding
         if (bound != null) {
             outbox.update { it + { bound.emit(EngineEvent.DeviceLost) } }
         } else if (onLoss == InterruptionAction.STOP) {
-            untold = true
+            untold = headset
         }
+    }
+
+    // Lock held.
+    private fun connectedAgain(lost: PlatformDevice): Boolean = (bluetoothHeadsets() + devices.inputs()).any {
+        it.type == lost.type && it.address == lost.address
+    }
+
+    // Lock held.
+    private fun doubt(headset: PlatformDevice) {
+        if (onLoss == InterruptionAction.CONTINUE || told) return
+        endDoubt()
+        doubted = headset
+        doubt = scope.launch {
+            delay(LOSS_GRACE)
+            val own: Job? = coroutineContext[Job]
+            lock.exclusive {
+                if (doubt !== own) return@exclusive
+                doubt = null
+                judge()
+            }
+            flush()
+        }
+    }
+
+    // Lock held. Nothing is lost while paused, and what a call or a silencing took is theirs to rule on.
+    private fun judge() {
+        val headset: PlatformDevice = doubted ?: return
+        if (binding == null || paused.value || silenced.value || isInCall()) return
+        lose(headset)
+    }
+
+    // Lock held.
+    private fun endDoubt() {
+        doubted = null
+        doubt?.cancel()
+        doubt = null
     }
 
     /**
@@ -240,11 +295,11 @@ internal class FollowingRoute(
         // The headset that records left: its cable is gone, or its linked device is.
         val recorded: PlatformDevice? = pinned?.takeIf { it.type != PlatformDeviceType.TYPE_BUILTIN_MIC }
         val linked: PlatformDevice? = link?.takeIf { it.up }?.headset
-        if (recorded != null && devices.inputs().none { it.id == recorded.id } ||
-            linked != null && linked.id !in present
-        ) {
-            lose()
-        }
+        val gone: PlatformDevice? = recorded?.takeIf { devices.inputs().none { input -> input.id == it.id } }
+            ?: linked?.takeIf { it.id !in present }
+        // A doubted headset that left the list was lost after all.
+        val left: PlatformDevice? = gone ?: doubted?.takeIf { it.id !in present }
+        if (left != null) lose(left)
         failed.retainAll(present)
         attempts.keys.retainAll(present)
         retries.keys.filter { it !in present }.forEach { retries.remove(it)?.cancel() }
@@ -404,8 +459,10 @@ internal class FollowingRoute(
     // Lock held. The request stays; the fallback microphone records until the link is back or given up.
     private fun down(pending: Link) {
         if (closed || link !== pending) return
-        // Down counts at once: a rule that pauses must not leave the phone listening meanwhile.
-        if (pending.up) lose()
+        if (pending.up) {
+            // A headset that is gone counts at once; a listed one is given the grace to be told apart from a call.
+            if (bluetoothHeadsets().any { it.id == pending.headset.id }) doubt(pending.headset) else lose(pending.headset)
+        }
         pending.up = false
         follow()
     }
@@ -414,9 +471,17 @@ internal class FollowingRoute(
     private fun connected(pending: Link, up: Boolean) {
         if (closed || link !== pending) return
         if (up) {
+            // Back before the grace was over, it was still away: a pausing rule hears of it unless a call took it.
+            if (doubted?.id == pending.headset.id) {
+                judge()
+                endDoubt()
+            }
+            told = false
             pending.up = true
             pending.used = true
         } else {
+            // It did not come back: lost, unless a call or a silencing still has it.
+            if (doubted?.id == pending.headset.id && doubt == null) judge()
             failed.add(pending.headset.id)
             val again: Boolean = !pending.used && retryLater(pending.headset.id)
             if (!again && standsFor == pending.headset.id) standsFor = null
@@ -466,6 +531,8 @@ internal class FollowingRoute(
     private fun move(target: PlatformDevice?) {
         if (target?.id == pinned?.id) return
         pinned = target
+        // Another headset records: its loss is news again.
+        if (target != null && target.type != PlatformDeviceType.TYPE_BUILTIN_MIC) told = false
         val bound: Binding = binding ?: return
         pin(bound.record, target)
         // Nothing was reported yet: [actualInput] does it.

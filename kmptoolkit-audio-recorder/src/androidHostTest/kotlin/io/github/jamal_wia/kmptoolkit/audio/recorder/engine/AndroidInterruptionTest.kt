@@ -35,8 +35,10 @@ class AndroidInterruptionTest {
     private val events: MutableList<EngineEvent> = mutableListOf()
     private val record = FakeRecord(RecordSpec(48_000, 1, PcmEncoding.FLOAT32, 6, null), 0, log)
 
+    private var inCall: Boolean = false
+
     private fun TestScope.routing(sdk: Int = 34) =
-        AndroidRouting(sdk, catalog, bluetooth, StandardTestDispatcher(testScheduler))
+        AndroidRouting(sdk, catalog, bluetooth, StandardTestDispatcher(testScheduler)) { inCall }
 
     private suspend fun TestScope.open(
         selection: InputSelection,
@@ -229,4 +231,167 @@ class AndroidInterruptionTest {
         )
         engine.close()
     }
+    private fun lost(): Int = events.count { it == EngineEvent.DeviceLost }
+
+    private fun TestScope.link(state: LinkState, settleMillis: Long = 0) {
+        bluetooth.link.value = state
+        runCurrent()
+        advanceTimeBy(settleMillis)
+        runCurrent()
+    }
+
+    private suspend fun TestScope.headset(onLoss: InterruptionAction): MicrophoneRoute {
+        bluetooth.link.value = LINK_UP
+        catalog.present.add(SCO)
+        bluetooth.offered = listOf(SCO)
+        val route = open(InputSelection.ConnectedHeadset(), onLoss)
+        events.clear()
+        return route
+    }
+
+    @Test
+    fun `a link taken by a call or a silencing is no lost headset`() = runTest {
+        for (taken in listOf("call", "silenced before", "silenced after")) {
+            for (onLoss in listOf(InterruptionAction.PAUSE, InterruptionAction.STOP)) {
+                val cell = "$taken $onLoss"
+                val route = headset(onLoss)
+                inCall = taken == "call"
+                if (taken == "silenced before") route.silenced()
+
+                link(LINK_DOWN)
+                if (taken == "silenced after") route.silenced()
+                advanceTimeBy(20_000)
+                runCurrent()
+
+                assertEquals(0, lost(), "$cell $events")
+                inCall = false
+                bluetooth.link.value = LINK_UP
+                route.unsilenced()
+                advanceTimeBy(1_000)
+                runCurrent()
+                assertEquals(0, lost(), "$cell $events")
+                route.close()
+            }
+        }
+    }
+
+    @Test
+    fun `a headset switched off while a call has its link is lost`() = runTest {
+        val route = headset(InterruptionAction.PAUSE)
+        route.silenced()
+        link(LINK_DOWN, settleMillis = 10_000)
+        assertEquals(0, lost(), "$events")
+
+        unplug(SCO)
+
+        assertEquals(1, lost(), "$events")
+        route.close()
+    }
+
+    @Test
+    fun `a link that stays away after the call is lost`() = runTest {
+        val route = headset(InterruptionAction.PAUSE)
+        route.silenced()
+        link(LINK_DOWN, settleMillis = 10_000)
+
+        route.unsilenced()
+        advanceTimeBy(10_000)
+        runCurrent()
+
+        assertEquals(1, lost(), "$events")
+        route.close()
+    }
+
+    @Test
+    fun `a headset that leaves as its link drops is told lost once`() = runTest {
+        for (listedForComms in listOf(true, false)) {
+            val route = headset(InterruptionAction.PAUSE)
+            // The record's side of the headset is gone already, and no device callback has said so.
+            catalog.present.remove(SCO)
+            if (!listedForComms) bluetooth.offered = emptyList()
+
+            link(LINK_DOWN, settleMillis = 10_000)
+
+            assertEquals(1, lost(), "$listedForComms $events")
+            route.close()
+        }
+    }
+
+    private fun TestScope.releasedPause(route: MicrophoneRoute) {
+        route.paused()
+        route.unbind()
+        runCurrent()
+    }
+
+    private fun TestScope.resume(route: MicrophoneRoute) {
+        route.resumed()
+        route.bind(record) { events.add(it) }
+        runCurrent()
+    }
+
+    @Test
+    fun `a link that drops for a moment during a pause ends nothing`() = runTest {
+        for (onLoss in listOf(InterruptionAction.STOP, InterruptionAction.PAUSE)) {
+            val route = headset(onLoss)
+            releasedPause(route)
+
+            link(LINK_DOWN, settleMillis = 1_000)
+            link(LINK_UP, settleMillis = 1_000)
+            resume(route)
+
+            assertEquals(0, lost(), "$onLoss $events")
+            route.close()
+        }
+    }
+
+    @Test
+    fun `a headset that left during a pause ends the recording unless it is back`() = runTest {
+        for (back in listOf(true, false)) {
+            val route = headset(InterruptionAction.STOP)
+            releasedPause(route)
+
+            unplug(SCO)
+            if (back) plug(SCO)
+            resume(route)
+
+            assertEquals(if (back) 0 else 1, lost(), "back=$back $events")
+            route.close()
+            catalog.present.remove(SCO)
+        }
+    }
+
+    @Test
+    fun `below api 29 a call is told before its interruption`() = runTest {
+        val harness = CaptureHarness()
+        harness.records.sdk = 28
+        val engine = harness.engine()
+        engine.open(EngineOpenSpec(request(), 1), harness.sink)
+        engine.start()
+        harness.sink.events.clear()
+        harness.records.inCall = true
+
+        harness.loops.run()
+
+        val events = harness.sink.events.map { it.second }.filter { it !is EngineEvent.FirstAudio }
+        assertEquals(EngineEvent.InPhoneCall(true), events.first(), "$events")
+        assertIs<EngineEvent.Interrupted>(events[1], "$events")
+        engine.close()
+    }
+
+    @Test
+    fun `a call that begins while the input is already silenced is told`() = runTest {
+        val harness = CaptureHarness()
+        val engine = harness.engine()
+        engine.open(EngineOpenSpec(request(), 1), harness.sink)
+        engine.start()
+        harness.records.built.single().silence!!.invoke(true)
+        harness.sink.events.clear()
+        harness.records.inCall = true
+
+        harness.loops.run(steps = 51)
+
+        assertEquals(1, harness.sink.events.count { it.second == EngineEvent.InPhoneCall(true) })
+        engine.close()
+    }
+
 }

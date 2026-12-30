@@ -153,6 +153,8 @@ internal class AndroidRouting(
     private val bluetooth: BluetoothPort,
     /** Where a Bluetooth link of [InputSelection.ConnectedHeadset] is waited for. */
     private val linkContext: CoroutineContext = Dispatchers.Default,
+    /** Whether a phone call rings or is under way: a link it takes is no lost headset. */
+    private val isInCall: () -> Boolean = { false },
 ) : CaptureRouting {
 
     override fun support(selection: InputSelection, start: InputStart?): Support = when (selection) {
@@ -221,6 +223,7 @@ internal class AndroidRouting(
             linkContext = linkContext,
             onLoss = onLoss,
             firstWait = timeout ?: Duration.ZERO,
+            isInCall = isInCall,
         )
         if (timeout == null) return route
         var ready = false

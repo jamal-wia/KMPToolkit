@@ -60,7 +60,12 @@ internal fun androidAudioInputEngine(
         attributionTag = attributionTag,
         loops = loops,
         processing = AndroidProcessing(AndroidEffects, records::supportsUnprocessedSource),
-        routing = AndroidRouting(Build.VERSION.SDK_INT, catalog, AndroidBluetooth(application)),
+        routing = AndroidRouting(
+            Build.VERSION.SDK_INT,
+            catalog,
+            AndroidBluetooth(application),
+            isInCall = records::isInCall,
+        ),
         deviceAudio = PlaybackCaptureSource(Build.VERSION.SDK_INT, AndroidProjections),
         catalog = { catalog.inputs().map { it.toPublic() } },
         observeDevices = catalog::observe,
