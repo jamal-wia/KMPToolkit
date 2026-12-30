@@ -32,6 +32,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineSink
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PermissionState
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -241,7 +242,12 @@ public class ScriptedAudioInput(
         stays = followed?.switching == HeadsetSwitching.STAY_WITH_CURRENT
         recordingRate = spec.request.format.sampleRate
         linkDown = bluetoothLinkDelay > Duration.ZERO
-        refusalOfStart(start, followed)?.let { return EngineOpenResult.Refused(it) }
+        val refusal: RecorderError? = if (selection is InputSelection.BluetoothHeadset && followed == null) {
+            refusalOfLink(start)
+        } else {
+            refusalOfStart(start, followed)
+        }
+        refusal?.let { return EngineOpenResult.Refused(it) }
         chosen = priority?.let { winner(it) }
         return EngineOpenResult.Opened(
             format = ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, null),
@@ -260,7 +266,8 @@ public class ScriptedAudioInput(
             is InputStart.WaitOrFail -> start.timeout
             else -> null
         }
-        if (timeout == null || followed == null) return null
+        if (timeout == null) return null
+        if (followed == null) return null
         // Waited for only where the Bluetooth headset is the one that wins the list.
         val wins: Boolean =
             followed.priority.firstOrNull { it in connectedHeadsets } == HeadsetKind.BLUETOOTH
@@ -269,6 +276,16 @@ public class ScriptedAudioInput(
             linkDown = bluetoothLinkDelay > timeout
         }
         if (start !is InputStart.WaitOrFail || winner(followed.priority) != null) return null
+        return RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+    }
+
+    /** A Bluetooth headset that must record is waited for, for four seconds where no start says how long. */
+    private suspend fun refusalOfLink(start: InputStart?): RecorderError? {
+        if (!linkDown) return null
+        val timeout: Duration = (start as? InputStart.WaitOrFail)?.timeout ?: 4.seconds
+        delay(minOf(bluetoothLinkDelay, timeout))
+        linkDown = bluetoothLinkDelay > timeout
+        if (!linkDown) return null
         return RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
     }
 

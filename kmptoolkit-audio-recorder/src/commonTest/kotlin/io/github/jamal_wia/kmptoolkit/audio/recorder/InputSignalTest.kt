@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 
-private object NoSink : EngineSink {
+internal object NoSink : EngineSink {
     override fun onAudio(
         generation: Long,
         track: Int,
