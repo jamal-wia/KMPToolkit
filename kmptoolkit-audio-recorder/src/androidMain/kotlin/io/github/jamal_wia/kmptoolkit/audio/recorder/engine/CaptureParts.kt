@@ -5,7 +5,8 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
-import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputStart
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
@@ -48,10 +49,20 @@ internal class CaptureRefusedException(val error: RecorderError) : RuntimeExcept
 
 /** Which microphone records. */
 internal interface CaptureRouting {
-    fun support(selection: InputSelection): Support
+    fun support(selection: InputSelection, start: InputStart? = null): Support
 
-    /** Sets up what [selection] needs; throws [CaptureRefusedException] and leaves nothing set when it cannot. */
-    suspend fun open(selection: InputSelection, deviceLoss: DeviceLossPolicy, wish: RouteWish? = null): MicrophoneRoute
+    /**
+     * Sets up what [selection] needs, waiting as [start] says; throws [CaptureRefusedException] and leaves nothing set
+     * when it cannot. A lost input is reported only where [onLoss] is not [InterruptionAction.CONTINUE], and one of the
+     * system's own choice only with [reportsEveryLoss].
+     */
+    suspend fun open(
+        selection: InputSelection,
+        onLoss: InterruptionAction,
+        wish: RouteWish? = null,
+        start: InputStart? = null,
+        reportsEveryLoss: Boolean = false,
+    ): MicrophoneRoute
 }
 
 internal interface MicrophoneRoute {

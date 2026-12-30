@@ -6,10 +6,15 @@ import android.media.AudioDeviceInfo as PlatformDeviceType
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.BluetoothCallMode
-import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputStart
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction
+import io.github.jamal_wia.kmptoolkit.audio.recorder.mayFallBack
+import io.github.jamal_wia.kmptoolkit.audio.recorder.waitTimeout
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
@@ -150,11 +155,13 @@ internal class AndroidRouting(
     private val linkContext: CoroutineContext = Dispatchers.Default,
 ) : CaptureRouting {
 
-    override fun support(selection: InputSelection): Support = when (selection) {
-        InputSelection.SystemDefault, InputSelection.PreferWired -> Support.Supported
-        is InputSelection.ConnectedHeadset -> Support.Supported
+    override fun support(selection: InputSelection, start: InputStart?): Support = when (selection) {
+        InputSelection.SystemDefault -> Support.Supported
+        InputSelection.PreferWired -> supportedIf(start !is InputStart.WaitOrFail || wired() != null)
+        is InputSelection.ConnectedHeadset ->
+            supportedIf(start !is InputStart.WaitOrFail || hasHeadset(selection.priority))
         InputSelection.BuiltIn, InputSelection.BuiltInWithBluetoothOutput -> supportedIf(builtIn() != null)
-        is InputSelection.Device -> supportedIf(deviceWithId(selection) != null)
+        is InputSelection.Device -> supportedIf(start.mayFallBack || deviceWithId(selection) != null)
         is InputSelection.BluetoothHeadset ->
             if (sdk >= 31) supportedIf(communicationHeadset() != null) else Support.Unknown
         else -> Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
@@ -162,40 +169,88 @@ internal class AndroidRouting(
 
     override suspend fun open(
         selection: InputSelection,
-        deviceLoss: DeviceLossPolicy,
+        onLoss: InterruptionAction,
         wish: RouteWish?,
+        start: InputStart?,
+        reportsEveryLoss: Boolean,
     ): MicrophoneRoute {
-        // Never waits and never fails: a headset is followed, and [deviceLoss] does not apply to it.
-        if (selection is InputSelection.ConnectedHeadset) {
-            val stays: Boolean = selection.switching == HeadsetSwitching.STAY_WITH_CURRENT
-            val holdMode: Boolean = selection.callMode == BluetoothCallMode.HOLD
-            return FollowingRoute(
-                selection.priority, stays, holdMode, sdk, devices, bluetooth, ::builtIn, wish, linkContext,
-            )
-        }
+        val timeout: Duration? = start.waitTimeout
+        if (selection is InputSelection.ConnectedHeadset) return follow(selection, onLoss, wish, start)
         var held: BluetoothHold? = null
         val pinned: PlatformDevice? = when (selection) {
             InputSelection.SystemDefault -> null
-            InputSelection.PreferWired -> wired()
+            InputSelection.PreferWired -> wired() ?: if (start is InputStart.WaitOrFail) absent() else null
             InputSelection.BuiltIn, InputSelection.BuiltInWithBluetoothOutput -> builtIn() ?: absent()
-            is InputSelection.Device -> deviceWithId(selection) ?: unavailable(null)
+            is InputSelection.Device -> deviceWithId(selection) ?: if (start.mayFallBack) null else unavailable(null)
             is InputSelection.BluetoothHeadset -> {
                 val type: Int
                 val holdMode: Boolean = selection.callMode == BluetoothCallMode.HOLD
                 if (sdk >= 31) {
                     val headset: PlatformDevice = communicationHeadset() ?: absent()
                     type = headset.type
-                    held = connectHeadset(headset, holdMode)
+                    held = connectHeadset(headset, holdMode, timeout ?: SCO_WAIT)
                 } else {
                     type = PlatformDeviceType.TYPE_BLUETOOTH_SCO
-                    held = connectSco(holdMode)
+                    held = connectSco(holdMode, timeout ?: SCO_WAIT)
                 }
                 // The record is pinned to the input side of the same headset, when the platform lists one.
                 devices.inputs().firstOrNull { it.type == type }
             }
             else -> unavailable(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
         }
-        return Route(selection, deviceLoss, pinned, held)
+        return Route(selection, onLoss, reportsEveryLoss, pinned, held)
+    }
+
+    /** A followed headset: without a wait it never delays and never fails. */
+    private suspend fun follow(
+        selection: InputSelection.ConnectedHeadset,
+        onLoss: InterruptionAction,
+        wish: RouteWish?,
+        start: InputStart?,
+    ): MicrophoneRoute {
+        val timeout: Duration? = start.waitTimeout
+        val route = FollowingRoute(
+            priority = selection.priority,
+            stays = selection.switching == HeadsetSwitching.STAY_WITH_CURRENT,
+            holdMode = selection.callMode == BluetoothCallMode.HOLD,
+            sdk = sdk,
+            devices = devices,
+            bluetooth = bluetooth,
+            builtIn = ::builtIn,
+            wish = wish,
+            linkContext = linkContext,
+            onLoss = onLoss,
+            firstWait = timeout ?: Duration.ZERO,
+        )
+        if (timeout == null) return route
+        var ready = false
+        try {
+            route.awaitHeadset(timeout)
+            if (start is InputStart.WaitOrFail && !route.recordsHeadset()) absent()
+            ready = true
+        } finally {
+            // Also on cancellation: the link and the call mode are given back.
+            if (!ready) route.close()
+        }
+        return route
+    }
+
+    private fun hasHeadset(priority: List<HeadsetKind>): Boolean {
+        val inputs: List<PlatformDevice> = devices.inputs()
+        return priority.any { kind: HeadsetKind ->
+            when (kind) {
+                HeadsetKind.WIRED -> inputs.any { it.type == PlatformDeviceType.TYPE_WIRED_HEADSET }
+                HeadsetKind.USB -> inputs.any {
+                    it.type == PlatformDeviceType.TYPE_USB_HEADSET || it.type == PlatformDeviceType.TYPE_USB_DEVICE
+                }
+
+                HeadsetKind.BLUETOOTH -> if (sdk >= 31) {
+                    communicationHeadset() != null
+                } else {
+                    (devices.outputs() + inputs).any { it.type == PlatformDeviceType.TYPE_BLUETOOTH_SCO }
+                }
+            }
+        }
     }
 
     /**
@@ -204,7 +259,11 @@ internal class AndroidRouting(
      * one of them does not lose Bluetooth altogether. Without [holdMode] being routed says nothing about the link, so a
      * classic headset then needs its call link up.
      */
-    private suspend fun connectHeadset(headset: PlatformDevice, holdMode: Boolean): CommunicationLink {
+    private suspend fun connectHeadset(
+        headset: PlatformDevice,
+        holdMode: Boolean,
+        timeout: Duration,
+    ): CommunicationLink {
         val link: CommunicationLink = try {
             bluetooth.request(headset.id, holdMode)
         } catch (@Suppress("SwallowedException") refused: CommunicationDeviceRefusedException) {
@@ -213,7 +272,7 @@ internal class AndroidRouting(
         val classic: Boolean = headset.type == PlatformDeviceType.TYPE_BLUETOOTH_SCO
         var up = false
         try {
-            withTimeoutOrNull(SCO_WAIT) { link.state.first { it.routed && (!classic || it.scoConnected) } }
+            withTimeoutOrNull(timeout) { link.state.first { it.routed && (!classic || it.scoConnected) } }
             up = link.state.value.let {
                 if (classic && !holdMode) it.scoConnected else it.routed || classic && it.scoConnected
             }
@@ -224,11 +283,11 @@ internal class AndroidRouting(
         return link
     }
 
-    private suspend fun connectSco(holdMode: Boolean): ScoLink {
+    private suspend fun connectSco(holdMode: Boolean, timeout: Duration): ScoLink {
         val link: ScoLink = bluetooth.startSco(holdMode)
         var connected = false
         try {
-            connected = withTimeoutOrNull(SCO_WAIT) { link.connected.first { it } } != null
+            connected = withTimeoutOrNull(timeout) { link.connected.first { it } } != null
         } finally {
             if (!connected) link.close()
         }
@@ -272,7 +331,8 @@ internal class AndroidRouting(
 
     private inner class Route(
         private val selection: InputSelection,
-        private val deviceLoss: DeviceLossPolicy,
+        private val onLoss: InterruptionAction,
+        private val reportsEveryLoss: Boolean,
         pinned: PlatformDevice?,
         held: BluetoothHold?,
     ) : MicrophoneRoute {
@@ -280,7 +340,7 @@ internal class AndroidRouting(
         private val pinned: MutableStateFlow<PlatformDevice?> = MutableStateFlow(pinned)
         private val bound: MutableStateFlow<Binding?> = MutableStateFlow(null)
 
-        // A loss under DeviceLossPolicy.STOP that no binding has been told about yet, as during a released pause.
+        // A loss that the recorder has to hear of and no binding has been told about yet, as during a released pause.
         private val lost: MutableStateFlow<Boolean> = MutableStateFlow(false)
         private val routed: MutableStateFlow<Int?> = MutableStateFlow(null)
         private val reported: MutableStateFlow<ActualInput?> = MutableStateFlow(null)
@@ -309,16 +369,24 @@ internal class AndroidRouting(
             report(binding, input)
         }
 
-        /** Unpins [device] under the loss policy. False when another thread already did. */
+        /** Unpins [device] under the loss rule. False when another thread already did. */
         private fun lose(device: PlatformDevice): Boolean {
             if (!pinned.compareAndSet(device, null)) return false
-            if (deviceLoss == DeviceLossPolicy.STOP) {
-                lost.value = true
-            } else {
+            noteLoss()
+            if (onLoss != InterruptionAction.STOP) {
                 held.getAndUpdate { null }?.close()
                 bound.value?.record?.setPreferredDevice(null)
             }
             return true
+        }
+
+        private fun noteLoss() {
+            // A loss during a released pause ends a recording later, and pauses none that is paused already.
+            if (onLoss == InterruptionAction.STOP ||
+                onLoss == InterruptionAction.PAUSE && bound.value != null
+            ) {
+                lost.value = true
+            }
         }
 
         // [bind] and a loss may run on different threads: each publishes its side first and then looks at the other's.
@@ -360,13 +428,20 @@ internal class AndroidRouting(
             val current: PlatformDevice? = pinned.value
             if (current != null && devices.inputs().none { it.id == current.id }) {
                 if (!lose(current)) return
-                if (deviceLoss == DeviceLossPolicy.STOP) {
-                    tellLoss()
-                    return
-                }
+                tellLoss()
+                if (onLoss == InterruptionAction.STOP) return
                 bound.value?.let { report(it, describe(find(it.record.routedDeviceId), it.record)) }
             }
             val binding: Binding? = bound.value
+            if (pinned.value == null && reportsEveryLoss && onLoss != InterruptionAction.CONTINUE) {
+                // The system chose what recorded: it is lost when it leaves.
+                val recorded: AudioDeviceId? = reported.value?.device?.id
+                if (recorded != null && devices.inputs().none { deviceIdOf(it.id) == recorded }) {
+                    noteLoss()
+                    tellLoss()
+                    binding?.let { report(it, describe(find(it.record.routedDeviceId), it.record)) }
+                }
+            }
             // A preferred wired microphone is taken up whenever one is there.
             if (selection == InputSelection.PreferWired && pinned.value == null) {
                 val arrived: PlatformDevice = wired() ?: return

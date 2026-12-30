@@ -14,13 +14,16 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
-import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.EncodedOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
-import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputStart
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction
+import io.github.jamal_wia.kmptoolkit.audio.recorder.mayFallBack
+import io.github.jamal_wia.kmptoolkit.audio.recorder.openedInput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.waitTimeout
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
@@ -58,6 +61,9 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
@@ -152,7 +158,7 @@ internal class DesktopCaptureEngine(
     private val javaSoundOnly: Boolean get() = host.runtime == DesktopAudioRuntime.JAVA_SOUND_ONLY
 
     override suspend fun support(request: RecordingRequest): SupportReport {
-        val microphone: InputSelection? = request.sources.microphoneInput
+        val microphone: InputSelection? = request.openedInput
         val format: CaptureFormat = request.format
         val pcm = PcmFormat(format.sampleRate, format.channelCount, format.sampleFormat)
         return SupportReport(
@@ -162,7 +168,11 @@ internal class DesktopCaptureEngine(
             processing = processingSupport(microphone, request.asked()),
             codecs = request.outputs.files.filterIsInstance<EncodedOutput>()
                 .associate { it.id to encoders.support(it.codec, pcm) },
-            input = if (microphone == null) Support.Supported else inputSupport(microphone),
+            input = if (microphone == null) {
+                Support.Supported
+            } else {
+                inputSupport(microphone, request.sources.microphoneStart)
+            },
             monitoring = if (microphone == null) {
                 no(UnsupportedCode.COMBINATION_NOT_OFFERED)
             } else {
@@ -246,18 +256,29 @@ internal class DesktopCaptureEngine(
 
     // Java Sound names devices but not their kind, so a choice by kind cannot be made there. A native host answers the
     // device list fresh, so a kind that is missing from it is missing.
-    private fun inputSupport(selection: InputSelection): Support = when {
+    private fun inputSupport(selection: InputSelection, start: InputStart?): Support = when {
         selection == InputSelection.SystemDefault -> Support.Supported
         // The list is refreshed only while watched, so a missing id is not yet a "no"; opening tells.
-        selection is InputSelection.Device ->
-            if (inputDevice(selection.id) != null) Support.Supported else Support.Unknown
+        selection is InputSelection.Device -> when {
+            start.mayFallBack || inputDevice(selection.id) != null -> Support.Supported
+            else -> Support.Unknown
+        }
         javaSoundOnly -> no(UnsupportedCode.UNSUPPORTED_RUNTIME)
-        selection is InputSelection.ConnectedHeadset -> Support.Supported
+        selection is InputSelection.ConnectedHeadset ->
+            if (start !is InputStart.WaitOrFail || listed(selection)) {
+                Support.Supported
+            } else {
+                no(UnsupportedCode.HARDWARE_ABSENT)
+            }
         // Without a wired microphone this is the system's choice.
-        selection == InputSelection.PreferWired -> Support.Supported
+        selection == InputSelection.PreferWired && start !is InputStart.WaitOrFail -> Support.Supported
         ofKind(selection.wantedKinds()) != null -> Support.Supported
         else -> no(UnsupportedCode.HARDWARE_ABSENT)
     }
+
+    /** Whether a headset of a listed kind is connected. */
+    private fun listed(selection: InputSelection.ConnectedHeadset): Boolean =
+        ofKind(selection.priority.map { it.toDesktop() }.toSet()) != null
 
     /** The input of one of [kinds], the default one when it is among them. */
     private fun ofKind(kinds: Set<DesktopDeviceKind>): DesktopDevice? = host.devices.value
@@ -282,7 +303,7 @@ internal class DesktopCaptureEngine(
         val opening = Session(spec, sink)
         var opened = false
         try {
-            withContext(openContext) { opening.build() }?.let { return EngineOpenResult.Refused(it) }
+            openWaiting(opening, request)?.let { return EngineOpenResult.Refused(it) }
             session.value = opening
             opened = true
             return EngineOpenResult.Opened(
@@ -296,6 +317,28 @@ internal class DesktopCaptureEngine(
         }
     }
 
+    /**
+     * Opens [opening]. A device that opens is ready, so there is something to wait for only where the wanted one is
+     * connected and refuses: it is tried again at every change of the device list, then the start decides.
+     */
+    private suspend fun openWaiting(opening: Session, request: RecordingRequest): RecorderError? {
+        val timeout: Duration? = request.sources.microphoneStart.waitTimeout
+        var seen: List<DesktopDevice> = host.devices.value
+        var error: RecorderError? = withContext(openContext) { opening.build(strict = timeout != null) }
+        if (error != null && timeout != null && opening.wantedConnected()) {
+            val ready: Boolean = withTimeoutOrNull(timeout) {
+                host.devices.first { devices ->
+                    val changed: Boolean = devices != seen
+                    seen = devices
+                    changed && withContext(openContext) { opening.build(strict = true) } == null
+                }
+            } != null
+            if (ready) return null
+        }
+        if (error != null && timeout != null) error = withContext(openContext) { opening.build(strict = false) }
+        return error ?: opening.missingHeadset()
+    }
+
     private fun refusal(request: RecordingRequest): RecorderError? {
         val support: Map<ProcessingFeature, Support> =
             processingSupport(request.sources.microphoneInput, request.asked())
@@ -305,8 +348,9 @@ internal class DesktopCaptureEngine(
             }
         }
         (sourcesSupport(request) as? Support.No)?.let { return RecorderError.UnsupportedSource(it.reason) }
-        val microphone: InputSelection = request.sources.microphoneInput ?: return null
-        return (inputSupport(microphone) as? Support.No)?.let { RecorderError.InputUnavailable(it.reason) }
+        val microphone: InputSelection = request.openedInput ?: return null
+        return (inputSupport(microphone, request.sources.microphoneStart) as? Support.No)
+            ?.let { RecorderError.InputUnavailable(it.reason) }
     }
 
     override fun start(): EngineCallResult = session.value?.start()
@@ -330,7 +374,7 @@ internal class DesktopCaptureEngine(
     private inner class Session(private val spec: EngineOpenSpec, private val sink: EngineSink) {
         private val request: RecordingRequest = spec.request
         private val tracks: List<Track> = buildList {
-            val selection: InputSelection? = request.sources.microphoneInput
+            val selection: InputSelection? = request.openedInput
             if (selection != null) add(Track(index = 0, selection = selection, scope = null))
             val scope: DeviceAudioScope? = request.sources.deviceAudioScope
             if (scope != null) add(Track(index = size, selection = null, scope = scope))
@@ -387,10 +431,32 @@ internal class DesktopCaptureEngine(
             return opened
         }
 
-        /** Opens every track; the reason of the first one that cannot be opened, or `null`. */
-        fun build(): RecorderError? = switching.exclusive {
-            tracks.firstNotNullOfOrNull { it.open(RecorderOperation.PREPARE) }
+        /**
+         * Opens every track; the reason of the first one that cannot be opened, or `null`. [strict] opens the wanted
+         * input or nothing, with no other one in its place.
+         */
+        fun build(strict: Boolean = false): RecorderError? = switching.exclusive {
+            tracks.forEach { it.release() }
+            tracks.firstNotNullOfOrNull { it.open(RecorderOperation.PREPARE, strict) }
         }.also { if (it == null) watchHeadsets() }
+
+        /** Whether the input the request asks for is connected, so that waiting for it makes sense. */
+        fun wantedConnected(): Boolean = when (val selection: InputSelection? = request.openedInput) {
+            null -> false
+            InputSelection.SystemDefault -> true
+            is InputSelection.Device -> inputDevice(selection.id) != null
+            is InputSelection.ConnectedHeadset -> listed(selection)
+            else -> ofKind(selection.wantedKinds()) != null
+        }
+
+        /** A wait that must not end without a headset, ended on another microphone. */
+        fun missingHeadset(): RecorderError? {
+            if (request.sources.microphoneStart !is InputStart.WaitOrFail) return null
+            val selection: InputSelection.ConnectedHeadset =
+                request.openedInput as? InputSelection.ConnectedHeadset ?: return null
+            if (tracks.first().records(selection.priority)) return null
+            return RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+        }
 
         // A native host keeps its list while it is collected; the collector runs where streams may be opened.
         private fun watchHeadsets() {
@@ -501,7 +567,7 @@ internal class DesktopCaptureEngine(
         private fun tellSuspension(since: Long, now: Long) {
             val told: Long = suspensionToldAt.getAndUpdate { if (since >= it) now else it }
             if (since < told) return
-            val carriesOn: Boolean = request.interruption == InterruptionPolicy.CONTINUE
+            val carriesOn: Boolean = request.interruptions.audioTaken != InterruptionAction.STOP
             // Set first: no other track delivers the sleep as silence into a recording that ends.
             if (!carriesOn) over.value = true
             emit(0, EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = true)))
@@ -576,6 +642,8 @@ internal class DesktopCaptureEngine(
                 if (stopped.value || disposed.value) return
                 val current: DesktopCaptureStream = stream.value ?: return
                 failed.update { it.intersect(host.devices.value.map { device -> device.id }.toSet()) }
+                val recorded: String? = deviceId.value
+                if (recorded != null && host.devices.value.none { it.id == recorded && it.isInput }) tellLoss()
                 while (true) {
                     val best: String? = staying(priority) ?: bestOf(priority)
                     if (best == deviceId.value) return
@@ -589,6 +657,7 @@ internal class DesktopCaptureEngine(
                 val priority: List<HeadsetKind> = followed?.priority ?: return
                 if (stopped.value || disposed.value || stream.value !== dead) return
                 var lostDevice: String? = deviceId.value
+                tellLoss()
                 failed.update { set -> lostDevice?.let { set + it } ?: set }
                 while (true) {
                     val best: String? = bestOf(priority)
@@ -600,6 +669,10 @@ internal class DesktopCaptureEngine(
                     failed.update { it + best }
                 }
                 emit(index, EngineEvent.Died(error.platformCode?.toInt()))
+            }
+
+            private fun tellLoss() {
+                if (request.interruptions.inputLost != InterruptionAction.CONTINUE) emit(index, EngineEvent.DeviceLost)
             }
 
             /** Frames the host said it lost by restarting, since the last delivery. */
@@ -629,6 +702,8 @@ internal class DesktopCaptureEngine(
                 }
                 if (missing <= SUSPENSION_SECONDS * NANOS_PER_SECOND) return 0
                 tellSuspension(before.wallMillis, now.wallMillis)
+                // A recording that pauses for the sleep loses nothing to it: it was paused.
+                if (request.interruptions.audioTaken == InterruptionAction.PAUSE) return 0
                 return maxOf(0, missing / (NANOS_PER_SECOND / 1_000) * hertz / 1_000 - restarted)
             }
 
@@ -656,6 +731,7 @@ internal class DesktopCaptureEngine(
             /** Turns a choice by kind into a device, once per open of the recording. */
             private fun choose(): RecorderError? {
                 val chosen: InputSelection = selection ?: return null
+                if (chosen is InputSelection.Device) deviceId.value = chosen.id.value
                 if (chosen == InputSelection.SystemDefault || chosen is InputSelection.Device) return null
                 if (chosen is InputSelection.ConnectedHeadset) {
                     failed.value = emptySet()
@@ -663,19 +739,31 @@ internal class DesktopCaptureEngine(
                     return null
                 }
                 val device: DesktopDevice? = ofKind(chosen.wantedKinds())
-                if (device == null && chosen != InputSelection.PreferWired) {
+                if (device == null && (chosen != InputSelection.PreferWired ||
+                        request.sources.microphoneStart is InputStart.WaitOrFail)
+                ) {
                     return RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
                 }
                 deviceId.value = device?.id
                 return null
             }
 
-            fun open(operation: RecorderOperation): RecorderError? {
+            /** Whether this track records a headset of one of [priority]'s kinds. */
+            fun records(priority: List<HeadsetKind>): Boolean {
+                val id: String = deviceId.value ?: return false
+                val kinds: List<DesktopDeviceKind> = priority.map { it.toDesktop() }
+                return host.devices.value.any { it.id == id && it.isInput && it.kind in kinds }
+            }
+
+            fun open(operation: RecorderOperation, strict: Boolean = false): RecorderError? {
                 // A followed headset is chosen again after a pause: it may have changed while nothing was open.
                 if (operation == RecorderOperation.PREPARE || followed != null) choose()?.let { return it }
                 val error: RecorderError = openChosen(operation) ?: return null
-                // A headset that will not open must not fail the recording: the default records instead.
-                if (followed == null || deviceId.value == null) return error
+                // A headset that will not open must not fail the recording: the default records instead, as it does
+                // for a chosen device that may be replaced.
+                val replaceable: Boolean = followed != null ||
+                    selection is InputSelection.Device && request.sources.microphoneStart.mayFallBack
+                if (strict || !replaceable || deviceId.value == null) return error
                 deviceId.value = null
                 return openChosen(operation)
             }
@@ -832,13 +920,17 @@ internal class DesktopCaptureEngine(
                 val dead: DesktopCaptureStream = reader.stream ?: return
                 if (stopped.value || disposed.value || stream.value !== dead) return
                 val gone: Boolean = error.error == DesktopAudioError.DEVICE_LOST
+                val onLoss: InterruptionAction = request.interruptions.inputLost
                 if (gone && followed != null) {
-                    // The device loss policy does not apply to a followed headset.
                     switching.submit { followAway(dead, error) }
-                } else if (gone && request.deviceLoss == DeviceLossPolicy.STOP) {
+                } else if (gone && onLoss == InterruptionAction.STOP) {
                     emit(index, EngineEvent.DeviceLost)
-                } else if (!gone || scope != null || !reader.delivered || !followDefault(dead)) {
-                    emit(index, EngineEvent.Died(error.platformCode?.toInt()))
+                } else {
+                    // Told before the input that replaces it.
+                    if (gone && scope == null && onLoss == InterruptionAction.PAUSE) emit(index, EngineEvent.DeviceLost)
+                    if (!gone || scope != null || !reader.delivered || !followDefault(dead)) {
+                        emit(index, EngineEvent.Died(error.platformCode?.toInt()))
+                    }
                 }
             }
 

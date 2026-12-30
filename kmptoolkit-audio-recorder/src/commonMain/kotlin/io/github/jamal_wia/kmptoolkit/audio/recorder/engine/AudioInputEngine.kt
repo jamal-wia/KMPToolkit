@@ -181,8 +181,15 @@ public sealed interface EngineEvent {
 
     public data class ProcessingChanged(public val applied: AppliedProcessing) : EngineEvent
 
-    /** The selected input device disappeared. */
+    /** The device that was recording, or the selected one, disappeared. */
     public data object DeviceLost : EngineEvent
+
+    /**
+     * A phone call began or ended, told before the event it explains. Only a platform that names a call says so.
+     *
+     * @since 8.1.0
+     */
+    public data class InPhoneCall(public val active: Boolean) : EngineEvent
 
     /** The engine restarted the input and [gapFrames] are missing. */
     public data class Restarted(public val gapFrames: Long) : EngineEvent

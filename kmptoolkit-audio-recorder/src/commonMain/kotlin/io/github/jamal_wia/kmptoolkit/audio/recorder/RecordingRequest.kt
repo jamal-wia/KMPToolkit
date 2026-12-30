@@ -40,6 +40,8 @@ public value class RecordingId(public val value: String) {
  * @param id identity of the recording.
  * @param interruption what a system interruption does.
  * @param deviceLoss what the loss of the input device does.
+ * @param interruptions in place of the two above: a rule for each kind of interruption. Its constructor takes every
+ *   other parameter as this one does.
  * @param pause what a pause does to the input.
  * @param preRoll audio kept from before start, 0..60 s.
  * @param trigger when recording begins after start.
@@ -61,11 +63,11 @@ public value class RecordingId(public val value: String) {
  *   [RecorderError.UnsupportedProcessing] (those features need another signal or an effect on top). The signal that
  *   really opens is [ActualInput.signal]; [SupportReport.inputSignals] answers in advance.
  * @param silencedGrace how long the system must keep the input silenced, while recording, before that ends the
- *   recording under [InterruptionPolicy.STOP]; a shorter silencing (an assistant listening, another app taking the
+ *   recording under [InterruptionAction.STOP], or pauses it under [InterruptionAction.PAUSE]; a shorter silencing (an assistant listening, another app taking the
  *   microphone for a moment) is only reported as [RecordingEvent.InputSilenced]. 400 ms by default. It matters where
  *   the system silences an input at all (Android 10, API 29, and newer); iOS tells an interruption instead, which ends
- *   the recording at once, and desktop silence never ends one. Not used under [InterruptionPolicy.CONTINUE].
- *   [Duration.INFINITE] means a silencing never ends the recording.
+ *   the recording at once, and desktop silence never ends one. Not used under [InterruptionAction.CONTINUE].
+ *   [Duration.INFINITE] means a silencing never ends or pauses the recording.
  * @param preferNoSystemAlertInterruptions iOS 14.5 and newer: asks that ringtones and system alerts do not interrupt
  *   the recording (`AVAudioSession.setPrefersNoInterruptionsFromSystemAlerts`). Where incoming calls are shown as a
  *   banner, the ringtone is then silent and the recording goes on unless the call is answered; where they take the
@@ -77,28 +79,143 @@ public value class RecordingId(public val value: String) {
  * @throws IllegalArgumentException when [preRoll], [minimumFreeSpaceBytes] or [silencedGrace] is out of range.
  * @since 8.0.0
  */
-public class RecordingRequest(
+public class RecordingRequest private constructor(
     public val outputs: RecordingOutputs,
-    public val sources: AudioSources = AudioSources.microphone(),
-    public val format: CaptureFormat = CaptureFormat(),
-    public val processing: ProcessingRequest = ProcessingRequest.Off,
-    public val id: RecordingId = RecordingId.random(),
-    public val interruption: InterruptionPolicy = InterruptionPolicy.STOP,
-    public val deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FOLLOW_SYSTEM,
-    public val pause: PauseBehavior = PauseBehavior.RELEASE_INPUT,
-    public val preRoll: Duration = Duration.ZERO,
-    public val trigger: StartTrigger = StartTrigger.Immediate,
-    public val split: SplitPolicy? = null,
-    public val monitoring: Monitoring? = null,
-    public val level: LevelSettings = LevelSettings(),
-    public val storage: RecordingStorage = RecordingStorage(),
-    public val minimumFreeSpaceBytes: Long = 8L * 1024 * 1024,
-    public val playback: PlaybackPolicy? = null,
-    public val privacySensitive: Boolean = false,
-    public val inputSignal: InputSignal = InputSignal.AUTO,
-    public val silencedGrace: Duration = 400.milliseconds,
-    public val preferNoSystemAlertInterruptions: Boolean = false,
+    public val sources: AudioSources,
+    public val format: CaptureFormat,
+    public val processing: ProcessingRequest,
+    public val id: RecordingId,
+    /** What a system interruption does, in the short form; [interruptions] says what is in force. */
+    public val interruption: InterruptionPolicy,
+    /** What the loss of the input device does, in the short form; [interruptions] says what is in force. */
+    public val deviceLoss: DeviceLossPolicy,
+    /**
+     * The rules in force; for a request made with `interruption` and `deviceLoss`, what those two mean.
+     *
+     * @since 8.1.0
+     */
+    public val interruptions: InterruptionRules,
+    /** False where a loss of the system's own choice of input goes unreported, as before the rules. */
+    internal val reportsEveryLoss: Boolean,
+    public val pause: PauseBehavior,
+    public val preRoll: Duration,
+    public val trigger: StartTrigger,
+    public val split: SplitPolicy?,
+    public val monitoring: Monitoring?,
+    public val level: LevelSettings,
+    public val storage: RecordingStorage,
+    public val minimumFreeSpaceBytes: Long,
+    public val playback: PlaybackPolicy?,
+    public val privacySensitive: Boolean,
+    public val inputSignal: InputSignal,
+    public val silencedGrace: Duration,
+    public val preferNoSystemAlertInterruptions: Boolean,
 ) {
+    /** With `interruption` and `deviceLoss`, the short form of the rules. */
+    public constructor(
+        outputs: RecordingOutputs,
+        sources: AudioSources = AudioSources.microphone(),
+        format: CaptureFormat = CaptureFormat(),
+        processing: ProcessingRequest = ProcessingRequest.Off,
+        id: RecordingId = RecordingId.random(),
+        interruption: InterruptionPolicy = InterruptionPolicy.STOP,
+        deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FOLLOW_SYSTEM,
+        pause: PauseBehavior = PauseBehavior.RELEASE_INPUT,
+        preRoll: Duration = Duration.ZERO,
+        trigger: StartTrigger = StartTrigger.Immediate,
+        split: SplitPolicy? = null,
+        monitoring: Monitoring? = null,
+        level: LevelSettings = LevelSettings(),
+        storage: RecordingStorage = RecordingStorage(),
+        minimumFreeSpaceBytes: Long = 8L * 1024 * 1024,
+        playback: PlaybackPolicy? = null,
+        privacySensitive: Boolean = false,
+        inputSignal: InputSignal = InputSignal.AUTO,
+        silencedGrace: Duration = 400.milliseconds,
+        preferNoSystemAlertInterruptions: Boolean = false,
+    ) : this(
+        outputs = outputs,
+        sources = sources,
+        format = format,
+        processing = processing,
+        id = id,
+        interruption = interruption,
+        deviceLoss = deviceLoss,
+        interruptions = rulesOf(interruption, deviceLoss, sources),
+        reportsEveryLoss = false,
+        pause = pause,
+        preRoll = preRoll,
+        trigger = trigger,
+        split = split,
+        monitoring = monitoring,
+        level = level,
+        storage = storage,
+        minimumFreeSpaceBytes = minimumFreeSpaceBytes,
+        playback = playback,
+        privacySensitive = privacySensitive,
+        inputSignal = inputSignal,
+        silencedGrace = silencedGrace,
+        preferNoSystemAlertInterruptions = preferNoSystemAlertInterruptions,
+    )
+
+    /**
+     * With a rule per kind of interruption, in place of `interruption` and `deviceLoss`.
+     *
+     * @since 8.1.0
+     */
+    public constructor(
+        outputs: RecordingOutputs,
+        sources: AudioSources = AudioSources.microphone(),
+        format: CaptureFormat = CaptureFormat(),
+        processing: ProcessingRequest = ProcessingRequest.Off,
+        id: RecordingId = RecordingId.random(),
+        interruptions: InterruptionRules,
+        pause: PauseBehavior = PauseBehavior.RELEASE_INPUT,
+        preRoll: Duration = Duration.ZERO,
+        trigger: StartTrigger = StartTrigger.Immediate,
+        split: SplitPolicy? = null,
+        monitoring: Monitoring? = null,
+        level: LevelSettings = LevelSettings(),
+        storage: RecordingStorage = RecordingStorage(),
+        minimumFreeSpaceBytes: Long = 8L * 1024 * 1024,
+        playback: PlaybackPolicy? = null,
+        privacySensitive: Boolean = false,
+        inputSignal: InputSignal = InputSignal.AUTO,
+        silencedGrace: Duration = 400.milliseconds,
+        preferNoSystemAlertInterruptions: Boolean = false,
+    ) : this(
+        outputs = outputs,
+        sources = sources,
+        format = format,
+        processing = processing,
+        id = id,
+        interruption = if (interruptions.audioTaken == InterruptionAction.CONTINUE) {
+            InterruptionPolicy.CONTINUE
+        } else {
+            InterruptionPolicy.STOP
+        },
+        deviceLoss = if (interruptions.inputLost == InterruptionAction.STOP) {
+            DeviceLossPolicy.STOP
+        } else {
+            DeviceLossPolicy.FOLLOW_SYSTEM
+        },
+        interruptions = interruptions,
+        reportsEveryLoss = true,
+        pause = pause,
+        preRoll = preRoll,
+        trigger = trigger,
+        split = split,
+        monitoring = monitoring,
+        level = level,
+        storage = storage,
+        minimumFreeSpaceBytes = minimumFreeSpaceBytes,
+        playback = playback,
+        privacySensitive = privacySensitive,
+        inputSignal = inputSignal,
+        silencedGrace = silencedGrace,
+        preferNoSystemAlertInterruptions = preferNoSystemAlertInterruptions,
+    )
+
     init {
         require(preRoll >= Duration.ZERO && preRoll <= 60.seconds) { "preRoll must be in 0..60s, was $preRoll" }
         require(minimumFreeSpaceBytes >= 0) {
@@ -107,8 +224,15 @@ public class RecordingRequest(
         require(silencedGrace >= Duration.ZERO) { "silencedGrace must not be negative, was $silencedGrace" }
     }
 
-    /** A copy with [processing]; every constructor parameter has to be passed on here. */
-    internal fun withProcessing(processing: ProcessingRequest): RecordingRequest = RecordingRequest(
+    /** A copy with what an engine or the support resolution changes; every field has to be passed on here. */
+    internal fun copy(
+        sources: AudioSources = this.sources,
+        processing: ProcessingRequest = this.processing,
+        playback: PlaybackPolicy? = this.playback,
+        privacySensitive: Boolean = this.privacySensitive,
+        inputSignal: InputSignal = this.inputSignal,
+        preferNoSystemAlertInterruptions: Boolean = this.preferNoSystemAlertInterruptions,
+    ): RecordingRequest = RecordingRequest(
         outputs = outputs,
         sources = sources,
         format = format,
@@ -116,6 +240,8 @@ public class RecordingRequest(
         id = id,
         interruption = interruption,
         deviceLoss = deviceLoss,
+        interruptions = interruptions,
+        reportsEveryLoss = reportsEveryLoss,
         pause = pause,
         preRoll = preRoll,
         trigger = trigger,
@@ -130,33 +256,16 @@ public class RecordingRequest(
         silencedGrace = silencedGrace,
         preferNoSystemAlertInterruptions = preferNoSystemAlertInterruptions,
     )
+
+    /** A copy with [processing]. */
+    internal fun withProcessing(processing: ProcessingRequest): RecordingRequest = copy(processing = processing)
 
     /** A copy with another [playback]. */
-    internal fun withPlayback(playback: PlaybackPolicy?): RecordingRequest = RecordingRequest(
-        outputs = outputs,
-        sources = sources,
-        format = format,
-        processing = processing,
-        id = id,
-        interruption = interruption,
-        deviceLoss = deviceLoss,
-        pause = pause,
-        preRoll = preRoll,
-        trigger = trigger,
-        split = split,
-        monitoring = monitoring,
-        level = level,
-        storage = storage,
-        minimumFreeSpaceBytes = minimumFreeSpaceBytes,
-        playback = playback,
-        privacySensitive = privacySensitive,
-        inputSignal = inputSignal,
-        silencedGrace = silencedGrace,
-        preferNoSystemAlertInterruptions = preferNoSystemAlertInterruptions,
-    )
+    internal fun withPlayback(playback: PlaybackPolicy?): RecordingRequest = copy(playback = playback)
 
     private fun fields(): List<Any?> = listOf(
-        outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
+        outputs, sources, format, processing, id, interruption, deviceLoss, interruptions, reportsEveryLoss, pause,
+        preRoll, trigger, split,
         monitoring, level, storage, minimumFreeSpaceBytes, playback, privacySensitive, inputSignal, silencedGrace,
         preferNoSystemAlertInterruptions,
     )
@@ -168,7 +277,8 @@ public class RecordingRequest(
 
     override fun toString(): String =
         "RecordingRequest(outputs=$outputs, sources=$sources, format=$format, processing=$processing, id=$id, " +
-            "interruption=$interruption, deviceLoss=$deviceLoss, pause=$pause, preRoll=$preRoll, " +
+            "interruption=$interruption, deviceLoss=$deviceLoss, interruptions=$interruptions, pause=$pause, " +
+            "preRoll=$preRoll, " +
             "trigger=$trigger, split=$split, monitoring=$monitoring, level=$level, storage=$storage, " +
             "minimumFreeSpaceBytes=$minimumFreeSpaceBytes, playback=$playback, privacySensitive=$privacySensitive, " +
             "inputSignal=$inputSignal, silencedGrace=$silencedGrace, " +
@@ -177,3 +287,19 @@ public class RecordingRequest(
 
 /** What the platform engines follow: the app's wish, or the default where it expressed none. */
 internal val RecordingRequest.playbackOrDefault: PlaybackPolicy get() = playback ?: PlaybackPolicy()
+
+/** What the short form means. Without a rules object, a followed headset is never subject to the loss policy. */
+private fun rulesOf(
+    interruption: InterruptionPolicy,
+    deviceLoss: DeviceLossPolicy,
+    sources: AudioSources,
+): InterruptionRules {
+    val taken: InterruptionAction =
+        if (interruption == InterruptionPolicy.CONTINUE) InterruptionAction.CONTINUE else InterruptionAction.STOP
+    val ends: Boolean =
+        deviceLoss == DeviceLossPolicy.STOP && sources.microphoneInput !is InputSelection.ConnectedHeadset
+    return InterruptionRules(
+        audioTaken = taken,
+        inputLost = if (ends) InterruptionAction.STOP else InterruptionAction.CONTINUE,
+    )
+}

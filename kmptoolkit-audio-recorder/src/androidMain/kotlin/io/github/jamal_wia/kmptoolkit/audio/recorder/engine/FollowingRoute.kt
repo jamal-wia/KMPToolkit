@@ -6,6 +6,7 @@ import android.media.AudioDeviceInfo as PlatformDeviceType
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.RouteBluetooth
@@ -25,10 +26,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** The device types of a headset reached over a Bluetooth link. */
+private val LINKED: Set<Int> = setOf(PlatformDeviceType.TYPE_BLUETOOTH_SCO, PlatformDeviceType.TYPE_BLE_HEADSET)
+
 /**
  * The route of `InputSelection.ConnectedHeadset`: the first connected kind of [priority], else the built-in
- * microphone, decided again after every device change. It never reports a lost device and never fails: what cannot be
- * brought up is left alone and the recording goes on from the current microphone.
+ * microphone, decided again after every device change. It never fails: what cannot be brought up is left alone and the
+ * recording goes on from the current microphone. A lost headset is reported only where the loss rule asks for it.
  *
  * A Bluetooth link is requested without waiting; until it is up the next connected kind, or the built-in microphone,
  * stays pinned. The link (with its communication mode) is held only while its headset is the chosen source, and is
@@ -52,6 +56,10 @@ internal class FollowingRoute(
     private val builtIn: () -> PlatformDevice?,
     private val wish: RouteWish?,
     linkContext: CoroutineContext,
+    /** Where not [InterruptionAction.CONTINUE], the loss of the headset that records is reported. */
+    private val onLoss: InterruptionAction = InterruptionAction.CONTINUE,
+    /** How long the recorder waits for the first link, which the first attempt has to give it. */
+    private val firstWait: Duration = Duration.ZERO,
 ) : MicrophoneRoute {
 
     private val lock: StateMachineLock = StateMachineLock()
@@ -88,6 +96,15 @@ internal class FollowingRoute(
 
     private var observing: AutoCloseable? = null
 
+    /** Whether no link is being brought up, for [awaitHeadset]. */
+    private val settled: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    // Guarded by [lock].
+    private var waiting: Boolean = firstWait > Duration.ZERO
+
+    /** A loss that ends the recording and that no binding has been told about yet, as during a released pause. */
+    private var untold: Boolean = false
+
     init {
         lock.exclusive {
             observing = devices.observe { post { follow() } }
@@ -100,10 +117,36 @@ internal class FollowingRoute(
         lock.exclusive {
             binding = bound
             pin(record, pinned)
+            if (untold) {
+                untold = false
+                outbox.update { it + { bound.emit(EngineEvent.DeviceLost) } }
+            }
         }
         // What was submitted while the lock was held ran inside it: its events leave here.
         flush()
         record.setRoutingListener { post { onRouting(bound) } }
+    }
+
+    /** Until the headset the priority list selects records, its link is given up, or [timeout] is over. */
+    suspend fun awaitHeadset(timeout: Duration) {
+        withTimeoutOrNull(timeout) { settled.first { it } }
+        lock.exclusive { waiting = false }
+    }
+
+    /** Whether a listed headset records, over its cable or its link. */
+    fun recordsHeadset(): Boolean = lock.exclusive {
+        link?.up == true || pinned?.let { it.type != PlatformDeviceType.TYPE_BUILTIN_MIC && it.type !in LINKED } == true
+    }
+
+    // Lock held.
+    private fun lose() {
+        if (onLoss == InterruptionAction.CONTINUE) return
+        val bound: Binding? = binding
+        if (bound != null) {
+            outbox.update { it + { bound.emit(EngineEvent.DeviceLost) } }
+        } else if (onLoss == InterruptionAction.STOP) {
+            untold = true
+        }
     }
 
     /**
@@ -194,6 +237,14 @@ internal class FollowingRoute(
         if (closed) return
         val headsets: List<PlatformDevice> = bluetoothHeadsets()
         val present: Set<Int> = headsets.map { it.id }.toSet()
+        // The headset that records left: its cable is gone, or its linked device is.
+        val recorded: PlatformDevice? = pinned?.takeIf { it.type != PlatformDeviceType.TYPE_BUILTIN_MIC }
+        val linked: PlatformDevice? = link?.takeIf { it.up }?.headset
+        if (recorded != null && devices.inputs().none { it.id == recorded.id } ||
+            linked != null && linked.id !in present
+        ) {
+            lose()
+        }
         failed.retainAll(present)
         attempts.keys.retainAll(present)
         retries.keys.filter { it !in present }.forEach { retries.remove(it)?.cancel() }
@@ -245,6 +296,7 @@ internal class FollowingRoute(
             cable ?: builtIn()
         }
         move(target)
+        settled.value = link?.up ?: true
     }
 
     // Lock held. The cable that records, while it is still connected.
@@ -293,8 +345,9 @@ internal class FollowingRoute(
         }
         val pending = Link(headset, hold)
         link = pending
+        val first: Duration = if (waiting) maxOf(SCO_WAIT, firstWait) else SCO_WAIT
         pending.waiting = scope.launch {
-            var up: Boolean = awaitUp(pending, needsRouted = false)
+            var up: Boolean = awaitUp(pending, needsRouted = false, limit = first)
             lock.exclusive { connected(pending, up) }
             flush()
             while (up) {
@@ -314,13 +367,17 @@ internal class FollowingRoute(
      * link: routed without it, it would record silence while the current microphone records. With [needsRouted] a
      * classic one needs both, as when it lost the routing.
      */
-    private suspend fun awaitUp(pending: Link, needsRouted: Boolean): Boolean = when (val hold: BluetoothHold = pending.hold) {
+    private suspend fun awaitUp(
+        pending: Link,
+        needsRouted: Boolean,
+        limit: Duration = SCO_WAIT,
+    ): Boolean = when (val hold: BluetoothHold = pending.hold) {
         is CommunicationLink -> {
             val classic: Boolean = pending.headset.type == PlatformDeviceType.TYPE_BLUETOOTH_SCO
-            withTimeoutOrNull(SCO_WAIT) { hold.state.first { it.routed && (!classic || it.scoConnected) } }
+            withTimeoutOrNull(limit) { hold.state.first { it.routed && (!classic || it.scoConnected) } }
             hold.state.value.let { if (classic) it.scoConnected && (it.routed || !needsRouted) else it.routed }
         }
-        is ScoLink -> withTimeoutOrNull(SCO_WAIT) { hold.connected.first { it } } != null
+        is ScoLink -> withTimeoutOrNull(limit) { hold.connected.first { it } } != null
         else -> false
     }
 
@@ -347,6 +404,8 @@ internal class FollowingRoute(
     // Lock held. The request stays; the fallback microphone records until the link is back or given up.
     private fun down(pending: Link) {
         if (closed || link !== pending) return
+        // Down counts at once: a rule that pauses must not leave the phone listening meanwhile.
+        if (pending.up) lose()
         pending.up = false
         follow()
     }

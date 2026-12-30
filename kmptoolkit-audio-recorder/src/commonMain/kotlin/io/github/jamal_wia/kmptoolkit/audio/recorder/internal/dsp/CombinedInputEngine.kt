@@ -158,18 +158,17 @@ internal class CombinedInputEngine(
     }
 
     /**
-     * The request one engine is asked. The playback policy, the privacy flag and the signal concern the microphone
-     * only: the device-audio engine is asked for none of them.
+     * The request one engine is asked. The playback policy, the privacy flag, the signal and the wish about system
+     * alerts concern the microphone only: the device-audio engine is asked for none of them.
      */
     private fun RecordingRequest.withSources(sources: AudioSources): RecordingRequest {
         val microphone: Boolean = sources.microphoneInput != null
-        return RecordingRequest(
-            outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
-            monitoring, level, storage, minimumFreeSpaceBytes,
+        return copy(
+            sources = sources,
             playback = if (microphone) playback else null,
             privacySensitive = microphone && privacySensitive,
             inputSignal = if (microphone) inputSignal else InputSignal.AUTO,
-            silencedGrace = silencedGrace,
+            preferNoSystemAlertInterruptions = microphone && preferNoSystemAlertInterruptions,
         )
     }
 }
@@ -199,7 +198,7 @@ private class TrackSink(
 
     override fun onEvent(generation: Long, track: Int, event: EngineEvent) {
         val aboutInput: Boolean = event is EngineEvent.InputChanged || event is EngineEvent.OutputChanged || event is EngineEvent.Silenced ||
-            event is EngineEvent.ProcessingChanged
+            event is EngineEvent.ProcessingChanged || event is EngineEvent.InPhoneCall
         // One mix starts once, with the microphone.
         if (this.track == DEVICE && (aboutInput || mixed && event == EngineEvent.FirstAudio)) return
         target.onEvent(generation, if (mixed) MICROPHONE else this.track, event)

@@ -11,6 +11,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputStart
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
@@ -247,9 +249,15 @@ internal class FakeRouting(private val log: CallLog) : CaptureRouting {
     /** What the platform thread of the route reports through; set by the last [MicrophoneRoute.bind]. */
     var emit: ((EngineEvent) -> Unit)? = null
 
-    override fun support(selection: InputSelection): Support = Support.Supported
+    override fun support(selection: InputSelection, start: InputStart?): Support = Support.Supported
 
-    override suspend fun open(selection: InputSelection, deviceLoss: DeviceLossPolicy, wish: RouteWish?): MicrophoneRoute {
+    override suspend fun open(
+        selection: InputSelection,
+        onLoss: InterruptionAction,
+        wish: RouteWish?,
+        start: InputStart?,
+        reportsEveryLoss: Boolean,
+    ): MicrophoneRoute {
         log.add("route.open")
         return object : MicrophoneRoute {
             override fun bind(record: AudioRecordPort, emit: (EngineEvent) -> Unit) {

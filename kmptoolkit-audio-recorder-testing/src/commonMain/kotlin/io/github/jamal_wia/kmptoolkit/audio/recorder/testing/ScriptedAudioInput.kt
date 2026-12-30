@@ -5,6 +5,9 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.testing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputStart
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
@@ -28,7 +31,9 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenSpec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineSink
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PermissionState
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import kotlin.time.Duration
 import kotlin.time.TimeSource
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -115,6 +120,19 @@ public class ScriptedAudioInput(
     public var connectedHeadsets: Set<HeadsetKind> = emptySet()
         private set
 
+    /**
+     * How long the link of a connected Bluetooth headset takes to come up at [open], in the time of the test's
+     * dispatcher; [Duration.INFINITE] is a link that never comes up. Zero, the default, has it up at once. A recording
+     * that waits for its input ([io.github.jamal_wia.kmptoolkit.audio.recorder.InputStart]) waits this out; otherwise,
+     * or when the wait is over first, it records from what is ready until [connectHeadset] brings the link up.
+     *
+     * @since 8.1.0
+     */
+    public var bluetoothLinkDelay: Duration = Duration.ZERO
+
+    /** A Bluetooth headset that is connected and whose link is not up. */
+    private var linkDown: Boolean = false
+
     /** The priority of the open recording when it follows headsets. */
     private var priority: List<HeadsetKind>? = null
     private var stays: Boolean = false
@@ -130,17 +148,23 @@ public class ScriptedAudioInput(
      * script a refused one by not connecting it.
      */
     public fun connectHeadset(kind: HeadsetKind) {
+        if (kind == HeadsetKind.BLUETOOTH) linkDown = false
         connectedHeadsets = connectedHeadsets + kind
         follow()
     }
 
-    /** Removes the headset of [kind]; see [connectHeadset]. Losing a followed headset is never a lost device. */
+    /**
+     * Removes the headset of [kind]; see [connectHeadset]. Where it was the one recording, a lost device is reported,
+     * which the request's [io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionRules.inputLost] decides about.
+     */
     public fun disconnectHeadset(kind: HeadsetKind) {
         connectedHeadsets = connectedHeadsets - kind
+        if (priority != null && chosen == kind) sink?.onEvent(generation, 0, EngineEvent.DeviceLost)
         follow()
     }
 
-    private fun winner(order: List<HeadsetKind>): HeadsetKind? = order.firstOrNull { it in connectedHeadsets }
+    private fun winner(order: List<HeadsetKind>): HeadsetKind? =
+        order.firstOrNull { it in connectedHeadsets && !(it == HeadsetKind.BLUETOOTH && linkDown) }
 
     private fun follow() {
         val order: List<HeadsetKind> = priority ?: return
@@ -206,16 +230,46 @@ public class ScriptedAudioInput(
         gaps.clear()
         openedAt = timeSource?.markNow()
         stopped = false
-        val followed = spec.request.sources.microphoneInput as? InputSelection.ConnectedHeadset
+        val start: InputStart? = spec.request.sources.microphoneStart
+        val selection: InputSelection? = spec.request.sources.microphoneInput
+        val fallsBack: Boolean = start is InputStart.Immediate || start is InputStart.WaitOrFallBack
+        // A Bluetooth headset that may fall back is followed like any other.
+        val followed: InputSelection.ConnectedHeadset? = selection as? InputSelection.ConnectedHeadset
+            ?: (selection as? InputSelection.BluetoothHeadset)?.takeIf { fallsBack }
+                ?.let { InputSelection.ConnectedHeadset(priority = listOf(HeadsetKind.BLUETOOTH)) }
         priority = followed?.priority
         stays = followed?.switching == HeadsetSwitching.STAY_WITH_CURRENT
         recordingRate = spec.request.format.sampleRate
+        linkDown = bluetoothLinkDelay > Duration.ZERO
+        refusalOfStart(start, followed)?.let { return EngineOpenResult.Refused(it) }
         chosen = priority?.let { winner(it) }
         return EngineOpenResult.Opened(
             format = ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, null),
             input = if (priority == null) actualInput else inputOf(chosen),
             processing = AppliedProcessing(Applied.OFF, Applied.OFF, Applied.OFF, Applied.OFF, null),
         )
+    }
+
+    /** Waits for the link as [start] says; the refusal of a start that must not do without its headset. */
+    private suspend fun refusalOfStart(
+        start: InputStart?,
+        followed: InputSelection.ConnectedHeadset?,
+    ): RecorderError? {
+        val timeout: Duration? = when (start) {
+            is InputStart.WaitOrFallBack -> start.timeout
+            is InputStart.WaitOrFail -> start.timeout
+            else -> null
+        }
+        if (timeout == null || followed == null) return null
+        // Waited for only where the Bluetooth headset is the one that wins the list.
+        val wins: Boolean =
+            followed.priority.firstOrNull { it in connectedHeadsets } == HeadsetKind.BLUETOOTH
+        if (wins && linkDown) {
+            delay(minOf(bluetoothLinkDelay, timeout))
+            linkDown = bluetoothLinkDelay > timeout
+        }
+        if (start !is InputStart.WaitOrFail || winner(followed.priority) != null) return null
+        return RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
     }
 
     override fun start(): EngineCallResult {
