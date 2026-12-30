@@ -7,12 +7,13 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.BluetoothCallMode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
-import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationDeviceRefusal
 import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationDeviceRefusedException
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -105,9 +106,9 @@ class AndroidRoutingTest {
     private suspend fun open(
         catalog: FakeCatalog,
         selection: InputSelection,
-        loss: DeviceLossPolicy = DeviceLossPolicy.FOLLOW_SYSTEM,
+        onLoss: InterruptionAction = InterruptionAction.CONTINUE,
         sdk: Int = 34,
-    ): MicrophoneRoute = routing(catalog, sdk).open(selection, loss).also { it.bind(record) { e -> events.add(e) } }
+    ): MicrophoneRoute = routing(catalog, sdk).open(selection, onLoss).also { it.bind(record) { e -> events.add(e) } }
 
     private suspend fun refused(block: suspend () -> Unit): RecorderError.InputUnavailable {
         val error = try {
@@ -156,7 +157,7 @@ class AndroidRoutingTest {
 
         events.clear()
         val stopping = FakeCatalog(BUILT_IN, WIRED)
-        open(stopping, InputSelection.Device(deviceIdOf(WIRED.id)), DeviceLossPolicy.STOP)
+        open(stopping, InputSelection.Device(deviceIdOf(WIRED.id)), InterruptionAction.STOP)
         stopping.present.remove(WIRED)
         stopping.changed()
         stopping.changed()
@@ -167,7 +168,7 @@ class AndroidRoutingTest {
     @Test
     fun `a device lost while the input is released is reported when the next record is bound`() = runTest {
         val catalog = FakeCatalog(BUILT_IN, WIRED)
-        val route = open(catalog, InputSelection.Device(deviceIdOf(WIRED.id)), DeviceLossPolicy.STOP)
+        val route = open(catalog, InputSelection.Device(deviceIdOf(WIRED.id)), InterruptionAction.STOP)
 
         route.unbind()
         catalog.present.remove(WIRED)
@@ -183,7 +184,7 @@ class AndroidRoutingTest {
         record.refusesPreferred = true
         val stopping = FakeCatalog(BUILT_IN, WIRED)
 
-        open(stopping, InputSelection.Device(deviceIdOf(WIRED.id)), DeviceLossPolicy.STOP)
+        open(stopping, InputSelection.Device(deviceIdOf(WIRED.id)), InterruptionAction.STOP)
 
         assertEquals(listOf<EngineEvent>(EngineEvent.DeviceLost), events)
         events.clear()

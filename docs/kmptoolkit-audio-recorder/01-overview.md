@@ -58,8 +58,8 @@ Common to all of them:
   extension, voice calls are never capturable on Android, and Linux gives only the whole system, through the native
   host (JDK 22+).
 - **Not a player.** Live playback is in `kmptoolkit-audio-player`.
-- **Not a resumer by default.** `InterruptionPolicy.STOP` ends the recording on a system interruption; `CONTINUE` is
-  opt-in.
+- **Not a resumer by default.** A system interruption ends the recording; pausing it or going on by itself is opt-in
+  (`InterruptionRules`). Only losing the input device keeps it going by default.
 - **Not a scheduler of your calls.** Any thread may call the operations and transitions are serialised, but their order
   is yours: do not race `start`, `stop` and `release` against each other. Collect the flows from anywhere.
 - **Not self-releasing.** Call `release()`.

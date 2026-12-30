@@ -63,11 +63,12 @@ public abstract class InputSelection internal constructor() {
      * headset comes first, then a USB one, then a Bluetooth one. With
      * [HeadsetSwitching.STAY_WITH_CURRENT] no arrival takes over from a headset that records: see [switching].
      *
-     * Having no headset is never an error and losing one is not a device loss: [DeviceLossPolicy] does not apply to
-     * this selection. A Bluetooth headset that cannot be brought up (refused, timed out, gone meanwhile) does not fail
-     * the recording either: it goes on from the microphone it records from, and the actual input says so. The
-     * recording never waits for a Bluetooth link: it starts from the current microphone and moves over when the link
-     * is up.
+     * Having no headset is never an error. [DeviceLossPolicy] does not apply to this selection; losing the headset
+     * that records is subject to [InterruptionRules.inputLost] where the request names rules, and by default the
+     * recording goes on. A Bluetooth headset that cannot be brought up (refused, timed out, gone meanwhile) does not fail
+     * the recording either: it goes on from the microphone it records from, and the actual input says so. By
+     * default the recording does not wait for a Bluetooth link: it starts from the current microphone and moves over
+     * when the link is up. [InputStart] asks for a wait, or for a failure without a headset.
      *
      * A Bluetooth headset that becomes the input has the global effect of [BluetoothHeadset], and it is undone when
      * the headset leaves or one of a higher kind takes over: playback moves to the call link, at call quality.

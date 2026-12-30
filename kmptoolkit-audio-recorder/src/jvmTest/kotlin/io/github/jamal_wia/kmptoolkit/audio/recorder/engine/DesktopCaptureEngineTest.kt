@@ -62,6 +62,13 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.runTest
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputStart
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionRules
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 
 /** A hang bound only: a test that waits this long has failed. */
 private const val HANG_SECONDS: Long = 60L
@@ -1121,4 +1128,282 @@ class DesktopCaptureEngineTest {
             assertTrue(host.captures.all { it.closed }, name)
         }
     }
+
+    private fun usbMicrophones() {
+        host.devices.value = listOf(
+            DesktopDevice("mic", "Mic", isInput = true, isOutput = false, isDefaultInput = true),
+            DesktopDevice("usb", "USB mic", isInput = true, isOutput = false),
+        )
+    }
+
+    private fun ruled(
+        rules: InterruptionRules,
+        selection: InputSelection = InputSelection.SystemDefault,
+        pause: PauseBehavior = PauseBehavior.RELEASE_INPUT,
+        start: InputStart? = null,
+    ) = RecordingRequest(
+        outputs = RecordingOutputs(stream = StreamOutput()),
+        sources = if (start == null) {
+            AudioSources.microphone(selection)
+        } else {
+            AudioSources.microphone(selection, start)
+        },
+        format = CaptureFormat(16_000),
+        interruptions = rules,
+        pause = pause,
+    )
+
+    @Test
+    fun `a suspension under a pausing rule is told and costs no gap once resumed`() = runTest {
+        val engine = engine()
+        engine.opened(ruled(InterruptionRules(audioTaken = InterruptionAction.PAUSE)))
+        engine.start()
+        host.captures.single().zeros(160)
+        clocks.sleepOnUnix(60)
+        host.captures.single().zeros(160)
+        assertEquals(listOf(suspended), interruptions().take(1))
+
+        engine.pause()
+        engine.resume()
+        host.captures.last().zeros(160)
+
+        assertEquals(0L, sink.audio.last().gapFrames)
+    }
+
+    @Test
+    fun `a dead device is replaced, and told unless the rule is to go on`() = runTest {
+        for (action in listOf(InterruptionAction.CONTINUE, InterruptionAction.PAUSE, InterruptionAction.STOP)) {
+            sink.events.clear()
+            host.captures.clear()
+            usbMicrophones()
+            val engine = engine()
+            engine.opened(
+                ruled(InterruptionRules(inputLost = action), InputSelection.Device(AudioDeviceId("usb"))),
+            )
+            engine.start()
+            host.captures.single().deliver(0.5f)
+
+            host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+
+            val told: Int = sink.kinds().count { it == EngineEvent.DeviceLost }
+            assertEquals(if (action == InterruptionAction.CONTINUE) 0 else 1, told, "$action")
+            assertEquals(if (action == InterruptionAction.STOP) 1 else 2, host.captures.size, "$action")
+            engine.close()
+        }
+    }
+
+    @Test
+    fun `without another device a pausing rule waits for the app and resume opens anew`() = runTest {
+        for (behaviour in PauseBehavior.entries) {
+            sink.events.clear()
+            host.captures.clear()
+            host.openFailure = null
+            val engine = engine()
+            engine.opened(ruled(InterruptionRules(inputLost = InterruptionAction.PAUSE), pause = behaviour))
+            engine.start()
+            host.captures.single().deliver(0.5f)
+            host.openFailure = DesktopAudioError.DEVICE_NOT_FOUND
+
+            host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+            engine.pause()
+
+            assertEquals(1, sink.kinds().count { it == EngineEvent.DeviceLost }, "$behaviour")
+            assertFalse(sink.kinds().any { it is EngineEvent.Died }, "$behaviour ${sink.kinds()}")
+            assertEquals(EngineEvent.InputGone(null), sink.kinds().last(), "$behaviour")
+            assertIs<EngineCallResult.Failure>(engine.resume(), "$behaviour")
+
+            host.openFailure = null
+            assertEquals(EngineCallResult.Success, engine.resume(), "$behaviour")
+            assertTrue(host.captures.last().running, "$behaviour")
+            engine.close()
+        }
+    }
+
+    @Test
+    fun `without another device a rule that goes on has no input left`() = runTest {
+        val engine = engine()
+        engine.opened(ruled(InterruptionRules()))
+        engine.start()
+        host.captures.single().deliver(0.5f)
+        host.openFailure = DesktopAudioError.DEVICE_NOT_FOUND
+
+        host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+
+        assertEquals(EngineEvent.Died(null), sink.kinds().last())
+    }
+
+    @Test
+    fun `a wanted device that opens at the next device change is waited for`() = runTest {
+        usbMicrophones()
+        host.openFailure = DesktopAudioError.FAILED
+        val engine = engine()
+        val request = ruled(
+            InterruptionRules(),
+            InputSelection.Device(AudioDeviceId("usb")),
+            start = InputStart.WaitOrFail(10.seconds),
+        )
+        val opening = async { engine.open(EngineOpenSpec(request, 1), sink) }
+        runCurrent()
+        assertFalse(opening.isCompleted)
+
+        host.openFailure = null
+        host.devices.value = listOf(
+            DesktopDevice("usb", "USB mic", isInput = true, isOutput = false),
+            DesktopDevice("other", "Other", isInput = true, isOutput = false),
+        )
+        runCurrent()
+
+        assertIs<EngineOpenResult.Opened>(opening.await())
+        assertEquals("usb", host.captures.last().request.deviceId)
+        assertEquals(0, currentTime)
+        engine.close()
+    }
+    @Test
+    fun `a bluetooth headset that may fall back is moved to when it arrives`() = runTest {
+        for (start in listOf(InputStart.Immediate, InputStart.WaitOrFallBack())) {
+            val host = native(builtin)
+            val engine = engine(host)
+            engine.opened(ruled(InterruptionRules(), InputSelection.BluetoothHeadset(), start = start))
+            engine.start()
+            assertEquals("builtin", host.recording(), "$start")
+
+            host.devices.value = listOf(builtin, buds)
+
+            assertEquals("bt", host.recording(), "$start")
+            engine.close()
+        }
+    }
+
+    @Test
+    fun `a chosen device that stays gone is not asked for by a resume`() = runTest {
+        usbMicrophones()
+        val engine = engine()
+        engine.opened(
+            ruled(InterruptionRules(inputLost = InterruptionAction.PAUSE), InputSelection.Device(AudioDeviceId("usb"))),
+        )
+        engine.start()
+        host.captures.single().deliver(0.5f)
+        host.openFailure = DesktopAudioError.DEVICE_NOT_FOUND
+        host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+        engine.pause()
+
+        host.openFailure = null
+        host.openFailureFor = { id -> DesktopAudioError.DEVICE_NOT_FOUND.takeIf { id == "usb" } }
+
+        assertEquals(EngineCallResult.Success, engine.resume())
+        assertNull(host.captures.last().request.deviceId)
+        assertTrue(host.captures.last().running)
+        engine.close()
+    }
+
+    @Test
+    fun `a strict wait for a headset that leaves does not end on the built-in microphone`() = runTest {
+        val host = native(builtin, jack)
+        host.openFailureFor = { id -> DesktopAudioError.BUSY.takeIf { id == "jack" } }
+        val engine = engine(host)
+        val request = ruled(InterruptionRules(), InputSelection.ConnectedHeadset(), start = InputStart.WaitOrFail())
+        val opening = async { engine.open(EngineOpenSpec(request, 1), sink) }
+        runCurrent()
+        assertFalse(opening.isCompleted)
+
+        host.devices.value = listOf(builtin)
+        runCurrent()
+
+        val refused = assertIs<EngineOpenResult.Refused>(opening.await())
+        assertIs<RecorderError.InputUnavailable>(refused.error)
+        assertEquals(0, currentTime)
+        assertTrue(host.captures.all { it.closed })
+    }
+
+    @Test
+    fun `nothing is waited for where the selection names no device or the refusal will not pass`() = runTest {
+        usbMicrophones()
+        val cases: List<Pair<InputSelection, DesktopAudioError>> = listOf(
+            InputSelection.SystemDefault to DesktopAudioError.BUSY,
+            InputSelection.SystemDefault to DesktopAudioError.PERMISSION_DENIED,
+            InputSelection.Device(AudioDeviceId("usb")) to DesktopAudioError.PERMISSION_DENIED,
+        )
+        for ((selection, failure) in cases) {
+            host.openFailure = failure
+            val request = ruled(InterruptionRules(), selection, start = InputStart.WaitOrFail(30.seconds))
+
+            assertIs<EngineOpenResult.Refused>(engine().open(EngineOpenSpec(request, 1), sink), "$selection $failure")
+            assertEquals(0, currentTime, "$selection $failure")
+        }
+    }
+
+    @Test
+    fun `a kept input that dies during a pause under a stopping rule is told`() = runTest {
+        usbMicrophones()
+        val engine = engine()
+        engine.opened(ruled(InterruptionRules(inputLost = InterruptionAction.STOP), pause = PauseBehavior.KEEP_INPUT))
+        engine.start()
+        host.captures.single().deliver(0.5f)
+        engine.pause()
+
+        host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+
+        assertEquals(1, sink.kinds().count { it == EngineEvent.DeviceLost })
+        engine.close()
+    }
+
+    private fun pausingOnLoss(pause: PauseBehavior) =
+        ruled(InterruptionRules(inputLost = InterruptionAction.PAUSE), pause = pause)
+
+    @Test
+    fun `a replacement that opens and will not start is not left for a resume`() = runTest {
+        val engine = engine()
+        engine.opened(pausingOnLoss(PauseBehavior.KEEP_INPUT))
+        engine.start()
+        host.captures.single().deliver(0.5f)
+        host.startFailureFor = { DesktopAudioError.BUSY }
+
+        host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+        engine.pause()
+
+        assertTrue(host.captures.all { it.closed })
+        assertEquals(EngineEvent.InputGone(null), sink.kinds().last())
+        host.startFailureFor = { null }
+        assertEquals(EngineCallResult.Success, engine.resume())
+        assertTrue(host.captures.last().running)
+        engine.close()
+    }
+
+    @Test
+    fun `an input is not told gone once a resume has opened another`() = runTest {
+        val engine = engine()
+        engine.opened(pausingOnLoss(PauseBehavior.RELEASE_INPUT))
+        engine.start()
+        host.captures.single().deliver(0.5f)
+        // While the replacement is being opened, the app's pause and resume open one of their own.
+        host.onOpenCapture = {
+            host.onOpenCapture = {}
+            engine.pause()
+            engine.resume()
+            host.openFailure = DesktopAudioError.DEVICE_NOT_FOUND
+        }
+
+        host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+
+        assertFalse(sink.kinds().any { it is EngineEvent.InputGone }, "${sink.kinds()}")
+        assertTrue(host.captures.last().running)
+        engine.close()
+    }
+
+    @Test
+    fun `a headset that will not open gives way to the next listed one`() = runTest {
+        for (start in listOf(InputStart.WaitOrFail(), InputStart.WaitOrFallBack(), InputStart.Immediate)) {
+            val host = native(builtin, usbMic, buds)
+            host.openFailureFor = { id -> DesktopAudioError.BUSY.takeIf { id == "usb" } }
+            val engine = engine(host)
+
+            engine.opened(ruled(InterruptionRules(), InputSelection.ConnectedHeadset(), start = start))
+
+            assertEquals("bt", host.recording(), "$start")
+            assertEquals(0, currentTime, "$start")
+            engine.close()
+        }
+    }
+
 }
+
