@@ -231,6 +231,12 @@ class AndroidInterruptionTest {
         )
         engine.close()
     }
+    /** Audio to read, in either encoding: the call is looked at only while frames arrive. */
+    private fun FakeRecord.feed(reads: Int) = repeat(reads) {
+        floatReads.add { 160 }
+        shortReads.add { 160 }
+    }
+
     private fun lost(): Int = events.count { it == EngineEvent.DeviceLost }
 
     private fun TestScope.link(state: LinkState, settleMillis: Long = 0) {
@@ -369,6 +375,7 @@ class AndroidInterruptionTest {
         engine.start()
         harness.sink.events.clear()
         harness.records.inCall = true
+        harness.records.built.single().feed(1)
 
         harness.loops.run()
 
@@ -387,6 +394,7 @@ class AndroidInterruptionTest {
         harness.records.built.single().silence!!.invoke(true)
         harness.sink.events.clear()
         harness.records.inCall = true
+        harness.records.built.single().feed(51)
 
         harness.loops.run(steps = 51)
 

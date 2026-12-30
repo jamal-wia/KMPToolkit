@@ -471,9 +471,10 @@ internal class FollowingRoute(
     private fun connected(pending: Link, up: Boolean) {
         if (closed || link !== pending) return
         if (up) {
-            // Back before the grace was over, it was still away: a pausing rule hears of it unless a call took it.
             if (doubted?.id == pending.headset.id) {
-                judge()
+                // Back within the grace, it was still away: a pausing rule hears of it unless a call took it. After the
+                // grace the doubt was already decided in favour of whoever took the link.
+                if (doubt != null) judge()
                 endDoubt()
             }
             told = false
