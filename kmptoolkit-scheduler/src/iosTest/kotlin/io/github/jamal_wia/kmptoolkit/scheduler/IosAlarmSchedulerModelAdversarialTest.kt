@@ -14,6 +14,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.fail
 import kotlin.test.assertTrue
 
 /**
@@ -82,6 +83,8 @@ class IosAlarmSchedulerModelAdversarialTest {
 
     private fun assertSameKind(expected: AlarmScheduleResult, actual: AlarmScheduleResult, message: String) {
         when (expected) {
+            AlarmScheduleResult.AlarmClock, is AlarmScheduleResult.FellBack ->
+                fail("$message: the model schedules standard alarms only, expected $expected")
             is AlarmScheduleResult.Exact -> assertIs<AlarmScheduleResult.Exact>(actual, message)
             is AlarmScheduleResult.Inexact -> assertIs<AlarmScheduleResult.Inexact>(actual, message)
             is AlarmScheduleResult.Failed -> {

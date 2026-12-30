@@ -14,6 +14,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -93,13 +94,20 @@ class VlcjVideoPlayerFactoryTest {
             native.calls.clear()
 
             player.seekTo(500L)
-            delay(200L)
+            // Until the player has shown the seek, not for a time the seek has to be done in: the verdict below is the state
+            // the seek ends in, and the later play() checks that nothing played before it.
+            val paused = VideoPlayerState.Paused(duration = 2_000L, currentPosition = 500L)
+            player.awaitState { it == paused }
 
-            assertEquals(VideoPlayerState.Paused(duration = 2_000L, currentPosition = 500L), player.stateFlow.value)
+            assertEquals(paused, player.stateFlow.value)
             assertTrue("play" !in native.calls, "${native.calls}")
 
             player.play()
-            assertEquals("play", native.calls.first())
+            withTimeout(HANG_BOUND_MS) { while ("play" !in native.calls) delay(10L) }
+            // Settings (volume, rate, repeat) are applied around a start whenever the engine gets to them, so on a loaded
+            // machine one may land before the play: the transport order is what is judged.
+            val transport: List<String> = native.calls.filterNot { it.startsWith("setVolume") || it.startsWith("setRate") || it.startsWith("setRepeat") }
+            assertEquals("play", transport.first(), "${native.calls}")
             assertEquals(1, native.calls.count { it == "play" })
         } finally {
             player.release()
@@ -124,9 +132,18 @@ class VlcjVideoPlayerFactoryTest {
         }
     }
 
+    /** Waits for [condition]; the bound only ends a hang (a loaded machine is slow, never wrong) and names the last state. */
     private suspend fun VideoPlayer.awaitState(condition: (VideoPlayerState) -> Boolean) {
-        withTimeout(5_000L) {
-            while (!condition(stateFlow.value)) delay(10L)
+        try {
+            withTimeout(HANG_BOUND_MS) {
+                while (!condition(stateFlow.value)) delay(10L)
+            }
+        } catch (timeout: TimeoutCancellationException) {
+            throw AssertionError("the state never matched; last state ${stateFlow.value}", timeout)
         }
+    }
+
+    private companion object {
+        const val HANG_BOUND_MS: Long = 300_000L
     }
 }

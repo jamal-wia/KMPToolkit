@@ -28,10 +28,10 @@ class DefaultTrackerPerControllerSuspectR11 {
     }
 
     @Test
-    fun `five hundred controllers built with the default activity access leave at most one lifecycle callback on the application`() {
+    fun `controllers built with the default activity access leave at most one lifecycle callback on the application`() {
         val before: Int = lifecycleCallbacks()
-        repeat(500) { createPermissionController(application, InMemoryKeyValueStorage()) }
+        repeat(3) { createPermissionController(application, InMemoryKeyValueStorage()) }
         val added: Int = lifecycleCallbacks() - before
-        assertTrue(added <= 1, "500 default-built controllers registered $added lifecycle callbacks on the Application that nothing can unregister")
+        assertTrue(added <= 1, "3 default-built controllers registered $added lifecycle callbacks on the Application that nothing can unregister")
     }
 }

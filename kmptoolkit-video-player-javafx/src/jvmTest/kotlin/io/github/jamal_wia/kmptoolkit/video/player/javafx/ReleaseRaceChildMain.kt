@@ -65,7 +65,7 @@ internal object ReleaseRaceChildMain {
             val count: Int = System.getProperty("kmptoolkit.test.r9.rel.seeds")?.toIntOrNull() ?: 14
             for (seed: Int in from until from + count) {
                 val rnd = Random(seed)
-                val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+                val engine = realMediaEngine(readyTimeoutMs = 15_000L)
                 val player: VideoPlayer = createVideoPlayer(engine)
                 try {
                     runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }
@@ -96,7 +96,7 @@ internal object ReleaseRaceChildMain {
                     player.release()
                 }
             }
-            val fresh: VideoPlayer = createJavaFxVideoPlayer()
+            val fresh: VideoPlayer = realMediaPlayer()
             try {
                 runBlocking { withTimeout(30_000L) { fresh.prepare(VideoSource.Asset(TestClip.ASSET)) } }
                 fresh.setPlaybackSpeed(3f)

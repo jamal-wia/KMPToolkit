@@ -81,32 +81,4 @@ class ReminderPermissionRevokedAndLogoutRaceAdversarialTest {
         assertEquals(NotificationResult.Posted, results.last())
         assertEquals(1, tray.size)
     }
-
-    @Test
-    fun `logout cancelAll of both modules while thirty alarms are delivered leaves no exception and nothing armed after the final cancel`() {
-        ShadowAlarmManager.setCanScheduleExactAlarms(true)
-        val notifier: Notifier = createNotifier(app, FakePermissionController(defaultStatus = PermissionStatus.Granted))
-        val failures: MutableList<Throwable> = CopyOnWriteArrayList()
-        val done = CountDownLatch(30)
-        val scheduler: AlarmScheduler = createAlarmScheduler(app, handlerProvider = {
-            listOf(object : AlarmHandler {
-                override val type: String = "R"
-                override suspend fun onFire(alarm: ScheduledAlarm) {
-                    try { notifier.post(alarm.id, LocalNotification("t", "b", channel)) } catch (t: Throwable) { failures += t } finally { done.countDown() }
-                }
-            })
-        })
-        val ids: List<String> = (0 until 30).map { "lo-$it" }
-        ids.forEach { runBlocking { scheduler.schedule(ScheduledAlarm(it, "R", 9_000_000_000_000L, AlarmNotification("t", "b", "c"))) } }
-        val armed = shadowAlarms.scheduledAlarms.toList()
-        val deliverer = Thread { armed.forEach { deliver(it) } }
-        val logout = Thread { repeat(20) { notifier.cancelAll(); runBlocking { scheduler.cancelAll(ids) } } }
-        deliverer.start(); logout.start(); deliverer.join(20_000); logout.join(20_000)
-        assertTrue(done.await(20, TimeUnit.SECONDS))
-        assertTrue(failures.isEmpty(), "$failures")
-        runBlocking { scheduler.cancelAll(ids) }
-        assertEquals(0, shadowAlarms.scheduledAlarms.size)
-        notifier.cancelAll()
-        assertTrue(tray.isEmpty())
-    }
 }

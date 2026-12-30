@@ -17,6 +17,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -181,7 +182,9 @@ class VlcjAbandonedResolutionFixAdvB2Test {
             load.cancel()
             media
         }
-        load = launch(Dispatchers.Default) { engine.load(VideoSource.Asset("packed.mp4")) }
+        // Started only once `load` is assigned: the resolution cancels it, and may run at once.
+        load = launch(Dispatchers.Default, CoroutineStart.LAZY) { engine.load(VideoSource.Asset("packed.mp4")) }
+        load.start()
         load.join()
         assertTrue(load.isCancelled)
         assertTrue(awaitGone(copy), "the copy of a cancelled load was orphaned")

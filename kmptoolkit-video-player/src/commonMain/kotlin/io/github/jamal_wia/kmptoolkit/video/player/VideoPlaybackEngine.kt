@@ -59,7 +59,11 @@ public interface VideoPlaybackEngine {
     /** Loads [source] and suspends until it is ready to play; throws any platform error. */
     public suspend fun load(source: VideoSource)
 
-    /** Starts or resumes output at the current playhead. */
+    /**
+     * Starts or resumes output at the current playhead. A platform that does not let output start leaves the source
+     * loaded and reports [VideoPlaybackEngineListener.onStartRefused], from inside this call or later; it does not
+     * throw.
+     */
     public fun start()
 
     /** Suspends output, leaving the playhead in place. */
@@ -124,4 +128,23 @@ public interface VideoPlaybackEngineListener {
 
     /** The decoded picture size became known or changed; `null` when there is no picture. */
     public fun onVideoSizeChanged(size: VideoSize?)
+
+    /**
+     * The platform did not let a [VideoPlaybackEngine.start] begin; the source stays loaded and nothing is playing.
+     * The player pauses the engine, settles on [VideoPlayerState.Paused] and publishes [refusal] through
+     * [VideoPlayer.playRefusalFlow]. The default ignores it.
+     *
+     * @since 8.0.0
+     */
+    public fun onStartRefused(refusal: PlaybackRefusedException) {}
+}
+
+/**
+ * A built-in engine that keeps something alive across sources while it is in use, such as the audio session on iOS:
+ * the player calls [releaseForReplacement] instead of [VideoPlaybackEngine.release] when its next call is a load.
+ */
+internal interface SourceReplacingEngine {
+
+    /** [VideoPlaybackEngine.release] of the source alone. A later `release` still lets everything go. */
+    fun releaseForReplacement()
 }

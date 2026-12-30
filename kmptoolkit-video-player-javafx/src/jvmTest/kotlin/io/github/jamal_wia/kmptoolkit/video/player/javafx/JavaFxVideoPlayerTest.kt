@@ -57,6 +57,7 @@ class JavaFxVideoPlayerTest {
 
     @Test
     fun theFrameSourceIsTheEngineAndStableAcrossSources() {
+        assumeRealVideo()
         assertSame(engine, player.frameSourceOrNull())
         prepare()
         player.unload()
@@ -65,6 +66,7 @@ class JavaFxVideoPlayerTest {
 
     @Test
     fun seekAfterCompletionStaysPausedAndPlayResumesFromThere() {
+        assumeRealVideo()
         prepare()
         player.seekTo(2_600L)
         player.play()

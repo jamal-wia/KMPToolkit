@@ -72,10 +72,10 @@ class JavaFxFxThreadCallerR7AdversarialTest {
 
     @Test
     fun `a speed changed while paused then play, called from the FX thread, plays on at that speed`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val failures: MutableList<String> = mutableListOf()
         repeat(TRIALS) { trial: Int ->
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             val player: VideoPlayer = createVideoPlayer(engine)
             try {
                 runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }
@@ -99,10 +99,10 @@ class JavaFxFxThreadCallerR7AdversarialTest {
 
     @Test
     fun `a speed changed after completion at another speed then replay, called from the FX thread, plays at the new speed`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val failures: MutableList<String> = mutableListOf()
         repeat(TRIALS) { trial: Int ->
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             val player: VideoPlayer = createVideoPlayer(engine)
             try {
                 runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }
@@ -123,10 +123,10 @@ class JavaFxFxThreadCallerR7AdversarialTest {
 
     @Test
     fun `play, speed and seek called back to back from the FX thread keep every call`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val failures: MutableList<String> = mutableListOf()
         repeat(TRIALS) { trial: Int ->
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             val player: VideoPlayer = createVideoPlayer(engine)
             try {
                 runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }

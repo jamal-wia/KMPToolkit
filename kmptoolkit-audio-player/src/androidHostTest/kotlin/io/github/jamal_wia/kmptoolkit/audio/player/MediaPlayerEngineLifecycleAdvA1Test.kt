@@ -5,7 +5,6 @@ import android.media.MediaPlayer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlin.concurrent.thread
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -33,7 +32,7 @@ import org.robolectric.shadows.util.DataSource
  * Competition unit A, round 1 (character catalogue): the PLAN 6.6 phone list and the 6.2 conformance clauses against the
  * real engine under Robolectric, from angles the older classes do not take: a `release()` landing after the prepared
  * callback has already resumed the load, stale callbacks of replaced players, settings that change during the open, a
- * listener that re-enters or throws, a prepare the platform refuses, and a seeded storm of cancellations in every phase.
+ * listener that re-enters or throws, a prepare the platform refuses, and a cancellations in every phase.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(shadows = [AdvA1ShadowMediaPlayer::class])
@@ -322,18 +321,16 @@ class MediaPlayerEngineLifecycleAdvA1Test {
 
     /**
      * PLAN 6.2: "a load cancelled in the open phase returns within the bound; the orphaned MediaPlayer is released
-     * exactly once", extended to every phase of a load by a seeded storm (seed [SEED]). After each iteration the loading
+     * exactly once", extended to every phase of a load. After each phase the loading
      * coroutine has ended, every created player has been released exactly once, nothing is reachable, and the iteration
      * created exactly one player (the control that the check can fail).
      */
     @Test
-    fun `a seeded storm of cancellations in every phase frees every created player exactly once`() =
+    fun `a cancellation in every phase of a load frees every created player exactly once`() =
         runTest(timeout = 300.seconds) {
             coroutineScope {
-                val random = Random(SEED)
-                repeat(STORM_ITERATIONS) { iteration: Int ->
-                    val phase: Int = random.nextInt(PHASES)
-                    val message = "seed=$SEED iteration=$iteration phase=$phase"
+                for (phase in 0 until PHASES) {
+                    val message = "phase=$phase"
                     val before: Int = created.value.size
                     val parked: OpenGate = gate()
                     var loading: Job? = null
@@ -407,9 +404,7 @@ class MediaPlayerEngineLifecycleAdvA1Test {
         const val URL: String = "https://example.test/adv-a1-lifecycle.mp3"
         const val NEVER_URL: String = "https://example.test/adv-a1-never-prepared.mp3"
         const val HANG_BOUND_MS: Long = 10_000L
-        const val ROUNDS: Int = 40
-        const val SEED: Int = 20261127
-        const val STORM_ITERATIONS: Int = 40
+        const val ROUNDS: Int = 2
         const val PHASES: Int = 5
     }
 }

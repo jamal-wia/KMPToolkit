@@ -8,7 +8,6 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -117,9 +116,6 @@ class VlcjQueuedSeekAdvVBoss2Test {
     }
 
     @Test
-    @Ignore(
-        "pre-existing in the vlcj engine, not yet fixed: an end reported while a seek still waits on VLCJ's task thread wins over that seek; follow-up issue video-end-wins-over-queued-seek.md",
-    )
     fun `the engine does not report an end that a seek queued before it has superseded`() {
         val engine: VlcjVideoEngine = newEngine()
         val listener = RecordingListener()
@@ -150,9 +146,6 @@ class VlcjQueuedSeekAdvVBoss2Test {
     }
 
     @Test
-    @Ignore(
-        "pre-existing in the vlcj engine, not yet fixed: an end reported while a seek still waits on VLCJ's task thread wins over that seek; follow-up issue video-end-wins-over-queued-seek.md",
-    )
     fun `a seek made just as the source reached its end wins while it waits on the task thread`() {
         val player: VideoPlayer = newPlayer()
         try {

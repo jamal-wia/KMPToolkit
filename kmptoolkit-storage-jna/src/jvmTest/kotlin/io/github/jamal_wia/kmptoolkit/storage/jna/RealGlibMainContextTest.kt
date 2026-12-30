@@ -18,7 +18,7 @@ import org.junit.Assume
 
 /**
  * The private-main-context recipe of `JnaSecretServiceCalls.backendIsPortal()` over the REAL GLib and GIO of the host (a
- * Linux box, or a Mac with Homebrew's glib), with the real JNA callback trampoline and a real `GTask`. Only libsecret is
+ * Linux box, a Mac with Homebrew's glib, or a Windows box with MSYS2's glib2), with the real JNA callback trampoline and a real `GTask`. Only libsecret is
  * replaced: `secret_backend_get` becomes `g_task_new` + `g_task_return_pointer` and `secret_backend_get_finish` becomes
  * `g_task_propagate_pointer`, which is how libsecret itself answers. It proves what the scripted fake cannot:
  *
@@ -48,23 +48,14 @@ class RealGlibMainContextTest {
         fun g_object_weak_ref(instance: Pointer, notify: WeakNotify, data: Pointer?)
     }
 
-    private fun load(vararg names: String): String? = names.firstOrNull { name: String ->
-        try {
-            NativeLibrary.getInstance(name)
-            true
-        } catch (_: UnsatisfiedLinkError) {
-            false
-        }
-    }
-
     @Test
     fun `the backend question reaches the callback inside the private context and releases everything over real GLib`() {
-        val glibName: String? = load("libglib-2.0.so.0", "/opt/homebrew/lib/libglib-2.0.0.dylib", "/usr/local/lib/libglib-2.0.0.dylib")
-        val gobjectName: String? = load("libgobject-2.0.so.0", "/opt/homebrew/lib/libgobject-2.0.0.dylib", "/usr/local/lib/libgobject-2.0.0.dylib")
-        val gioName: String? = load("libgio-2.0.so.0", "/opt/homebrew/lib/libgio-2.0.0.dylib", "/usr/local/lib/libgio-2.0.0.dylib")
+        val glibName: String? = HostGlib.glib()
+        val gobjectName: String? = HostGlib.gobject()
+        val gioName: String? = HostGlib.gio()
         if (glibName == null || gobjectName == null || gioName == null) {
             check(System.getProperty("kmptoolkit.secretstore") != "linux") { "kmptoolkit.secretstore=linux: GLib, GObject and GIO must load on this host" }
-            Assume.assumeTrue("needs GLib, GObject and GIO (a Linux host, or Homebrew glib on a Mac)", false)
+            Assume.assumeTrue("needs GLib, GObject and GIO (a Linux host, Homebrew glib on a Mac, or MSYS2 glib2 on Windows)", false)
             return
         }
         val glib: GLibApi = Native.load(glibName, GLibApi::class.java)

@@ -1,5 +1,15 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
+import io.github.jamal_wia.kmptoolkit.core.EndOfPlaybackArbiter
+import io.github.jamal_wia.kmptoolkit.core.EndOfPlaybackPort
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioBus
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHoldSlot
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
+import io.github.jamal_wia.kmptoolkit.core.audio.SharedAudioSession
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.decrementAndFetch
@@ -8,20 +18,19 @@ import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readValue
 import kotlinx.cinterop.useContents
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import platform.AVFAudio.AVAudioSession
-import platform.AVFAudio.AVAudioSessionCategoryPlayback
-import platform.AVFAudio.AVAudioSessionModeMoviePlayback
-import platform.AVFAudio.setActive
 import platform.AVFoundation.AVPlayer
 import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
@@ -56,6 +65,7 @@ import platform.Foundation.NSBundle
 import platform.Foundation.NSError
 import platform.Foundation.NSNotification
 import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSRecursiveLock
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSThread
 import platform.Foundation.NSURL
@@ -90,21 +100,48 @@ import platform.darwin.dispatch_get_main_queue
  *
  * **Never calling the listener after [release].** Each [load] creates a [Session]; [release] swaps
  * it out atomically before anything else, and every callback — monitor tick or notification —
- * checks it is still the current session on the main thread before calling the listener.
+ * checks it is still the current session on the main thread before calling the listener. The check and
+ * the call are made under [listenerLock], which [release] takes after the swap, so it does not return
+ * while a call is still running on the main thread.
  *
  * @param assetBundle bundle searched for [VideoSource.Asset].
  * @param assetSubdirectories bundle subdirectories searched, in order, after the bundle root.
- * @param managesAudioSession whether to switch the shared `AVAudioSession` to the playback category.
+ * @param managesAudioSession whether to hold the shared `AVAudioSession` for movie playback, from the first [start]
+ *   until the source is released. A [load] does not claim it, so a source loads while the system would refuse to
+ *   let it play.
+ * @param audioSession the coordinator the hold is taken from; another one is injected only by tests.
+ * @param resumeOtherApps whether the apps the hold stopped may go on once the session is let go.
  */
-@OptIn(ExperimentalForeignApi::class, ExperimentalAtomicApi::class)
+@OptIn(ExperimentalForeignApi::class, ExperimentalAtomicApi::class, ToolkitInternalApi::class)
 internal class AvPlayerVideoEngine(
     private val assetBundle: NSBundle,
     private val assetSubdirectories: List<String>,
-    private val managesAudioSession: Boolean,
-) : VideoPlaybackEngine {
+    managesAudioSession: Boolean,
+    audioSession: AudioSessionCoordinator,
+    resumeOtherApps: Boolean = true,
+) : VideoPlaybackEngine, SourceReplacingEngine {
+
+    /** The engine over the process-wide audio session. */
+    constructor(
+        assetBundle: NSBundle,
+        assetSubdirectories: List<String>,
+        managesAudioSession: Boolean,
+        resumeOtherApps: Boolean = true,
+    ) : this(assetBundle, assetSubdirectories, managesAudioSession, SharedAudioSession, resumeOtherApps)
+
+    private val sessionNeed: AudioSessionNeed = AudioSessionNeed(
+        input = false,
+        mode = AudioSessionMode.MOVIE_PLAYBACK,
+        owner = "kmptoolkit-video-player",
+        leavesOthersStopped = !resumeOtherApps,
+        interruptsOthers = resumeOtherApps,
+    )
 
     /** One loaded source: its AVFoundation objects, observers, and the values the getters return. */
-    private class Session(val asset: AVURLAsset, val item: AVPlayerItem) {
+    private class Session(val asset: AVURLAsset, val item: AVPlayerItem, val owner: Any) {
+        /** Ends what [AppAudioBus.follow] began for [item]. Main thread only. */
+        var untap: () -> Unit = {}
+
         // Cells (MutableStateFlow, nothing collects them): written on the main thread (and by seekTo on
         // the caller's thread), read by the synchronous getters from the player's polling thread (D-21, D-24).
         val durationMs: MutableStateFlow<Long> = MutableStateFlow(0L)
@@ -126,6 +163,12 @@ internal class AvPlayerVideoEngine(
         var isBuffering: Boolean = false
         var videoSize: VideoSize? = null
         var hasFailed: Boolean = false
+
+        /** Whether the app last asked to play ([start] without a later [pause]); a looping restart honours it. */
+        var wantsToPlay: Boolean = false
+
+        /** What a reached end, a seek and a start mean for each other. Main thread only; set once, by [arbiterOf]. */
+        lateinit var end: EndOfPlaybackArbiter<PendingSeekSlot.Token>
     }
 
     // A cell (MutableStateFlow, nothing collects it): release() is non-suspending and may run on any
@@ -197,62 +240,159 @@ internal class AvPlayerVideoEngine(
             }
         }
 
+    /** Test hook: whether a seek AVPlayer has not finished yet is still held as the playhead (any thread). */
+    internal val hasPendingSeek: Boolean get() = session.value?.pendingSeek?.targetMs != null
+
+    /** Test hook: how the engine reads an item's clock, in milliseconds. Real AVFoundation unless a test replaces it. */
+    private class Clock(val millisOf: (AVPlayerItem) -> Long)
+
+    private val clockCell: MutableStateFlow<Clock> = MutableStateFlow(Clock { item -> item.currentTime().toMillis() })
+    internal var clockMsOf: (AVPlayerItem) -> Long
+        get() = clockCell.value.millisOf
+        set(value) {
+            clockCell.value = Clock(value)
+        }
+
+    /** The session hold of the source that was played; null when the app owns the session. */
+    private val sessionHold: AudioSessionHoldSlot? =
+        if (managesAudioSession) AudioSessionHoldSlot(audioSession) else null
+
+    // Held around every listener call and passed through by releaseSource(). Recursive: a listener may release.
+    // low-level-sync: non-suspending-spi - release() is a plain synchronous function that must wait for a running call
+    private val listenerLock: NSRecursiveLock = NSRecursiveLock()
+
+    /** How many times [release] ran, so a load knows that one came while it was on its way. */
+    private val releases: MutableStateFlow<Int> = MutableStateFlow(0)
+
     override fun setListener(listener: VideoPlaybackEngineListener?) {
         this.listener = listener
     }
 
     override suspend fun load(source: VideoSource) {
-        release()
+        releaseSource()
+        val epoch: Int = releases.value
+        // The hold of the source before is kept for this one, and given back if the load fails (not if it is cancelled).
+        val owner = Any()
+        // On main: behind a start already queued there, whose claim would otherwise stay with the source before.
+        sessionHold?.let { slot: AudioSessionHoldSlot -> onMain { slot.adopt(owner) } }
+        try {
+            loadSource(source, epoch, owner)
+        } catch (failure: Throwable) {
+            // A cancelled load keeps the hold: the load that replaced it takes it over, and a caller that gave up makes
+            // the player release the engine, which lets it go.
+            if (currentCoroutineContext().isActive) {
+                sessionHold?.let { slot: AudioSessionHoldSlot -> onMain { slot.release(owner) } }
+            }
+            throw failure
+        }
+    }
 
+    private suspend fun loadSource(source: VideoSource, epoch: Int, owner: Any) {
         val url: NSURL = resolveUrl(source)
         val options: Map<Any?, Any?>? = urlAssetOptions(source)
 
-        withContext(Dispatchers.Main) {
-            val asset = AVURLAsset(uRL = url, options = options)
-            val item = AVPlayerItem(asset = asset)
-            val loading = Session(asset, item)
-            session.value = loading
-            try {
-                if (managesAudioSession) activateAudioSession()
-                observeNotifications(loading)
-                val current: AVPlayer = player
-                current.volume = volume
-                current.replaceCurrentItemWithPlayerItem(item)
-                awaitReadyToPlay(loading)
-                refresh(loading)
-                // The first refresh reports the picture size; a listener may release in response.
-                check(session.value === loading) { "The engine was released while loading" }
-                loading.monitor = mainScope.launch {
-                    while (isActive && session.value === loading) {
-                        delay(MONITOR_INTERVAL_MS)
-                        refresh(loading)
-                    }
-                }
-            } catch (failure: Throwable) {
-                // Cancelled, failed, or released under our feet: leave nothing playable behind.
-                // compareAndSet so a concurrent release() that already took the session tears it
-                // down exactly once.
-                if (session.compareAndSet(loading, null)) tearDown(loading)
-                throw failure
+        var opened: Session? = null
+        try {
+            withContext(Dispatchers.Main) {
+                open(url, options, epoch, owner) { created: Session -> opened = created }
             }
+        } catch (cancellation: CancellationException) {
+            // The main-thread body can be done while the caller has not resumed yet: cancelling it then makes
+            // withContext throw although the source is ready. The swap makes the getters read 0 at once.
+            val loaded: Session? = opened
+            if (loaded != null && session.compareAndSet(loaded, null)) onMain { tearDown(loaded) }
+            throw cancellation
+        }
+    }
+
+    /** The main-thread body of [load]; [onCreated] hears the session before it can become current. */
+    private suspend fun open(
+        url: NSURL,
+        options: Map<Any?, Any?>?,
+        epoch: Int,
+        owner: Any,
+        onCreated: (Session) -> Unit,
+    ) {
+        check(releases.value == epoch) { "The engine was released while loading" }
+        val asset = AVURLAsset(uRL = url, options = options)
+        val item = AVPlayerItem(asset = asset)
+        val loading = Session(asset, item, owner)
+        loading.end = arbiterOf(loading)
+        onCreated(loading)
+        // App-audio capture hears an AVPlayer only through a tap on its item.
+        loading.untap = AppAudioBus.follow(item)
+        session.value = loading
+        try {
+            // A release() counts itself before it swaps the session: one that came before the line above
+            // is seen here, a later one takes this session itself.
+            check(releases.value == epoch) { "The engine was released while loading" }
+            observeNotifications(loading)
+            val current: AVPlayer = player
+            current.volume = volume
+            current.replaceCurrentItemWithPlayerItem(item)
+            awaitReadyToPlay(loading)
+            refresh(loading)
+            // The first refresh reports the picture size; a listener may release in response.
+            check(session.value === loading) { "The engine was released while loading" }
+            loading.monitor = mainScope.launch {
+                while (isActive && session.value === loading) {
+                    delay(MONITOR_INTERVAL_MS)
+                    refresh(loading)
+                }
+            }
+        } catch (failure: Throwable) {
+            // Cancelled, failed, or released under our feet: leave nothing playable behind.
+            // compareAndSet so a concurrent release() that already took the session tears it
+            // down exactly once.
+            if (session.compareAndSet(loading, null)) tearDown(loading)
+            throw failure
         }
     }
 
     override fun start() {
         onMain {
             val current: Session = session.value ?: return@onMain
-            val avPlayer: AVPlayer = player
-            avPlayer.play()
-            // Right after play() the player is usually still waiting to reach its rate, so the rate
-            // is assigned here too; assigning it only "while playing" would drop it.
-            avPlayer.rate = speed
+            current.wantsToPlay = true
+            // Every start claims again: the system may have deactivated the session since the last one.
+            if (!claimSession(current)) return@onMain
+            if (!current.end.start()) {
+                val avPlayer: AVPlayer = player
+                avPlayer.play()
+                // Right after play() the player is usually still waiting to reach its rate, so the rate
+                // is assigned here too; assigning it only "while playing" would drop it.
+                avPlayer.rate = speed
+            }
             refresh(current)
         }
+    }
+
+    /**
+     * Main thread. Takes or renews the session hold for [current]. False when the system refused it: nothing plays,
+     * the source stays loaded and the listener has been told.
+     */
+    private fun claimSession(current: Session): Boolean {
+        val slot: AudioSessionHoldSlot = sessionHold ?: return true
+        try {
+            slot.acquire(sessionNeed, current.owner)
+        } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
+            // Anything else would end the process from this main-queue block; it is a play that did not start too.
+            val refused: AudioSessionRefusedException? = failure as? AudioSessionRefusedException
+            current.wantsToPlay = false
+            player.pause()
+            refresh(current)
+            ifCurrent(current) {
+                onStartRefused(PlaybackRefusedException(refused?.errorDomain, refused?.errorCode, failure))
+            }
+            return false
+        }
+        // A release() on another thread meanwhile has posted the release of the hold behind this block.
+        return session.value === current
     }
 
     override fun pause() {
         onMain {
             val current: Session = session.value ?: return@onMain
+            current.wantsToPlay = false
             player.pause()
             refresh(current)
         }
@@ -265,7 +405,7 @@ internal class AvPlayerVideoEngine(
         current.positionMs.value = positionMs
         onMain {
             if (session.value !== current) return@onMain
-            seekPlayer(current, seek)
+            current.end.seek(seek) { seekPlayer(current, seek) }
         }
     }
 
@@ -313,10 +453,27 @@ internal class AvPlayerVideoEngine(
     override fun bufferedPositionMs(): Long = session.value?.bufferedPositionMs?.value ?: 0L
 
     override fun release() {
+        releases.update { it + 1 }
+        releaseSource()
+        // Behind the teardown: the release of the last hold may deactivate the session, not under a running player.
+        val slot: AudioSessionHoldSlot = sessionHold ?: return
+        onMain { slot.releaseAll() }
+    }
+
+    override fun releaseForReplacement() {
+        releases.update { it + 1 }
+        releaseSource()
+    }
+
+    /** Takes the loaded or loading source out of service, leaving the session hold alone. */
+    private fun releaseSource() {
         // The swap comes first and is atomic: from here on no callback of that session passes its
         // "still current" check, whichever thread release() was called from.
-        val released: Session = session.getAndUpdate { null } ?: return
-        onMain { tearDown(released) }
+        val released: Session? = session.getAndUpdate { null }
+        // Waits for a listener call already running on the main thread; no later one passes its check.
+        listenerLock.lock()
+        listenerLock.unlock()
+        if (released != null) onMain { tearDown(released) }
     }
 
     /**
@@ -339,8 +496,11 @@ internal class AvPlayerVideoEngine(
         if (session.value !== current) return
         val item: AVPlayerItem = current.item
 
-        val positionMs: Long = current.pendingSeek.targetMs ?: item.currentTime().toMillis()
-        current.durationMs.value = item.duration.toMillis()
+        val durationMs: Long = item.duration.toMillis()
+        // The item's clock runs a moment past the end before AVPlayer stops it: the end is the last playhead there is.
+        val positionMs: Long = current.pendingSeek.targetMs
+            ?: clockMsOf(item).let { clockMs: Long -> if (durationMs > 0L) minOf(clockMs, durationMs) else clockMs }
+        current.durationMs.value = durationMs
         current.positionMs.value = positionMs
         current.bufferedPositionMs.value = bufferedEndMs(item.loadedRangesMs(), positionMs)
 
@@ -380,19 +540,39 @@ internal class AvPlayerVideoEngine(
         }
     }
 
+    /** Main thread. The arbiter of [current]'s end over this engine. */
+    private fun arbiterOf(current: Session): EndOfPlaybackArbiter<PendingSeekSlot.Token> =
+        EndOfPlaybackArbiter(object : EndOfPlaybackPort<PendingSeekSlot.Token> {
+            override val durationMs: Long get() = current.item.duration.toMillis()
+            override val clockMs: Long get() = clockMsOf(current.item)
+            override val pendingTargetMs: Long? get() = current.pendingSeek.targetMs
+            override val wantsToPlay: Boolean get() = current.wantsToPlay
+            override val isLooping: Boolean get() = looping
+            override fun isPending(seek: PendingSeekSlot.Token): Boolean = current.pendingSeek.isLatest(seek)
+            override fun targetMsOf(seek: PendingSeekSlot.Token): Long = seek.targetMs
+            override fun seekToStart(): PendingSeekSlot.Token {
+                val seek: PendingSeekSlot.Token = current.pendingSeek.begin(0L)
+                current.positionMs.value = 0L
+                seekPlayer(current, seek)
+                return seek
+            }
+
+            override fun resumeIfPlaying() = onMain {
+                if (session.value === current && current.wantsToPlay) {
+                    player.play()
+                    player.rate = speed
+                }
+            }
+
+            override fun runBehindQueued(block: () -> Unit) = onMain { if (session.value === current) block() }
+            override fun refresh() = refresh(current)
+            override fun reportCompletion() = ifCurrent(current) { onCompleted() }
+        })
+
+    /** Main thread. The end of playback AVFoundation reported; see [EndOfPlaybackArbiter]. */
     private fun onPlayedToEnd(current: Session) {
         if (session.value !== current) return
-        if (looping) {
-            val seek: PendingSeekSlot.Token = current.pendingSeek.begin(0L)
-            current.positionMs.value = 0L
-            seekPlayer(current, seek)
-            val avPlayer: AVPlayer = player
-            avPlayer.play()
-            avPlayer.rate = speed
-        } else {
-            refresh(current)
-            ifCurrent(current) { onCompleted() }
-        }
+        current.end.playedToEnd()
     }
 
     private fun reportFailure(current: Session, error: NSError?) {
@@ -405,6 +585,7 @@ internal class AvPlayerVideoEngine(
     private fun tearDown(released: Session) {
         released.monitor?.cancel()
         released.monitor = null
+        released.untap()
         released.observers.forEach { observer: NSObjectProtocol ->
             NSNotificationCenter.defaultCenter.removeObserver(observer)
         }
@@ -451,17 +632,6 @@ internal class AvPlayerVideoEngine(
         }
     }
 
-    private fun activateAudioSession() {
-        val audioSession: AVAudioSession = AVAudioSession.sharedInstance()
-        audioSession.setCategory(
-            category = AVAudioSessionCategoryPlayback,
-            mode = AVAudioSessionModeMoviePlayback,
-            options = 0uL,
-            error = null,
-        )
-        audioSession.setActive(true, error = null)
-    }
-
     private fun AVPlayerItem.loadedRangesMs(): List<Pair<Long, Long>> =
         loadedTimeRanges.mapNotNull { value: Any? ->
             val range: CValue<CMTimeRange> = (value as? NSValue)?.CMTimeRangeValue ?: return@mapNotNull null
@@ -475,7 +645,12 @@ internal class AvPlayerVideoEngine(
      * each call, because a listener reacting to an earlier callback may have released the engine.
      */
     private inline fun ifCurrent(current: Session, call: VideoPlaybackEngineListener.() -> Unit) {
-        if (session.value === current) listener?.call()
+        listenerLock.lock()
+        try {
+            if (session.value === current) listener?.call()
+        } finally {
+            listenerLock.unlock()
+        }
     }
 
     private fun CValue<CMTime>.toMillis(): Long = secondsToMillis(CMTimeGetSeconds(this))
@@ -486,11 +661,11 @@ internal class AvPlayerVideoEngine(
             block()
             return
         }
-        queued.incrementAndFetch()
+        val _ = queued.incrementAndFetch()
         dispatch_async(dispatch_get_main_queue()) {
             // Uncounted before it runs: a call made from inside it comes after it anyway, and only
             // what is still queued may hold that call back.
-            queued.decrementAndFetch()
+            val _ = queued.decrementAndFetch()
             block()
         }
     }

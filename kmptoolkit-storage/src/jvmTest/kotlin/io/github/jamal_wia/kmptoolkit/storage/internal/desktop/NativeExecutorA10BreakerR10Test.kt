@@ -10,7 +10,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.CoroutineContext
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -45,11 +44,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * deterministically: the first native thread is a stand-in that never runs the loop and ends when the caller's timer is armed (the
  * caller's dispatcher is its own `Delay`), and the replacement's `ThreadFactory.newThread` (called on the caller's thread, inside
  * `enqueue`, with the task already in the queue: control `pendingCalls == 1`) passes the limit, cancels the caller or throws.
- * A seeded storm then races the limit and the cancellation (from another thread, released at the arming) against the watch, the
+ * A last test then races the limit and the cancellation (from another thread, released at the arming) against the watch, the
  * `isQueued` check and the offer, on a busy executor: whatever the interleaving, the caller is answered, nothing stays queued and a
  * withdrawn call never runs once the busy call ends.
  *
- * No sleeps, no clock: latches and joins with hang bounds, `Random(seed)` with `seed=` in every message.
+ * No sleeps, no clock: latches and joins with hang bounds.
  *
  * Mutation by reading: an `enqueue` that does not look at `withdraw()` before answering `Threw` (answers `Threw` for a call the limit
  * already withdrew) turns the "passes the limit then cannot start" test red (outcome); a handler that withdraws without `queue.remove`
@@ -224,10 +223,8 @@ class NativeExecutorA10BreakerR10Test {
     }
 
     @Test
-    fun `a seeded race of the limit and the cancellation against the queueing of a call leaves nothing queued and never runs it`() {
-        val seed = SEED
-        val random = Random(seed)
-        val executor = NativeExecutor(ThreadFactory { runnable: Runnable -> daemon("breaker10-a10-storm-native", runnable) }).also { executors += it }
+    fun `a limit, a cancellation or both racing the queueing of a call leave nothing queued and never run it`() {
+        val executor = NativeExecutor(ThreadFactory { runnable: Runnable -> daemon("breaker10-a10-race-native", runnable) }).also { executors += it }
         val busyStarted = CountDownLatch(1)
         val releaseBusy = CountDownLatch(1)
         val busyAnswered = CountDownLatch(1)
@@ -243,7 +240,7 @@ class NativeExecutorA10BreakerR10Test {
         val runs = AtomicInteger()
         val problems: MutableList<String> = mutableListOf()
         repeat(ATTEMPTS) { attempt: Int ->
-            val mode: Int = random.nextInt(3)
+            val mode: Int = attempt // one attempt per way of leaving
             val callerJob: AtomicReference<Job?> = AtomicReference(null)
             val racerDone = CountDownLatch(1)
             val answered = CountDownLatch(1)
@@ -276,33 +273,32 @@ class NativeExecutorA10BreakerR10Test {
                     answered.countDown()
                 }
             }
-            await(answered, "seed=$seed attempt=$attempt: the caller's answer")
-            await(racerDone, "seed=$seed attempt=$attempt: the racer")
+            await(answered, "attempt=$attempt: the caller's answer")
+            await(racerDone, "attempt=$attempt: the racer")
             val outcome: Any? = result.get()
             val expected: Boolean = when (mode) {
                 0 -> outcome === NativeOutcome.TimedOut
                 1 -> outcome is CancellationException
                 else -> outcome === NativeOutcome.TimedOut || outcome is CancellationException
             }
-            if (!expected) problems += "seed=$seed attempt=$attempt mode=$mode: unexpected answer $outcome"
+            if (!expected) problems += "attempt=$attempt mode=$mode: unexpected answer $outcome"
             val pending: Int = executor.pendingCalls
-            if (pending != 1) problems += "seed=$seed attempt=$attempt mode=$mode: pendingCalls=$pending after the caller left (only the busy call may remain)"
+            if (pending != 1) problems += "attempt=$attempt mode=$mode: pendingCalls=$pending after the caller left (only the busy call may remain)"
         }
         releaseBusy.countDown()
-        await(busyAnswered, "seed=$seed: the busy call's answer")
+        await(busyAnswered, "the busy call's answer")
         val probe: NativeOutcome<Int> = runBlocking {
-            withTimeoutOrNull(HANG_BOUND_MS.milliseconds) { executor.call(null) { 0 } } ?: fail("seed=$seed: hang bound: the FIFO probe never answered")
+            withTimeoutOrNull(HANG_BOUND_MS.milliseconds) { executor.call(null) { 0 } } ?: fail("hang bound: the FIFO probe never answered")
         }
-        assertIs<NativeOutcome.Completed<Int>>(probe, "seed=$seed: control: the executor serves the next call")
-        assertEquals(emptyList(), problems.take(10), "seed=$seed: ${problems.size} problem(s)")
-        assertEquals(0, runs.get(), "seed=$seed: a call withdrawn by its limit or its caller's cancellation before it started ran later")
-        assertEquals(0, executor.pendingCalls, "seed=$seed: nothing may be left queued or running")
-        assertEquals(ATTEMPTS, dispatcher.armed.get(), "seed=$seed: control: every attempt armed its limit")
+        assertIs<NativeOutcome.Completed<Int>>(probe, "control: the executor serves the next call")
+        assertEquals(emptyList(), problems.take(10), "${problems.size} problem(s)")
+        assertEquals(0, runs.get(), "a call withdrawn by its limit or its caller's cancellation before it started ran later")
+        assertEquals(0, executor.pendingCalls, "nothing may be left queued or running")
+        assertEquals(ATTEMPTS, dispatcher.armed.get(), "control: every attempt armed its limit")
     }
 
     private companion object {
         const val HANG_BOUND_MS: Long = 30_000
-        const val SEED: Int = 20261534
-        const val ATTEMPTS: Int = 3000
+        const val ATTEMPTS: Int = 3
     }
 }

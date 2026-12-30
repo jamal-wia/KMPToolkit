@@ -66,6 +66,7 @@ deterministic.
 |---|---|
 | `FakePlaybackEngine(durationMs)` / `var durationMs` | Set the duration a load reports. `0` models a source whose length the platform never reports (unknown); a negative duration is refused (constructor and setter). |
 | `var loadFailure: Throwable?` | Make the next `prepare` fail with exactly this cause. Set back to `null` to let the next one succeed. |
+| `var startRefusal: PlaybackRefusedException?` | While set, `play()` does not start: the player ends `Paused` with it in `playRefusalFlow`. Set back to `null` to let the next one start. *Since 8.0.0.* |
 | `var loadDelayMs: Long` | Give the test a window in which to cancel the coroutine that called `prepare`. |
 | `advancePositionTo(ms)` / `advancePositionBy(ms)` | Move the playhead, as playback would between two polls; `advancePositionBy` saturates, so a huge amount lands on `durationMs`. `0` = unknown: `advancePositionBy` is not clamped then; neither call produces a negative position. A load, failed or not, stops what was playing before it. |
 | `completePlayback()` | Play to the end: playhead to `durationMs`, then `onCompleted`. On an unknown length (`0`) the playhead stays where it is, as on the real engines, and the player completes there. While `isLooping` is `true` it rewinds the playhead to `0` and reports nothing, as a looping platform does (changed in 7.0.0). |
@@ -249,15 +250,22 @@ are meant to). It lives in test sources and is not published, so copy the patter
 the "nothing is loaded" check with a real handle check, because the default one proves only that the playhead is `0`,
 which an engine that leaked its native handle also satisfies.
 
-## What is not covered by these tests
+## What the fake replaces
 
-`FakePlaybackEngine` substitutes the platform, so nothing below it is exercised: `MediaPlayer`'s,
+`FakePlaybackEngine` substitutes the platform, and everything below it: `MediaPlayer`'s,
 `AVPlayer`'s, JavaFX's and VLC's own behavior, asset resolution inside a bundle or on the classpath, cleartext-HTTP
-policy, audio-session category effects, codec support. Those need a device, a simulator or a desktop with the runtime installed, and no fake can stand in for
+policy, audio-session category effects, codec support. Check those on a device, a simulator or a desktop with the runtime installed; no fake can stand in for
 them — [`05-platform-notes.md`](05-platform-notes.md) lists what each platform actually does.
 
 The module's own tests take the same split: the state machine, the release contract, clamping and
-cancellation are covered in `commonTest`, including stress runs on real threads. `androidHostTest`
+cancellation are covered in `commonTest`, including calls from real threads. `androidHostTest`
 (Robolectric, test scope only) drives the Android engine against `ShadowMediaPlayer` to check that a
 load cancelled mid-preparation releases its `MediaPlayer`; the engines are otherwise thin enough to be
 verified by reading them against that document.
+
+## Live playback
+
+`FakeLiveAudioPlayer(config)` is the real live player over a `ScriptedLiveOutput`: the test writes audio, then asks
+for what the speaker would with `fake.output.pull(frames)`, and can simulate a route change, an interruption or a
+failure on `fake.output`.
+

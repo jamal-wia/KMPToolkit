@@ -66,6 +66,16 @@ internal class NoJavaFxLifecycleAdvB2Scenario : Callable<String> {
             var released = false
             var sawUnavailable = false
             try {
+                // The control does not depend on what the racing calls leave behind at the moment of a sample: one
+                // prepare with nothing racing must reach the engine and meet its missing runtime.
+                val probe: AudioPlayer = createJavaFxAudioPlayer(classLoader = assets, assetDirectories = listOf("chaos"))
+                try {
+                    prepare(probe, AudioSource.Asset("a.mp3"))
+                    val probed: PlayerState = probe.stateFlow.value
+                    if (probed is PlayerState.Error && probed.cause is JavaFxAudioPlayerException.RuntimeUnavailable) sawUnavailable = true
+                } finally {
+                    probe.release()
+                }
                 repeat(STEPS) { step: Int ->
                     val label = "seed=$seed step=$step"
                     when (random.nextInt(0, 14)) {

@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -80,6 +81,43 @@ class OutputPathOwnersTest {
         assertTrue(claimed)
         assertTrue(OutputPathOwners.deleteIfOwner(path, b) {})
         OutputPathOwners.release(a)
+        OutputPathOwners.release(b)
+    }
+
+    @Test
+    fun aClaimThatDeletedItsFileWhileFinalizingBlocksNobodyOnceReleased() = runTest {
+        val path = "/recordings/popped.wav"
+        val older = OutputPathClaim()
+        val newer = OutputPathClaim()
+        OutputPathOwners.claim(path, older)
+        OutputPathOwners.claim(path, newer)
+        OutputPathOwners.finalizing(newer)
+        // The delete hands the path back to the older claim; the slot still waits for the newer one.
+        assertTrue(OutputPathOwners.deleteIfOwner(path, newer) {})
+        OutputPathOwners.release(newer)
+        val next = OutputPathClaim()
+        val claimed: Job = launch { OutputPathOwners.claim(path, next) }
+        testScheduler.runCurrent()
+        assertTrue(claimed.isCompleted)
+        claimed.cancel()
+        OutputPathOwners.release(next)
+        OutputPathOwners.release(older)
+    }
+
+    @Test
+    fun `a delete that throws does not wedge the path`() = runTest(timeout = 10.seconds) {
+        val path = "/owners/throwing-delete.m4a"
+        val a = OutputPathClaim()
+        OutputPathOwners.claim(path, a)
+        assertFailsWith<IllegalStateException> {
+            OutputPathOwners.deleteIfOwner(path, a) { error("a delete that throws") }
+        }
+        OutputPathOwners.release(a)
+
+        val b = OutputPathClaim()
+        OutputPathOwners.claim(path, b)
+
+        assertTrue(OutputPathOwners.deleteIfOwner(path, b) {})
         OutputPathOwners.release(b)
     }
 }

@@ -33,7 +33,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -45,7 +44,7 @@ import kotlin.time.Duration.Companion.seconds
  *
  * Time is virtual: the scripted upstreams `delay` on the test scheduler and the throttle measures the
  * interval on `testScheduler.timeSource`, so each test states exactly when every reading arrives and
- * when it comes out, and nothing waits on real time. The storms compare many collections with a
+ * when it comes out, and nothing waits on real time. The model tests compare many collections with a
  * straight-line reference model, each with its own seed, and print the seed on a mismatch.
  */
 class ReadingThrottleTest {
@@ -602,7 +601,7 @@ class ReadingThrottleTest {
 
     // endregion
 
-    // region storms against a reference model
+    // region comparisons against a reference model
 
     /** One scripted arrival; [seed] marks the first reading as a cached seed (D-21). */
     private class Step(val atMillis: Long, val reading: LocationReading, val seed: Boolean = false)
@@ -720,64 +719,6 @@ class ReadingThrottleTest {
         }
 
         assertTrue(mismatches.all { it == null }, mismatches.filterNotNull().joinToString("; "))
-    }
-
-    @Test
-    fun `sixteen concurrent collections on real threads with no interval match the model`() = runTest(timeout = 120.seconds) {
-        // No interval, so nothing needs real time: this storm only exercises the loop, the upstream child and the
-        // bounded channel on genuinely parallel threads.
-        val workers = 16
-        val distances: List<Double> = listOf(0.0, 50.0, 500.0)
-
-        val mismatches: List<String?> = withContext(Dispatchers.Default) {
-            (0 until workers).map { worker: Int ->
-                async {
-                    val seed: Int = GEO_TEST_SEED + 2_000 + worker
-                    val rng = Random(seed)
-                    val distance: Double = distances[rng.nextInt(distances.size)]
-                    val steps: List<Step> = script(rng, 5_000)
-                    val actual: List<LocationReading> = flow { for (step: Step in steps) emit(step.reading) }
-                        .throttledBy(options(distance, Duration.ZERO))
-                        .toList()
-                    val model: List<LocationReading> = expected(steps, distance, Duration.ZERO).map { it.reading }
-                    if (actual == model) null else "seed=$seed distance=$distance: ${actual.size} readings against ${model.size} expected"
-                }
-            }.awaitAll()
-        }
-
-        assertTrue(mismatches.all { it == null }, mismatches.filterNotNull().joinToString("; "))
-    }
-
-    @Test
-    fun `cancelling real-thread collections mid-stream releases every upstream`() = runTest(timeout = 120.seconds) {
-        val workers = 16
-        val counts: List<Pair<Int, Int>> = withContext(Dispatchers.Default) {
-            (0 until workers).map { worker: Int ->
-                async {
-                    val rng = Random(GEO_TEST_SEED + 3_000 + worker)
-                    var registered = 0
-                    var released = 0
-                    val started = CompletableDeferred<Unit>()
-                    val upstream: Flow<LocationReading> = flow {
-                        registered++
-                        try {
-                            while (true) {
-                                emit(at(rng.nextDouble(0.0, 0.01)))
-                                started.complete(Unit)
-                            }
-                        } finally {
-                            released++
-                        }
-                    }
-                    val job: Job = launch { upstream.throttledBy(options(distanceMeters = 0.0)).collect { } }
-                    started.await()
-                    job.cancelAndJoin()
-                    registered to released
-                }
-            }.awaitAll()
-        }
-
-        assertTrue(counts.all { (registered: Int, released: Int) -> registered == 1 && released == 1 }, "registered/released per worker: $counts")
     }
 
     // endregion

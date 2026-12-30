@@ -32,12 +32,13 @@ class WindowsRenameRetryTest {
         if (this::root.isInitialized) root.deleteRecursively()
     }
 
-    private fun holdOpen(target: File, millis: Long): Thread {
+    /** Holds [target] open until [release] is counted down (or [millis] pass, as a safety net only). */
+    private fun holdOpen(target: File, millis: Long, release: CountDownLatch = CountDownLatch(1)): Thread {
         val opened: CountDownLatch = CountDownLatch(1)
         val thread: Thread = Thread {
             FileInputStream(target).use {
                 opened.countDown()
-                Thread.sleep(millis)
+                release.await(millis, TimeUnit.MILLISECONDS)
             }
         }
         thread.start()
@@ -59,12 +60,15 @@ class WindowsRenameRetryTest {
     }
 
     @Test
-    fun `a target held open for two seconds is AccessDenied with the target unchanged and no temp left`() {
+    fun `a target held open past the whole retry budget is AccessDenied with the target unchanged and no temp left`() {
         val files: FileAccess = createFileAccess()
         val target: File = File(root, "f")
         target.writeText("old")
-        val holder: Thread = holdOpen(target, 2000)
+        // Held until the write has answered, so the verdict does not depend on how long the budget is.
+        val release: CountDownLatch = CountDownLatch(1)
+        val holder: Thread = holdOpen(target, 60_000, release)
         val result: FileResult<Unit> = files.writeAtomically(target.path, "new".encodeToByteArray())
+        release.countDown()
         assertTrue(result.errorOrNull() is FileError.AccessDenied, "$result")
         holder.join(10_000)
         assertEquals("old", target.readText())

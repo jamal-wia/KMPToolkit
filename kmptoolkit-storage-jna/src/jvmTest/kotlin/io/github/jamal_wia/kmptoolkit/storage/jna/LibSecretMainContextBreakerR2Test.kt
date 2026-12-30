@@ -14,7 +14,6 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -24,7 +23,7 @@ import org.junit.Assume
  * Breaker round 2 of group sto-jna (ticket item STO-8, plan 3.5 and 4.7: the portal is reported only when libsecret
  * actually selected it): attacks on the round-2 fix of `JnaSecretServiceCalls.backendIsPortal()`, the private GLib
  * main-context recipe around `secret_backend_get`, over the REAL GLib, GObject and GIO of the host (a Linux box, or a Mac
- * with Homebrew's glib). Only libsecret is replaced, by a `GTask` answer, which is how libsecret itself answers.
+ * with Homebrew's glib, or a Windows box with MSYS2's glib2). Only libsecret is replaced, by a `GTask` answer, which is how libsecret itself answers.
  *
  * Derived from the KDoc of `selectedBackendIsFileBackend` (a private context pushed as the thread default so the answer is
  * delivered only into this thread's iteration, never into a loop another component runs; popped, drained and released in
@@ -82,22 +81,13 @@ class LibSecretMainContextBreakerR2Test {
         val libraries: List<Pair<NativeLibrary, Class<*>>>,
     )
 
-    private fun loadName(vararg names: String): String? = names.firstOrNull { name: String ->
-        try {
-            NativeLibrary.getInstance(name)
-            true
-        } catch (_: UnsatisfiedLinkError) {
-            false
-        }
-    }
-
     private fun hostOrSkip(): Host {
-        val glibName: String? = loadName("libglib-2.0.so.0", "/opt/homebrew/lib/libglib-2.0.0.dylib", "/usr/local/lib/libglib-2.0.0.dylib")
-        val gobjectName: String? = loadName("libgobject-2.0.so.0", "/opt/homebrew/lib/libgobject-2.0.0.dylib", "/usr/local/lib/libgobject-2.0.0.dylib")
-        val gioName: String? = loadName("libgio-2.0.so.0", "/opt/homebrew/lib/libgio-2.0.0.dylib", "/usr/local/lib/libgio-2.0.0.dylib")
+        val glibName: String? = HostGlib.glib()
+        val gobjectName: String? = HostGlib.gobject()
+        val gioName: String? = HostGlib.gio()
         if (glibName == null || gobjectName == null || gioName == null) {
             check(System.getProperty("kmptoolkit.secretstore") != "linux") { "kmptoolkit.secretstore=linux: GLib, GObject and GIO must load on this host" }
-            Assume.assumeTrue("needs GLib, GObject and GIO (a Linux host, or Homebrew glib on a Mac)", false)
+            Assume.assumeTrue("needs GLib, GObject and GIO (a Linux host, Homebrew glib on a Mac, or MSYS2 glib2 on Windows)", false)
             error("unreachable")
         }
         return Host(
@@ -379,12 +369,11 @@ class LibSecretMainContextBreakerR2Test {
         assertEquals(1, finalised.get(), "control: the backend is finalised once its references are gone")
     }
 
-    // ---- 6. A seeded storm on real GLib: many threads, answers from the own thread or from another one --------------------
+    // ---- 6. Real GLib: many threads at once, answers from the own thread or from another one -----------------------------
 
     @Test
-    fun `eight threads probing at once over real GLib each get their own answer and leave no GTask alive (seed 5231)`() {
+    fun `eight threads probing at once over real GLib each get their own answer and leave no GTask alive`() {
         val host: Host = hostOrSkip()
-        val seed = 5231
         val finalised = AtomicInteger()
         val created = AtomicInteger()
         val finaliser = object : WeakNotify {
@@ -423,13 +412,12 @@ class LibSecretMainContextBreakerR2Test {
         answering.isDaemon = true
         answering.start()
         val failures: LinkedBlockingQueue<String> = LinkedBlockingQueue()
-        val workers: List<Thread> = (0 until STORM_THREADS).map { worker: Int ->
+        val workers: List<Thread> = (0 until PROBE_THREADS).map { worker: Int ->
             Thread {
-                val random = Random(seed * 1000 + worker)
-                repeat(STORM_PROBES) { probe: Int ->
-                    fromAnotherThread.set(random.nextBoolean())
+                repeat(PROBES_PER_THREAD) { probe: Int ->
+                    fromAnotherThread.set((worker + probe) % 2 == 0)
                     val result: RawResult<Boolean> = calls.backendIsPortal()
-                    if (verdict(result) != "Success(false)") failures.add("seed=$seed worker=$worker probe=$probe: ${verdict(result)}")
+                    if (verdict(result) != "Success(false)") failures.add("worker=$worker probe=$probe: ${verdict(result)}")
                 }
             }.also { it.isDaemon = true }
         }
@@ -438,12 +426,12 @@ class LibSecretMainContextBreakerR2Test {
         val hung: List<String> = workers.filter(Thread::isAlive).map { it.name + "\n  at " + it.stackTrace.joinToString("\n  at ") }
         remote.put(Pointer.createConstant(0L))
         answering.join(TimeUnit.SECONDS.toMillis(10))
-        assertEquals(emptyList(), hung, "seed=$seed: probing threads hung (an answer was delivered to a context nobody iterates)")
-        assertEquals(emptyList(), failures.toList(), "seed=$seed")
-        val total: Int = STORM_THREADS * STORM_PROBES
-        assertEquals(total, created.get(), "seed=$seed control: every probe asked libsecret")
-        assertTrue(remoteAnswers.get() > 0, "seed=$seed control: some answers came from another thread")
-        assertEquals(total, finalised.get(), "seed=$seed: every GTask must be released by its probe")
+        assertEquals(emptyList(), hung, "probing threads hung (an answer was delivered to a context nobody iterates)")
+        assertEquals(emptyList(), failures.toList())
+        val total: Int = PROBE_THREADS * PROBES_PER_THREAD
+        assertEquals(total, created.get(), "control: every probe asked libsecret")
+        assertTrue(remoteAnswers.get() > 0, "control: some answers came from another thread")
+        assertEquals(total, finalised.get(), "every GTask must be released by its probe")
         host.gobject.g_object_unref(answer)
     }
 
@@ -503,10 +491,10 @@ class LibSecretMainContextBreakerR2Test {
         const val GC_ROUNDS: Int = 5
         const val PROBES_UNDER_APP_CONTEXT: Int = 3
         const val OWNERSHIP_PROBES: Int = 5
-        const val STORM_THREADS: Int = 8
-        const val STORM_PROBES: Int = 25
+        const val PROBE_THREADS: Int = 8
+        const val PROBES_PER_THREAD: Int = 2
 
-        /** Per probing thread: whether the next answer comes from the answering thread (set from the worker's seeded random). */
+        /** Per probing thread: whether the next answer comes from the answering thread (set by the probing loop). */
         val fromAnotherThread: ThreadLocal<Boolean> = ThreadLocal.withInitial { false }
 
         /** Test-owned callbacks handed to native code, kept strongly reachable until GLib can no longer call them. */

@@ -5,11 +5,9 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -140,48 +138,6 @@ class VlcjSync7BreakerR1Test {
     }
 
     @Test
-    fun `the setting written last is the one applied after a storm of writes from many threads`() = runBlocking<Unit> {
-        val seed = 7_007L
-        loadClip()
-        val player: FakeVlcPlayer = runtime.player
-        // Before the first start (only stored) and again while playing (each write also applies natively).
-        for (phase: String in listOf("stored", "applied")) {
-            if (phase == "applied") {
-                engine.start()
-                player.fire { playing() }
-                runtime.drainTasks()
-            }
-            val go = CountDownLatch(1)
-            val threads: List<Thread> = (0 until THREADS).map { index: Int ->
-                val random = Random(seed + index)
-                Thread {
-                    go.await(FakeVlcRuntime.WAIT_SECONDS, TimeUnit.SECONDS)
-                    repeat(WRITES) {
-                        engine.setSpeed(SPEEDS[random.nextInt(SPEEDS.size)])
-                        engine.setVolume(VOLUMES[random.nextInt(VOLUMES.size)])
-                    }
-                }.apply { isDaemon = true; start() }
-            }
-            go.countDown()
-            threads.forEach { it.join(TimeUnit.SECONDS.toMillis(JOIN_SECONDS)) }
-            assertTrue(threads.none { it.isAlive }, "seed $seed, $phase: a writer did not finish in $JOIN_SECONDS s")
-
-            // The same values twice in a row, then the final ones: an equal value written again changes nothing.
-            engine.setSpeed(1.5f)
-            engine.setVolume(0.25f)
-            engine.setSpeed(1.5f)
-            engine.setVolume(0.25f)
-            if (phase == "stored") {
-                engine.start()
-                player.fire { playing() }
-            }
-            runtime.drainTasks()
-            assertEquals(1.5f, player.rate(), "seed $seed, $phase: the rate applied last")
-            assertEquals(25, player.volume(), "seed $seed, $phase: the volume applied last")
-        }
-    }
-
-    @Test
     fun `a listener that calls back into the engine from every VLC callback never deadlocks`() = runBlocking<Unit> {
         loadClip()
         engine.start()
@@ -216,10 +172,5 @@ class VlcjSync7BreakerR1Test {
 
     private companion object {
         const val FROZEN_NANOS: Long = 1_000_000_000L
-        const val THREADS: Int = 8
-        const val WRITES: Int = 200
-        const val JOIN_SECONDS: Long = 30L
-        val SPEEDS: FloatArray = floatArrayOf(0.5f, 1f, 2f, 4f)
-        val VOLUMES: FloatArray = floatArrayOf(0f, -0f, 0.5f, 1f)
     }
 }

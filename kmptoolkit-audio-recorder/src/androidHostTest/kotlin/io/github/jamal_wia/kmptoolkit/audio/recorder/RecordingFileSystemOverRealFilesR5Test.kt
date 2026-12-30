@@ -11,7 +11,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.runner.RunWith
 
 /**
@@ -43,7 +42,7 @@ class RecordingFileSystemOverRealFilesR5Test {
         assertEquals(-1L, fileSystem.freeSpaceBytes(File(File(base, "f.m4a"), "x").path))
         // A link to a directory is followed.
         val link = File(base, "link")
-        assumeTrue("symbolic links are not available here", runCatching { Files.createSymbolicLink(link.toPath(), base.toPath()) }.isSuccess)
+        Files.createSymbolicLink(link.toPath(), base.toPath())
         assertTrue(fileSystem.freeSpaceBytes(link.path) > 0 || fileSystem.freeSpaceBytes(link.path) == -1L)
         assertTrue(abs(fileSystem.freeSpaceBytes(link.path) - base.usableSpace) < 256L * 1024 * 1024)
     }
@@ -68,7 +67,7 @@ class RecordingFileSystemOverRealFilesR5Test {
         val file = File(base, "rec.m4a").also { it.writeText("audio") }
         assertTrue(fileSystem.exists(file.path) && fileSystem.isRegularFile(file.path))
         val dangling = File(base, "dangling")
-        assumeTrue("symbolic links are not available here", runCatching { Files.createSymbolicLink(dangling.toPath(), File(base, "nowhere").toPath()) }.isSuccess)
+        Files.createSymbolicLink(dangling.toPath(), File(base, "nowhere").toPath())
         assertFalse(fileSystem.exists(dangling.path), "a dangling link does not exist (files docs)")
         assertFalse(fileSystem.isRegularFile(dangling.path))
         val toFile = File(base, "tolink")

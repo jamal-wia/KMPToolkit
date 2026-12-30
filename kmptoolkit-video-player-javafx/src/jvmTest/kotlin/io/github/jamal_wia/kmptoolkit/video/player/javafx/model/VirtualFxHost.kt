@@ -180,6 +180,16 @@ internal class VirtualFxHost(
     }
 
     /**
+     * Moves the clock [millis] on without running anything: from inside a block, the FX thread being busy, so that
+     * whatever is queued behind it runs late.
+     */
+    fun stall(millis: Long) {
+        require(millis >= 0L) { "millis must not be negative, was $millis ($this)" }
+        // Called only from a block the driving thread runs: the single writer of the clock.
+        elapsed += millis * NANOS_PER_MILLI // sync-hygiene-ignore: SH2 guarded-by drive
+    }
+
+    /**
      * Runs queued blocks until none is left. A queue that never empties on its own (a pulse, a poller) is
      * cut at [limitMs] of virtual time from now, and that is a failure: the caller named an idle point that
      * does not exist. A block that keeps queueing itself without time passing fails after

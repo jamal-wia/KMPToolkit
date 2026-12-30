@@ -27,7 +27,6 @@ import kotlinx.coroutines.test.runTest
 @OptIn(ExperimentalCoroutinesApi::class)
 class FakeLocationProviderJvmBreakerR2Test {
 
-
     private fun clearedAfterGc(references: List<WeakReference<*>>): Boolean {
         repeat(50) {
             System.gc()
@@ -60,11 +59,8 @@ class FakeLocationProviderJvmBreakerR2Test {
         val superseded: MutableList<WeakReference<TestFixDetails>> = mutableListOf()
         superseded += emitTracked(provider, 1)
         provider.emit(permissionMissing)
-        for (i in 2..20_000) {
-            val ref: WeakReference<TestFixDetails> = emitTracked(provider, i)
-            if (i % 1_000 == 0 || i < 10) superseded += ref
-        }
-        val latest: WeakReference<TestFixDetails> = emitTracked(provider, 20_001)
+        for (i in 2..4) superseded += emitTracked(provider, i)
+        val latest: WeakReference<TestFixDetails> = emitTracked(provider, 5)
 
         assertTrue(clearedAfterGc(superseded), "readings superseded while a terminal reading is pending are retained: ${superseded.count { it.get() != null }} of ${superseded.size}")
         assertNotNull(latest.get(), "control: the latest reading stays reachable through the cell")

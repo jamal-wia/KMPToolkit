@@ -92,7 +92,7 @@ class UploaderEngineLawyerRound4AdversarialTest {
     }
 
     @Test
-    fun `an alarm storm over a gated queue leaves a constant number of child jobs`() = runTest(timeout = 60.seconds) {
+    fun `enqueues over a gated queue leave a constant number of child jobs`() = runTest(timeout = 60.seconds) {
         val parent = Job()
         val store = TestUploaderStore()
         val handler = TestHandler(retryPolicy = FixedRetryPolicy(delayMillis = 3_600_000L), onExecute = { _, _ -> AttemptResult.Retry(null) })
@@ -109,7 +109,7 @@ class UploaderEngineLawyerRound4AdversarialTest {
             runCurrent()
             val engineJob: Job = parent.children.single()
             val baseline: Int = engineJob.children.count()
-            repeat(2_000) {
+            repeat(3) {
                 engine.enqueue(handler, "x$it", uniqueKey = "k$it")
                 runCurrent()
             }

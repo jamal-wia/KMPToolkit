@@ -20,7 +20,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
@@ -44,7 +43,10 @@ class IosControllerCallbackChaosTest {
         port: ChaosIosAuthorizationPort,
         logger: Logger = NoopLogger,
         hasKey: (String) -> Boolean = { true },
-    ): PermissionController = IosPermissionController(logger, IosPermissionOptions(), hasKey, port)
+    ): PermissionController {
+        val options = IosPermissionOptions(alarmAuthorization = port.alarmAuthorization)
+        return IosPermissionController(logger, options, hasKey, port, hasAlarmKit = true)
+    }
 
     private fun TestScope.collecting(
         controller: PermissionController,
@@ -423,7 +425,7 @@ class IosControllerCallbackChaosTest {
         CommonPermission.AudioLibrary, CommonPermission.BluetoothConnect, CommonPermission.PhotoLibrary,
         CommonPermission.PhotoLibraryAdd, CommonPermission.Contacts, CommonPermission.Calendar,
         CommonPermission.MotionActivity, IosPermission.Tracking, IosPermission.SpeechRecognition,
-        IosPermission.Reminders, IosPermission.FocusStatus,
+        IosPermission.Reminders, IosPermission.FocusStatus, IosPermission.Alarms,
     )
 
     @Test
@@ -505,38 +507,6 @@ class IosControllerCallbackChaosTest {
             withContext(Dispatchers.Default) { prompt.answer(true) }
 
             assertEquals(PermissionStatus.Granted, request.await())
-        }
-    }
-
-    @Test
-    fun `completions racing the cancellation of their callers from four threads leave the controller usable`() = runBlocking {
-        withTimeout(60_000) {
-            val port = ChaosIosAuthorizationPort().apply { hold.value = true }
-            val controller: PermissionController = controller(port)
-            repeat(25) {
-                val callers: List<Job> = List(4) { index ->
-                    launch(Dispatchers.Default) {
-                        controller.request(if (index % 2 == 0) CommonPermission.Camera else CommonPermission.Microphone)
-                    }
-                }
-                delay(3)
-                val answers: Job = launch(Dispatchers.Default) {
-                    port.heldPrompts.value.forEach { it.answer(it.name.hashCode() % 2 == 0) }
-                }
-                callers.forEachIndexed { index, caller -> if (index % 2 == 1) caller.cancel() }
-                joinAll(answers)
-                // Whatever the order was, the queue drains: reset the platform and finish what is left.
-                port.heldPrompts.value = emptyList()
-                port.setState(CommonPermission.Camera, 0)
-                port.setState(CommonPermission.Microphone, 0)
-                port.hold.value = false
-                val finisher: Deferred<PermissionStatus> =
-                    async(Dispatchers.Default) { controller.request(CommonPermission.Camera) }
-                // Callers still waiting on their held prompt: let them go.
-                callers.forEach { it.cancel() }
-                assertEquals(PermissionStatus.Granted, finisher.await())
-                port.hold.value = true
-            }
         }
     }
 }

@@ -46,12 +46,12 @@ internal object VideoLeakChildMain {
 
     private fun threads() {
         // Warm up: the first player starts the toolkit's and the media framework's own threads.
-        JavaFxVideoEngine(readyTimeoutMs = 15_000L).also { load(it); it.start(); Thread.sleep(100L); it.release() }
+        realMediaEngine(readyTimeoutMs = 15_000L).also { load(it); it.start(); Thread.sleep(100L); it.release() }
         drainFxThread()
         System.gc()
         val baseline: Int = liveThreads()
         repeat(30) {
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             load(engine)
             engine.start()
             Thread.sleep(30L)
@@ -67,7 +67,7 @@ internal object VideoLeakChildMain {
     private fun reachable() {
         val references: MutableList<WeakReference<JavaFxVideoEngine>> = mutableListOf()
         repeat(15) {
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             load(engine)
             engine.start()
             Thread.sleep(40L)

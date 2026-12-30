@@ -39,12 +39,14 @@ class JvmLibraryConventionPlugin : Plugin<Project> {
 
             shortenWindowsTestTmpDir()
             forwardTestKnobs()
+            pluginManager.apply(TestWorkerGuardConventionPlugin::class.java)
             registerPathHygieneCheck()
             registerTimingHygieneCheck()
             pluginManager.apply(SyncHygieneConventionPlugin::class.java)
 
             extensions.configure<KotlinMultiplatformExtension> {
                 explicitApi()
+                ignoreUnusedResultsInTests(this)
 
                 jvm()
                 pinDesktopBytecode(this)

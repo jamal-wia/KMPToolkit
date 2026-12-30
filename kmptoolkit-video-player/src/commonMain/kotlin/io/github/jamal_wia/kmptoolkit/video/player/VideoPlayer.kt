@@ -1,7 +1,9 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The headless video player: state, transport and settings, with no UI. Render it with
@@ -52,6 +54,17 @@ public interface VideoPlayer : AutoCloseable {
     public val videoSizeFlow: StateFlow<VideoSize?>
 
     /**
+     * The refusal of the latest [play] the system did not let start, or `null`. After one the state is
+     * [VideoPlayerState.Paused] with the source still loaded, and the value is set before that state is published.
+     * Back to `null` on the next [play], [prepare], [unload] and [release].
+     *
+     * The default is for implementations that never report a refusal.
+     *
+     * @since 8.0.0
+     */
+    public val playRefusalFlow: StateFlow<PlaybackRefusedException?> get() = NeverRefused
+
+    /**
      * Rate in effect, already clamped to the configured range. Starts at `1.0` clamped into that range
      * (a range that excludes `1.0` starts at its nearest bound).
      */
@@ -85,7 +98,10 @@ public interface VideoPlayer : AutoCloseable {
      */
     public suspend fun prepare(source: VideoSource)
 
-    /** Ready/Paused/Completed → Playing. From Completed it starts over, like [replay]. */
+    /**
+     * Ready/Paused/Completed → Playing. From Completed it starts over, like [replay]. A start the system refuses
+     * (iOS, during a phone call for example) leaves the player Paused and is reported through [playRefusalFlow].
+     */
     public fun play()
 
     /** Playing → Paused. Ignored in any other state. */
@@ -143,3 +159,7 @@ public interface VideoPlayer : AutoCloseable {
 
 /** Default step for [VideoPlayer.seekForward] and [VideoPlayer.seekBackward]: ten seconds. */
 public const val DEFAULT_SEEK_AMOUNT_MS: Long = 10_000L
+
+/** The [VideoPlayer.playRefusalFlow] of an implementation that reports no refusal. */
+private val NeverRefused: StateFlow<PlaybackRefusedException?> =
+    MutableStateFlow<PlaybackRefusedException?>(null).asStateFlow()

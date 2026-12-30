@@ -7,6 +7,8 @@ import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.LockAcquisition
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 import java.nio.file.Files
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -106,6 +108,12 @@ class JvmKeyValueStorageForkedProcessesTest {
         assertEquals(StorageResult.Success(Unit), storage.put("b", "2"), "the write goes through once the other process let go")
     }
 
+    private fun awaitFree(lockFile: File) {
+        CompletableFuture.runAsync {
+            FileChannel.open(lockFile.toPath(), StandardOpenOption.WRITE).use { channel -> channel.lock().release() }
+        }.get(HANG_BOUND_SECONDS, TimeUnit.SECONDS)
+    }
+
     private fun probe(lockFile: File): String {
         val child: Process = spawn(LockProbeChild::class.java.name, lockFile.path, "p")
         val answer: List<String> = lines(child).get(HANG_BOUND_SECONDS, TimeUnit.SECONDS)
@@ -138,6 +146,9 @@ class JvmKeyValueStorageForkedProcessesTest {
 
         child.destroyForcibly()
         awaitExit(child, "the killed holder")
+        // Windows lets go of a dead process's locks some time after the process is gone, so wait for the release
+        // itself: a blocking lock returns when the operating system gives it up.
+        awaitFree(CrossProcessLock.lockFileOf(dataFile))
 
         val timeBefore: Long = testScheduler.currentTime
         assertEquals(StorageResult.Success(Unit), storage.put("a", "1"))

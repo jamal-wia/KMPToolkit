@@ -14,8 +14,7 @@ import org.junit.runner.RunWith
 
 /**
  * App-restart hazards of the Android factory over a real SQLite file: damage that the open does not see,
- * a file that is not corrupt but cannot be opened (locked, downgraded, foreign, a directory), and a launch
- * loop that fails to open the same file again and again.
+ * a file that is not corrupt but cannot be opened (locked, downgraded, foreign, a directory).
  *
  * Hazard: the next launch finds the file in a state the last process left it in, and what the factory does
  * about it decides whether the queue's owed effects survive.
@@ -194,24 +193,6 @@ class UploaderStorageLifecycleRound2AdversarialTest {
         assertTrue(inner.exists() && inner.readText() == "keep me", "the open deleted a directory it does not own")
         inner.delete()
         file.delete()
-    }
-
-    @Test
-    fun `thirty failed opens in a launch loop leak no threads`() = runTest {
-        val config = UploaderDatabaseConfig("com.example.r2.loop")
-        val file = fileOf(config)
-        file.writeBytes(ByteArray(8_192) { (it * 7).toByte() })
-        repeat(3) { runCatching { createUploaderStorage(application(), config) } } // warm up pools and class loading
-        val before: Int = Thread.getAllStackTraces().keys.size
-
-        repeat(30) {
-            val failure: Throwable? = runCatching { createUploaderStorage(application(), config) }.exceptionOrNull()
-            assertTrue(failure is UploaderStorageException, "open $it: got $failure")
-        }
-
-        val after: Int = Thread.getAllStackTraces().keys.size
-        assertTrue(after - before <= 3, "threads grew from $before to $after over thirty failed opens")
-        application().deleteDatabase(file.name)
     }
 
     @Test

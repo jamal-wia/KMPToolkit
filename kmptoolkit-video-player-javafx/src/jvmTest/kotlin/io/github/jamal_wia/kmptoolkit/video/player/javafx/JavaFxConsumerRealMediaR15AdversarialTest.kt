@@ -35,11 +35,11 @@ class JavaFxConsumerRealMediaR15AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     private fun newPlayer(): VideoPlayer =
-        createJavaFxVideoPlayer(VideoPlayerConfig(positionUpdateIntervalMs = 25L, maxPlaybackSpeed = 4f))
+        realMediaPlayer(VideoPlayerConfig(positionUpdateIntervalMs = 25L, maxPlaybackSpeed = 4f))
 
     private fun prepare(player: VideoPlayer) = runBlocking {
         withTimeout(30_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) }

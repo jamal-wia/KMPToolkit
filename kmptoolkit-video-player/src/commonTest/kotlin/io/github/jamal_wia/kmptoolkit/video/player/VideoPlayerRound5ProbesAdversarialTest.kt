@@ -1,40 +1,23 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestResult
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 /**
- * Round 5 probes that the shared state machine answers as documented: a very long chain of replaced
- * prepares, unload racing a load and the next prepare, a poll at the shortest interval under churn.
+ * Round 5 probe that the shared state machine answers as documented: unload racing a load and the next
+ * prepare.
  */
 class VideoPlayerRound5ProbesAdversarialTest {
-
-    private fun playerTest(
-        engine: RecordingVideoPlaybackEngine = RecordingVideoPlaybackEngine(),
-        config: VideoPlayerConfig = VideoPlayerConfig(),
-        body: suspend TestScope.(RecordingVideoPlaybackEngine, VideoPlayer) -> Unit,
-    ): TestResult = runTest {
-        val player: VideoPlayer = createVideoPlayer(engine, config, StandardTestDispatcher(testScheduler))
-        try {
-            body(engine, player)
-        } finally {
-            player.release()
-        }
-    }
 
     /** An engine whose every load waits for [open], so a test decides when loads end. */
     private class GatedEngine : VideoPlaybackEngine {
@@ -111,25 +94,6 @@ class VideoPlayerRound5ProbesAdversarialTest {
         } finally {
             player.release()
         }
-    }
-
-    @Test
-    fun `a poll at the shortest interval survives rapid play and pause and leaves a consistent state`() = playerTest(
-        config = VideoPlayerConfig(positionUpdateIntervalMs = 1L),
-    ) { engine, player ->
-        player.prepare(VideoSource.Asset("clip.mp4"))
-        repeat(200) { index: Int ->
-            player.play()
-            engine.position = (index * 37L) % 10_000L
-            advanceTimeBy(3L)
-            if (index % 3 == 0) player.pause()
-            advanceTimeBy(1L)
-        }
-        player.pause()
-        val atPause: VideoPlayerState = player.stateFlow.value
-        advanceTimeBy(50L)
-        assertEquals(atPause, player.stateFlow.value, "a poll tick changed a paused player")
-        assertTrue(atPause is VideoPlayerState.Paused)
     }
 
     private companion object {

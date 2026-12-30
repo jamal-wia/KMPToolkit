@@ -199,13 +199,11 @@ class PlatformAuthorizationMappingTest {
     }
 
     @Test
-    fun `motion activity without the hardware is unavailable whatever the authorization`() {
-        assertEquals(PermissionStatus.Granted, motionActivityStatus(CMAuthorizationStatusAuthorized, available = true))
-        assertEquals(PermissionStatus.PermanentlyDenied, motionActivityStatus(CMAuthorizationStatusDenied, available = true))
-        assertEquals(PermissionStatus.Restricted, motionActivityStatus(CMAuthorizationStatusRestricted, available = true))
-        assertEquals(PermissionStatus.NotDetermined, motionActivityStatus(CMAuthorizationStatusNotDetermined, available = true))
-        assertEquals(PermissionStatus.Unavailable, motionActivityStatus(CMAuthorizationStatusAuthorized, available = false))
-        assertEquals(PermissionStatus.Unavailable, motionActivityStatus(CMAuthorizationStatusNotDetermined, available = false))
+    fun `motion activity maps its authorization alone`() {
+        assertEquals(PermissionStatus.Granted, motionActivityStatus(CMAuthorizationStatusAuthorized))
+        assertEquals(PermissionStatus.PermanentlyDenied, motionActivityStatus(CMAuthorizationStatusDenied))
+        assertEquals(PermissionStatus.Restricted, motionActivityStatus(CMAuthorizationStatusRestricted))
+        assertEquals(PermissionStatus.NotDetermined, motionActivityStatus(CMAuthorizationStatusNotDetermined))
     }
 
     @Test
@@ -295,6 +293,7 @@ class PlatformAuthorizationMappingTest {
             IosPermission.SpeechRecognition to "NSSpeechRecognitionUsageDescription",
             IosPermission.Reminders to remindersKey,
             IosPermission.FocusStatus to "NSFocusStatusUsageDescription",
+            IosPermission.Alarms to "NSAlarmKitUsageDescription",
         ).forEach { (permission, key) ->
             val controller: PermissionController = controller(hasKey = { it != key })
 

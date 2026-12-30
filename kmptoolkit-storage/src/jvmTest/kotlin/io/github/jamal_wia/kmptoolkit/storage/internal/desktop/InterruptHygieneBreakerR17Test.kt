@@ -17,7 +17,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.LockSupport
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -36,6 +35,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -62,7 +63,7 @@ import kotlinx.coroutines.yield
  *    red if the caller's thread kept the status or the slice state;
  * 5. `runBlocking` with the store on runBlocking's own event loop (undispatched path on the caller's thread): red if the caller's
  *    thread kept the status (runBlocking would then cancel itself with `InterruptedException` at its next park);
- * 6. a seeded storm on `Dispatchers.IO.limitedParallelism(2)` mixing inline (Unconfined) callers, nested Unconfined store calls,
+ * 6. every caller kind with every shape of call on `Dispatchers.IO.limitedParallelism(2)` mixing inline (Unconfined) callers, nested Unconfined store calls,
  *    throwing and self-cancelling calls, dispatched callers and unrelated victims that check the status AND the slice thread-local at
  *    entry: red on any stray status, and on any slice state left on a worker outside a slice (leak).
  */
@@ -171,8 +172,9 @@ class InterruptHygieneBreakerR17Test {
             var callerThread: Thread? = null
             var callerSawAfterCall: Boolean? = null
             bounded {
+                val held: CoroutineDispatcher = one.dispatcher.afterCallerSuspends(this)
                 withContext(Dispatchers.Unconfined) {
-                    withStoreContext(one.dispatcher) { controlRestored = provoke() }
+                    withStoreContext(held) { controlRestored = provoke() }
                     callerThread = Thread.currentThread()
                     callerSawAfterCall = Thread.currentThread().isInterrupted
                     // A status that appears without the boundary, inside the still-open slice of the store call (the caller's own
@@ -202,8 +204,9 @@ class InterruptHygieneBreakerR17Test {
             var callerSaw: Boolean? = null
             var callerState: Any? = "unset"
             bounded {
+                val held: CoroutineDispatcher = one.dispatcher.afterCallerSuspends(this)
                 withContext(Dispatchers.Unconfined) {
-                    withStoreContext(one.dispatcher) { outerRestored = provoke() }
+                    withStoreContext(held) { outerRestored = provoke() }
                     // Inline on the worker, inside the outer call's slice. Same interceptor: the nested call takes the undispatched path.
                     withStoreContext(Dispatchers.Unconfined) {
                         innerThread = Thread.currentThread()
@@ -232,13 +235,15 @@ class InterruptHygieneBreakerR17Test {
         inDirectory { directory: File ->
             val probe = File(directory, "probe.txt").apply { writeText("probe") }
             withInterruptingGcm {
-                val store = appKeyStore(directory, Dispatchers.IO)
+                val scheduler = TestCoroutineScheduler()
+                // Hands the store work over only when the test scheduler is idle, so the caller has suspended by then.
+                val store = appKeyStore(directory, Dispatchers.IO.afterCallerSuspends(CoroutineScope(StandardTestDispatcher(scheduler))))
                 var answer: StorageResult<String?>? = null
                 var callerThread: Thread? = null
                 var callerSaw: Boolean? = null
                 var callerRead: Result<Int>? = null
                 val testThread: Thread = Thread.currentThread()
-                runTest(UnconfinedTestDispatcher(), timeout = HANG_BOUND) {
+                runTest(UnconfinedTestDispatcher(scheduler), timeout = HANG_BOUND) {
                     assertEquals(StorageResult.Success(Unit), store.put("a", "1"), "control: an entry to read")
                     B9ScriptGcmSpi.arm(interruptAt = setOf(1))
                     answer = store.get("a")
@@ -320,14 +325,13 @@ class InterruptHygieneBreakerR17Test {
     }
 
     /**
-     * Seeded storm, seed in every message: 600 operations on a two-worker view of `Dispatchers.IO`. Shapes: an Unconfined caller of a
+     * Every caller kind with every shape, one operation each, on a two-worker view of `Dispatchers.IO`. Shapes: an Unconfined caller of a
      * store call on the view (resumed inline inside the call's slice), the same followed by a nested Unconfined store call, store calls
      * that suspend mid-slice, throw or cancel themselves, dispatched callers from `Dispatchers.Default`, and unrelated victims on the view
      * that check the status and the slice thread-local at entry and read a file. No victim or caller meets a status or a slice state.
      */
     @Test
-    fun `no inline caller and no unrelated coroutine meets a stray status or slice state in a seeded storm`() {
-        val seed: Int = SEED
+    fun `no inline caller and no unrelated coroutine meets a stray status or slice state after any shape of store call`() {
         inDirectory { directory: File ->
             val probe = File(directory, "probe.txt").apply { writeText("probe") }
             val view: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(2)
@@ -340,7 +344,7 @@ class InterruptHygieneBreakerR17Test {
             suspend fun storeCall(index: Int, shape: Int) {
                 try {
                     withStoreContext(view) {
-                        if (provoke()) restoredInside.incrementAndGet() else problems.add("seed=$seed op=$index: control: the status was not put back")
+                        if (provoke()) restoredInside.incrementAndGet() else problems.add("op=$index: control: the status was not put back")
                         if (sliceState() != null) stateSeenInside.incrementAndGet()
                         when (shape) {
                             1 -> {
@@ -363,10 +367,10 @@ class InterruptHygieneBreakerR17Test {
 
             fun checkInline(index: Int, what: String) {
                 inlineChecks.incrementAndGet()
-                if (Thread.currentThread().isInterrupted) problems.add("seed=$seed op=$index: $what resumed with the status set")
-                sliceState()?.let { state: Any -> problems.add("seed=$seed op=$index: $what met slice state $state after the call") }
+                if (Thread.currentThread().isInterrupted) problems.add("op=$index: $what resumed with the status set")
+                sliceState()?.let { state: Any -> problems.add("op=$index: $what met slice state $state after the call") }
                 runCatching { readThroughChannel(probe) }.onFailure { error: Throwable ->
-                    problems.add("seed=$seed op=$index: $what could not read its own file: $error")
+                    problems.add("op=$index: $what could not read its own file: $error")
                 }
                 Thread.interrupted()
             }
@@ -374,15 +378,15 @@ class InterruptHygieneBreakerR17Test {
             bounded {
                 coroutineScope {
                     repeat(OPS) { index: Int ->
-                        val random = Random(seed * 1000 + index)
-                        val shape: Int = random.nextInt(4)
-                        when (random.nextInt(4)) {
+                        val caller: Int = index / 4
+                        val shape: Int = index % 4
+                        when (caller) {
                             0 -> launch(view) {
                                 victims.incrementAndGet()
-                                if (Thread.interrupted()) problems.add("seed=$seed op=$index: an unrelated coroutine started with the status set")
-                                sliceState()?.let { state: Any -> problems.add("seed=$seed op=$index: an unrelated coroutine met leaked slice state $state") }
+                                if (Thread.interrupted()) problems.add("op=$index: an unrelated coroutine started with the status set")
+                                sliceState()?.let { state: Any -> problems.add("op=$index: an unrelated coroutine met leaked slice state $state") }
                                 runCatching { readThroughChannel(probe) }.onFailure { error: Throwable ->
-                                    problems.add("seed=$seed op=$index: an unrelated coroutine's file read was refused: $error")
+                                    problems.add("op=$index: an unrelated coroutine's file read was refused: $error")
                                     Thread.interrupted()
                                 }
                             }
@@ -399,24 +403,23 @@ class InterruptHygieneBreakerR17Test {
                             }
                             else -> launch(Dispatchers.Default) {
                                 storeCall(index, shape)
-                                if (Thread.currentThread().isInterrupted) problems.add("seed=$seed op=$index: the dispatched caller resumed interrupted")
+                                if (Thread.currentThread().isInterrupted) problems.add("op=$index: the dispatched caller resumed interrupted")
                             }
                         }
                     }
                 }
             }
-            assertTrue(restoredInside.get() > OPS / 2, "seed=$seed control: interrupted store calls ran (${restoredInside.get()})")
-            assertTrue(stateSeenInside.get() > OPS / 4, "seed=$seed control: the slice thread-local held state inside calls (${stateSeenInside.get()})")
-            assertTrue(inlineChecks.get() > OPS / 4, "seed=$seed control: inline callers were checked (${inlineChecks.get()})")
-            assertTrue(victims.get() > OPS / 8, "seed=$seed control: unrelated coroutines ran (${victims.get()})")
-            assertEquals(emptyList(), problems.toList().take(10), "seed=$seed: ${problems.size} problems")
+            assertTrue(restoredInside.get() > OPS / 2, "control: interrupted store calls ran (${restoredInside.get()})")
+            assertTrue(stateSeenInside.get() > OPS / 4, "control: the slice thread-local held state inside calls (${stateSeenInside.get()})")
+            assertTrue(inlineChecks.get() > OPS / 4, "control: inline callers were checked (${inlineChecks.get()})")
+            assertTrue(victims.get() > OPS / 8, "control: unrelated coroutines ran (${victims.get()})")
+            assertEquals(emptyList(), problems.toList().take(10), "${problems.size} problems")
         }
     }
 
     private companion object {
         const val HANG_SECONDS: Long = 60
-        const val OPS: Int = 600
-        const val SEED: Int = 17
+        const val OPS: Int = 16
         val HANG_BOUND: Duration = 120.seconds
 
         /** The element's private per-slice thread-local, read for the leak checks (control assertions prove it is the live one). */

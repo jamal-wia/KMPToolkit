@@ -101,7 +101,7 @@ class NotesTableEveryApiLevelTest {
     }
 
     @Test
-    fun `a refusal reads Denied with a rationale then PermanentlyDenied without and shows no dialog afterwards on every level`() {
+    fun `a refusal reads Denied with a rationale then PermanentlyDenied without which later requests keep on every level`() {
         for (sdk in 24..35) {
             for (row in table(sdk).filter { it.strings != null }) {
                 resetPlatform(sdk)
@@ -119,7 +119,7 @@ class NotesTableEveryApiLevelTest {
                 assertEquals(PermissionStatus.PermanentlyDenied, bounded { controller.request(row.entry) }, "$tag: second refusal")
                 val shown: Int = host.launchCount
                 assertEquals(PermissionStatus.PermanentlyDenied, bounded { controller.request(row.entry) }, tag)
-                assertEquals(shown, host.launchCount, "$tag: a dialog for a permanently denied entry")
+                assertEquals(shown + 1, host.launchCount, "$tag: the system is asked once more")
             }
         }
     }

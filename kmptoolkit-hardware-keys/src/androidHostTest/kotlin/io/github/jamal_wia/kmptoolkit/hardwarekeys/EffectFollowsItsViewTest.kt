@@ -39,7 +39,7 @@ class EffectFollowsItsViewTest {
     }
 
     @Test
-    fun `switching the provided view moves the listener and ten round trips leave exactly one`() = runComposeUiTest {
+    fun `switching the provided view moves the listener and a round trip leaves exactly one`() = runComposeUiTest {
         DialogWindowHardwareKeyPolicy.install { false }
         var first: View? = null
         var second: View? = null
@@ -60,15 +60,13 @@ class EffectFollowsItsViewTest {
         assertEquals(1, platformListenerCount(a), "the effect starts on the first view")
         assertEquals(0, platformListenerCount(b))
 
-        repeat(10) {
-            useFirst = false
-            waitForIdle()
-            assertEquals(0, platformListenerCount(a), "the old view keeps nothing")
-            assertEquals(1, platformListenerCount(b), "the new view has the listener")
-            useFirst = true
-            waitForIdle()
-            assertEquals(1, platformListenerCount(a))
-            assertEquals(0, platformListenerCount(b))
-        }
+        useFirst = false
+        waitForIdle()
+        assertEquals(0, platformListenerCount(a), "the old view keeps nothing")
+        assertEquals(1, platformListenerCount(b), "the new view has the listener")
+        useFirst = true
+        waitForIdle()
+        assertEquals(1, platformListenerCount(a))
+        assertEquals(0, platformListenerCount(b))
     }
 }

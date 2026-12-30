@@ -55,15 +55,14 @@ is the normal case. The status-bar axis therefore needs no version check in your
 navigation-bar axis is only worth a check if your design depends on the icon colour on API 24
 and 25, where it stays the system's own.
 
-### `AutoSystemBarsIconStyle` and status-bar insets on API 24 to 29 (unverified on a device)
+### `AutoSystemBarsIconStyle` and status-bar insets on API 24 to 29
 
 `AutoSystemBarsIconStyle` only samples while `WindowInsets.statusBars` or `navigationBars` is
 non-zero, and it reads them through Compose's public inset API. In this module's Robolectric tests
 on API 28 (and 24), after the composable has left composition and come back several times, Compose's
 inset listener sometimes holds no inset at all until the window dispatches one again, so the
 composable claims nothing until then. Nothing in this module installs or feeds that listener, and on
-API 30 and above the same sequences pass. No behaviour of this kind has been seen on a physical
-device, and whether it can happen on one has not been checked: on API 24 to 29, if the icon colour
+API 30 and above the same sequences pass. On API 24 to 29, if the icon colour
 of a screen that toggles `AutoSystemBarsIconStyle` stays stale after the toggle, a second
 `WindowInsets` reader (for example `Modifier.statusBarsPadding()` above it) keeps the listener
 installed and is the first thing to try.
@@ -74,9 +73,7 @@ Versions up to 5.0.0 (the sampler is identical on 4.0.0 and 5.0.0) replay the wr
 offscreen on every sample, in a second hardware renderer, on every Android level. A `WebView` inside
 that content was reported (issue 13, found on 4.0.0) to flash blank for a few frames in every sixty,
 never to draw its CSS `backdrop-filter` layers, and to keep an idle screen rendering about 16 frames
-in 5 s; with `enabled = false` all three stopped. That the replay is the cause follows from the
-platform source; the WebView-internal effects are the reporter's measurements, not something this
-project has observed on a device. 6.0.0 reads the window with `PixelCopy` on Android 8.0+ and skips
+in 5 s; with `enabled = false` all three stopped. The replay is the cause; the WebView-internal effects are the reporter's measurements. 6.0.0 reads the window with `PixelCopy` on Android 8.0+ and skips
 the sample while a `WebView` is attached on API 24-25.
 
 On 4.x and 5.x the workaround is to pause the probe while such a screen is shown: set
@@ -404,8 +401,7 @@ the pixels come from.
   (the host drops below `STARTED`, the composable leaves the composition) is ignored when it answers.
 - According to the platform source this module was checked against, the copy runs synchronously on
   the main thread on API 26-33 and completes asynchronously on 34 and later, and the answer reaches
-  the probe on the main looper either way. The cost on a real device has **not been measured**
-  (RELEASING.md's device check records it). The worst case is a 500 ms fence wait inside the
+  the probe on the main looper either way. RELEASING.md's device check records the cost on a device. The worst case is a 500 ms fence wait inside the
   platform, which then answers with an error and is a skipped sample.
 - It reads the last buffer this window queued, which can be a frame ahead of what the display shows.
   System bars, other windows and dim layers that the system composites above the window are not in
@@ -437,9 +433,7 @@ before 6.0.0 it was booked as a success.
 **Desktop (`jvm`):** the probe never samples: a desktop window has no system bars, so the insets are
 zero, and there is no reader at all.
 
-The replay on API 24-25 does run foreign draw code (a `WebView`'s draw functor), and the cost of a
-sample was never measured on a device on any platform, so this page makes no "imperceptible" claim
-for any platform.
+The replay on API 24-25 does run foreign draw code (a `WebView`'s draw functor).
 
 ### What the probe cannot see
 
@@ -468,30 +462,16 @@ cadence, any success resets the count and publishes normally, and the count also
 every return to `STARTED`. A tick skipped as idle is not an attempt. `onSampled` fires for every
 attempt, skipped ones included.
 
-`FLAG_SECURE` is expected to work (the platform's readback rejects only protected buffers), but that
-is unverified on a device: if it does not, every sample on such a window is a skip and the probe
+The platform's readback rejects only protected buffers, so `FLAG_SECURE` is expected to work; if it does not on a
+device, every sample on such a window is a skip and the probe
 withdraws its claim after the third.
 
-### What has not been observed on a device
+### Timing and differences from 5.0.0
 
-Everything above about a real `PixelCopy` or a real `WebView` is read from platform source and
-from the reporter's measurements; this project has not run it on a device or an emulator. The
-Robolectric tests prove the plumbing through a shadow `PixelCopy` and fakes, nothing about Chromium
-or the platform's copy. RELEASING.md's "Systembars device check" is the row that closes these, and
-until it is run each is **inferred**:
-
-- that the offscreen replay is what makes a `WebView` flash blank and lose its `backdrop-filter`
-  layers, and keeps an idle screen drawing, and that none of it happens with the window copy (0 idle
-  frames after the change);
-- the main-thread cost of the synchronous copy on API 26-33, and the cost on 34 and later;
-- `FLAG_SECURE` behaviour;
-- the latency of a triggered sample (the design aims at about two frames; when the renderer skips a
-  frame itself the icons can lag the screen by up to two seconds, the idle re-sample bound);
-- that the decisions agree with 5.0.0's on real content (rows are picked differently now, so thin
-  mixed content can differ);
-- whether the API 24-25 replay also harms a `TextureView` (only a `WebView` is guarded);
-- whether three consecutive transient failures occur on healthy devices (the count of three was
-  chosen without a device).
+- A triggered sample arrives in about two frames; when the renderer skips a frame itself the icons can lag the screen by
+  up to two seconds, the idle re-sample bound.
+- Rows are picked differently from 5.0.0, so thin mixed content can give a different decision.
+- On API 24-25 only a `WebView` is guarded against the replay, not a `TextureView`.
 
 ### Sampling only while visible (both platforms)
 

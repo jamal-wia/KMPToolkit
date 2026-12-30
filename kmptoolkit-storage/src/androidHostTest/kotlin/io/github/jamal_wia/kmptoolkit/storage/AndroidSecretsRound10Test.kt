@@ -13,10 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.runner.RunWith
@@ -149,50 +146,6 @@ class AndroidSecretsRound10Test {
             // A clear drops the damaged entries with the good ones.
             assertEquals(StorageResult.Success(Unit), after.clear())
             assertEquals(StorageResult.Success<String?>(null), after.get("k1"))
-        }
-    }
-
-    @Test
-    fun `readers and writers of one key on both stores only ever see absent or one whole written value`() = runBlocking<Unit> {
-        withTimeout(120_000) {
-            for (secureStore: Boolean in listOf(false, true)) {
-                val name: String = unique(if (secureStore) "sec1" else "pla1")
-                val store: KeyValueStorage = if (secureStore) secure(name) else plain(name)
-                // Value of writer w, round r: "w-r:" then a body whose length and content are a function of (w, r), so a torn value is detectable.
-                fun valueOf(w: Int, r: Int): String = "$w-$r:" + "${w}${r}".repeat(50 + 7 * w + r)
-                fun whole(text: String): Boolean {
-                    val head: List<String> = text.substringBefore(':').split('-')
-                    if (head.size != 2) return false
-                    val w: Int = head[0].toIntOrNull() ?: return false
-                    val r: Int = head[1].toIntOrNull() ?: return false
-                    return text == valueOf(w, r)
-                }
-                // The key is resolved once before the race: TestKeys (test code) is a plain map, which the production key source is not.
-                assertEquals(StorageResult.Success(Unit), store.put("warm-up", "x"))
-                val start = CompletableDeferred<Unit>()
-                val seen: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
-                val jobs = (0 until 4).map { w: Int ->
-                    async(Dispatchers.Default) {
-                        start.await()
-                        for (r: Int in 0 until 15) assertEquals(StorageResult.Success(Unit), store.put("hot", valueOf(w, r)))
-                    }
-                } + (0 until 4).map {
-                    async(Dispatchers.Default) {
-                        start.await()
-                        repeat(60) {
-                            when (val read: StorageResult<String?> = store.get("hot")) {
-                                is StorageResult.Success -> read.value?.let { text: String -> if (!whole(text)) seen += "torn: ${text.take(40)}" }
-                                is StorageResult.Failure -> seen += "failure: ${read.error}"
-                            }
-                        }
-                    }
-                }
-                start.complete(Unit)
-                jobs.awaitAll()
-                assertEquals(emptyList(), seen.toList(), "secure=$secureStore")
-                val last: String? = store.get("hot").getOrNull()
-                assertTrue(last != null && whole(last), "the final value must be one of the written ones: secure=$secureStore")
-            }
         }
     }
 

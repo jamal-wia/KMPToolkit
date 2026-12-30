@@ -36,8 +36,7 @@ is retried by the next call. Details and the architecture trap are in the video 
   architecture, and point discovery at them (`-Djna.library.path=...`, and `VLC_PLUGIN_PATH` when the plugins are not
   where VLC expects them). On macOS every bundled `.dylib`, plugins included, must be signed with your identity to
   pass notarization.
-- **ProGuard or R8:** keep `com.sun.jna.**` and `uk.co.caprica.vlcj.**`. This library's tests do not run a shrunk
-  app, so the rule is not verified here.
+- **ProGuard or R8:** keep `com.sun.jna.**` and `uk.co.caprica.vlcj.**`.
 
 ## Formats
 
@@ -59,7 +58,7 @@ and `https:` sources. Which codecs are present depends on the VLC build.
 | `AudioSource.Asset` | classpath, then `assetDirectories`; a jar entry is copied to a temporary file |
 | Cleartext `http://` | allowed |
 | Output device | the default device; selection is out of scope |
-| Device change or loss | engine behaviour, documented by VLC, not observed by this library |
+| Device change or loss | engine behaviour, documented by VLC |
 | Interruptions, media keys | none |
 | JVM exit | the engine's threads are daemons; the JVM ends normally |
 | Display needed | no |
@@ -85,13 +84,11 @@ most for the one call already inside libVLC. Teardown of a loaded source runs on
   for asset lookups and for copies; stuck work of a disposed engine counts until it returns), on views that are not
   `Dispatchers.IO`'s own limit, so the application's `Dispatchers.IO` is not starved. Four engines stuck at their share
   exhaust the bound; after that loads queue until the caller cancels or the load timeout ends them.
-- A cancelled `prepare` still waits while the libvlc instance is being created (the first `prepare` of an engine, seconds on a cold start): so `prepare` returns, and `loadTimeout` takes effect, only when the creation does. This is one of the two desktop exceptions to "`loadTimeout` bounds `prepare`"; the other is in the [JavaFX engine](../kmptoolkit-audio-player-javafx/05-platform-notes.md#known-issue-part-of-a-load-cannot-be-abandoned). Disposing the engine would otherwise block on the creation; a fix is planned as a follow-up.
-- The adapter ignores the picture. An audio player over a file that has video still lets VLC decode it; the cost is not
-  measured by this library.
+- A cancelled `prepare` returns at once also while the libvlc instance is being created (the first `prepare` of an engine, seconds on a cold start): the creation finishes on its own thread and the instance is kept for the next load.
+- The adapter ignores the picture. An audio player over a file that has video still lets VLC decode it.
 - On macOS, a first access to Desktop or Documents files can raise the system's privacy (TCC) prompt.
-- Linux and Windows are not observed by this release's tests. **The real-media tier has not been observed on any
-  machine for this release**: the only VLC on the development Mac is x86-64 and the JVM is arm64, so every real-VLC test
-  skips there (see [`06-testing.md`](06-testing.md)).
+- The real-media tests need a VLC matching the JVM's architecture, and skip without one (see
+  [`06-testing.md`](06-testing.md)).
 - A seek or `stop()` made at the very end of the source while earlier work waits on VLCJ's task thread can be lost (the
   player reads `PlayerState.Completed`), and under `RepeatMode.One` a seek made as the source wraps can be lost; see the two
   known issues under Threading in

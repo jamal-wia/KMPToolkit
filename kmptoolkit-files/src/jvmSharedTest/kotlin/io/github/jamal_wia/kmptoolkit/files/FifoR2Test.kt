@@ -91,6 +91,7 @@ class FifoR2Test {
             val started: Long = System.nanoTime()
             assertEquals(FileResult.Failure(FileError.Unsupported(fifo)), files.readBytes(fifo, 100))
             assertEquals(FileResult.Failure(FileError.Unsupported(fifo)), files.readBytes(fifo, 0))
+            assertEquals(FileError.Unsupported(fifo), files.openWriter(fifo).errorOrNull())
             val viaLink: String? = link(root, "toPipe", fifo)
             if (viaLink != null) {
                 assertEquals(FileKind.SymbolicLink, files.metadata(viaLink, false)?.kind)

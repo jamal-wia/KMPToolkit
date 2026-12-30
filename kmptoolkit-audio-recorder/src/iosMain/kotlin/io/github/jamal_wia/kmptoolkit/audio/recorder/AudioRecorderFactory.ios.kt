@@ -1,52 +1,102 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AppAudioCapture
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioInputEngine
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AvEngineCapture
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AvEngineMonitor
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.BroadcastRingReader
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EncoderPort
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.IosSystemEncoders
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.IosDeviceAudioEngine
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.MonitorPort
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PlatformIosCapture
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PlatformIosMonitor
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PlatformPlayerAudio
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.ReportingInputEngine
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.CombinedInputEngine
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.CommonEncoderPort
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.DefaultFileSinkFactory
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.SharedAudioEngine
+import io.github.jamal_wia.kmptoolkit.core.audio.SharedAudioSession
+import io.github.jamal_wia.kmptoolkit.files.createFileAccess
 import kotlin.coroutines.CoroutineContext
-import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.Dispatchers
 import platform.Foundation.NSDate
 import platform.Foundation.timeIntervalSince1970
 
 /**
- * Creates an [AudioRecorder] backed by `AVAudioRecorder`.
+ * Creates an [AudioRecorder] for iOS.
  *
- * The factory is per-platform rather than `expect`/`actual` because Android needs a `Context` and
- * iOS needs nothing — an `expect` signature would have to invent a common context type that this
- * toolkit does not have. Construct the recorder in your platform layer and hold it behind the
- * common [AudioRecorder] interface.
+ * It captures the microphone through the shared `AVAudioEngine`, device audio from what the app itself plays or from a
+ * broadcast extension ([broadcastExtension]), writes WAV and FLAC itself and AAC and Opus through the system, and monitors the
+ * microphone into the headphones. The application declares `NSMicrophoneUsageDescription` and asks for the permission
+ * itself.
  *
- * ```kotlin
- * val recorder: AudioRecorder = createAudioRecorder()
- * ```
+ * Only one recorder of the process can hold the microphone.
  *
- * The `coroutineContext` parameter matches `kmptoolkit-audio-player`'s factories, so a consumer
- * that pins one module's background work pins the other the same way.
- *
- * The instance holds native resources — including the shared `AVAudioSession` — from its first
- * successful [AudioRecorder.prepare] until [AudioRecorder.release]; see the ownership note on
- * [AudioRecorder]. `NSMicrophoneUsageDescription` must be present in the consuming app's
- * `Info.plist`; see `docs/kmptoolkit-audio-recorder/05-platform-notes.md`.
- *
- * @param config encoder settings, storage layout, and tick interval. Fixed for the recorder's
- *   lifetime.
- * @param coroutineContext context for the [AudioRecorder.elapsed] ticker and for the filesystem and
- *   encoder work behind [AudioRecorder.prepare], [AudioRecorder.stop], and [AudioRecorder.cancel].
- *   [Dispatchers.Default] rather than [Dispatchers.Main] by default: none of that work touches UI,
- *   and `AVAudioSession` and `AVAudioRecorder` are both safe to drive off the main thread.
- *   A [kotlinx.coroutines.Job] in it is ignored: the recorder runs under a job of its own, so releasing
- *   it never cancels a job that belongs to the caller.
+ * @param coroutineContext where the recorder does its work. A `Job` in it is ignored.
+ * @param managesAudioSession `true` (the default): the suite holds the shared `AVAudioSession` while it is needed, through
+ *   the coordinator its players share. `false`: the app owns the session; it is never configured, activated or
+ *   deactivated, its category must allow recording, and only [InputSelection.SystemDefault] can be chosen.
+ * @since 8.0.0
  */
-@OptIn(ExperimentalForeignApi::class)
+@OptIn(ToolkitInternalApi::class)
 public fun createAudioRecorder(
-    config: AudioRecorderConfig = AudioRecorderConfig(),
+    managesAudioSession: Boolean = true,
     coroutineContext: CoroutineContext = Dispatchers.Default,
-): AudioRecorder = DefaultAudioRecorder(
-    engine = AvAudioRecorderEngine(),
-    fileSystem = IosRecordingFileSystem(),
-    config = config,
-    workerContext = coroutineContext,
-    epochClock = EpochClock {
-        (NSDate().timeIntervalSince1970 * MILLIS_PER_SECOND).toLong()
-    },
-)
+): AudioRecorder {
+    val ports = IosPorts(managesAudioSession)
+    val fileSystem = IosRecordingFileSystem()
+    return DefaultAudioRecorder(
+        captureClock = ::uptimeNanos,
+        engine = ports.engine,
+        encoders = ports.encoders,
+        monitor = ports.monitor,
+        fileSinks = DefaultFileSinkFactory(createFileAccess(), ports.encoders, fileSystem, coroutineContext),
+        fileSystem = fileSystem,
+        workerContext = coroutineContext,
+        epochClock = EpochClock { (NSDate().timeIntervalSince1970 * MILLIS_PER_SECOND).toLong() },
+    )
+}
+
+/**
+ * Creates the [AudioInputs] of iOS. Inputs a Bluetooth headset offers are listed only while the session allows them.
+ *
+ * @param managesAudioSession as for [createAudioRecorder].
+ * @since 8.0.0
+ */
+@OptIn(ToolkitInternalApi::class)
+public fun createAudioInputs(managesAudioSession: Boolean = true): AudioInputs {
+    val ports = IosPorts(managesAudioSession)
+    return DefaultAudioInputs(ports.engine, ports.microphone::showSystemMicrophoneModePicker)
+}
+
+/** The platform ports of one recorder. */
+@OptIn(ToolkitInternalApi::class)
+private class IosPorts(managesAudioSession: Boolean) {
+    val encoders: EncoderPort = CommonEncoderPort(IosSystemEncoders)
+    val monitor: MonitorPort =
+        AvEngineMonitor(SharedAudioSession, SharedAudioEngine, PlatformIosMonitor, managesAudioSession)
+    val microphone: AvEngineCapture =
+        AvEngineCapture(SharedAudioSession, SharedAudioEngine, PlatformIosCapture, managesAudioSession)
+    val engine: AudioInputEngine = ReportingInputEngine(
+        CombinedInputEngine(
+            microphone = microphone,
+            device = IosDeviceAudioEngine(
+                appAudio = AppAudioCapture(
+                    SharedAudioSession,
+                    SharedAudioEngine,
+                    PlatformIosCapture,
+                    PlatformPlayerAudio,
+                    managesAudioSession,
+                ),
+                broadcast = BroadcastRingReader(::appGroupDirectory),
+            ),
+        ),
+        encoders,
+        monitor,
+    )
+}
 
 private const val MILLIS_PER_SECOND = 1_000

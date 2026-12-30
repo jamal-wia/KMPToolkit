@@ -61,7 +61,7 @@ class VlcjMutationKillersR7AdversarialTest {
         override fun setTime(timeMs: Long) {
             calls += "setTime($timeMs)"
             entered[timeMs]?.countDown()
-            gates[timeMs]?.await(5L, TimeUnit.SECONDS)
+            gates[timeMs]?.await(HANG_BOUND_MS, TimeUnit.MILLISECONDS)
         }
         override fun time(): Long = clock
         override fun setRate(rate: Float) { calls += "setRate($rate)" }
@@ -86,6 +86,10 @@ class VlcjMutationKillersR7AdversarialTest {
 
     private fun fire(event: VlcPlayerCallbacks.() -> Unit) { input.submit { callbacks!!.event() }.get(5L, TimeUnit.SECONDS) }
 
+    private fun drainTasks() {
+        tasks.submit {}.get(HANG_BOUND_MS, TimeUnit.MILLISECONDS)
+    }
+
     private fun engine(): VlcjVideoEngine = VlcjVideoEngine(vlcArgs = emptyList(), discover = { true }, createRuntime = { runtime })
 
     private fun load(engine: VlcjVideoEngine) = runBlocking { withTimeout(5_000L) { engine.load(VideoSource.File(TestClip.file.path)) } }
@@ -98,15 +102,17 @@ class VlcjMutationKillersR7AdversarialTest {
             player.setPlaybackSpeed(2f)
             player.play()
             fire { playing() }
+            // The Playing reaction has run, so the seek below runs on its caller's thread, in flight as the end comes.
+            drainTasks()
             gate(1_000L)
             val seeker = thread(isDaemon = true) { player.seekTo(1_000L) }
-            assertTrue(entered.getValue(1_000L).await(5L, TimeUnit.SECONDS), "the seek never reached libvlc")
+            assertTrue(entered.getValue(1_000L).await(HANG_BOUND_MS, TimeUnit.MILLISECONDS), "the seek never reached libvlc")
             fire { finished() }
             gates.getValue(1_000L).countDown()
-            seeker.join(5_000L)
-            val until: Long = System.nanoTime() + 3_000_000_000L
-            while (System.nanoTime() < until && calls.count { it == "play" } < 2) Thread.sleep(10L)
-            tasks.submit {}.get(5L, TimeUnit.SECONDS)
+            seeker.join(HANG_BOUND_MS)
+            assertTrue(!seeker.isAlive, "the seeking thread did not return")
+            // The restart was queued on the task thread before the seek was let go: draining it is enough.
+            drainTasks()
             val afterRestart: List<String> = calls.drop(calls.indexOfLast { it == "play" })
             assertTrue(player.stateFlow.value is VideoPlayerState.Playing, "state ${player.stateFlow.value}")
             assertTrue(
@@ -166,5 +172,10 @@ class VlcjMutationKillersR7AdversarialTest {
             engine.release()
             engine.dispose()
         }
+    }
+
+    private companion object {
+        /** Bounds a hang only: no verdict depends on it. */
+        const val HANG_BOUND_MS: Long = 60_000L
     }
 }

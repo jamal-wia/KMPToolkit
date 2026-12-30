@@ -209,6 +209,7 @@ class RemoteSourcesD2ScoutRealMediaTest {
 
     @Test
     fun aServerWithByteRangesPlaysAndSeeks() {
+        assumeRealVideo()
         val web: RawServer = serve { request, socket, out -> serveClip(request, socket, out, ranges = true) }
         val player: VideoPlayer = newPlayer()
         val state: VideoPlayerState = prepare(player, VideoSource.Remote(url(web)))
@@ -228,6 +229,7 @@ class RemoteSourcesD2ScoutRealMediaTest {
 
     @Test
     fun aRedirectToTheClipPlaysBecauseTheUrlIsPassedToJavaFxAsIs() {
+        assumeRealVideo()
         val web: RawServer = serve { request, socket, out ->
             if (request.path == "/clip.mp4") serveClip(request, socket, out, ranges = true) else head(out, "HTTP/1.1 302 Found", "Location: /clip.mp4", "Content-Length: 0")
         }
@@ -240,6 +242,7 @@ class RemoteSourcesD2ScoutRealMediaTest {
 
     @Test
     fun aFaststartClipIsReadyBeforeTheLastBytesOfTheFileHaveArrived() {
+        assumeRealVideo()
         val gate = CountDownLatch(1)
         val web: RawServer = serve { request, socket, out -> serveClip(request, socket, out, ranges = true, tailGate = gate) }
         try {

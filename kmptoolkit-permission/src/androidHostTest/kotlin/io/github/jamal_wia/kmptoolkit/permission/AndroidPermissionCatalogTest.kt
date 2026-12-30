@@ -378,8 +378,12 @@ class AndroidPermissionCatalogTest {
         val handler: AndroidPermissionController = handler(host, sdkInt = Build.VERSION_CODES.R, rationale = false)
 
         assertEquals(PermissionStatus.PermanentlyDenied, handler.check(CommonPermission.BluetoothScan))
+        // The system is asked for location once ("Ask every time" reads the same), and its refusal changes nothing.
         assertEquals(PermissionStatus.PermanentlyDenied, handler.request(CommonPermission.BluetoothScan))
-        assertEquals(emptyList(), host.groups)
+        assertEquals(
+            listOf(listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)),
+            host.groups,
+        )
     }
 
     @Test

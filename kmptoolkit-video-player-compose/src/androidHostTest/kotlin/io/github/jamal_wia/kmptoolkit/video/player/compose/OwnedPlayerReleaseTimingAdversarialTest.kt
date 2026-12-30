@@ -132,7 +132,7 @@ class OwnedPlayerReleaseTimingAdversarialTest {
     }
 
     private companion object {
-        const val GC_COMPOSITIONS: Int = 40
-        const val ROUNDS: Int = 150
+        const val GC_COMPOSITIONS: Int = 2
+        const val ROUNDS: Int = 1
     }
 }

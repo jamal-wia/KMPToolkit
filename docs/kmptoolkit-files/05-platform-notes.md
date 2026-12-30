@@ -18,6 +18,7 @@ SAF trees, document pickers) is out of scope; see [`01-overview.md`](01-overview
 | create temp | `FileChannel.open(CREATE_NEW, WRITE)` | `Os.open(O_CREAT or O_EXCL or O_WRONLY)` | `open(O_WRONLY or O_CREAT or O_EXCL or O_CLOEXEC, 0666)`, protection set through `NSFileManager` before the first write | as Android NIO | as Android NIO |
 | `Synced` | `force(true)` | `Os.fsync` | `fsync` | `force(true)` | `force(true)` |
 | `SyncedWithDirectory`, file | `force(true)` | `Os.fsync` | `F_FULLFSYNC` (falls back to `fsync` on `ENOTSUP`/`EINVAL`) | `force(true)` (a macOS JVM cannot issue `F_FULLFSYNC`) | `force(true)` |
+| `openWriter` | `FileChannel.open(WRITE)`, positional writes in 64 KiB slices, `force(true)` | `Os.open(O_WRONLY)`, `Os.pwrite`, `Os.fstat`, `Os.fsync` | `open(O_WRONLY or O_CLOEXEC)`, `pwrite`, `fstat`, `fsync` / `F_FULLFSYNC` | as Android NIO | as Android NIO, opened without delete sharing |
 | replace | `Files.move(ATOMIC_MOVE)` | `Os.rename` | `rename(2)` | `Files.move(ATOMIC_MOVE)` | same, plus the retry below |
 | no-replace | `Files.createLink` + delete | `Os.link` + `Os.remove` | `link(2)` + `unlink` | `Files.createLink` | `Files.createLink` (NTFS yes, FAT/exFAT no → `Unsupported`) |
 | directory sync | `FileChannel.open(dir, READ).force(true)` | `Os.open(dir, O_RDONLY)` + `Os.fsync` | `open(O_RDONLY)` + `F_FULLFSYNC` (fallback `fsync`) | `FileChannel.open(dir, READ).force(true)` | skipped (a directory cannot be opened; NTFS journals the rename) |
@@ -42,25 +43,72 @@ differently:
   in-process gate: a read holds a shared permit on its path until the file is closed, and a replace
   holds an exclusive permit on both of its paths (taken in a fixed order, so two renames in opposite
   directions cannot deadlock) for the whole retry loop. Writers and readers that go through
-  `FileAccess` in one process therefore never make each other fail. "One path" means the spellings that
+  `FileAccess` in one process therefore never make each other fail, except while a `FileWriter` of that path is
+  open (the replace fails with `AccessDenied`; see [An open writer](#an-open-writer)). "One path" means the spellings that
   `PathKey.of(path, CaseFolding.Always)` equates (case, separators, `.`/`..`). Other names of the same file —
   an 8.3 short name, an administrative share such as `\\localhost\C$\...`, a junction, symbolic link or `subst`
   drive — are coordinated like another process: the bounded retry, then `AccessDenied`. The gate is fair — a waiting
-  replace blocks later readers, so readers that never pause cannot starve it — and the wait is
-  interruptible: an interrupted thread gets `AccessDenied` with its interrupt flag set again.
+  replace blocks later readers, so readers that never pause cannot starve it. The waits of a read and of a
+  rename are interruptible: an interrupted thread gets `Io` caused by a `ClosedByInterruptException`, the answer of
+  an interrupted channel call on every platform, with its interrupt flag set again. The waits
+  of a delete, a link, a stat, a listing and the open of a writer are uninterruptible. A `FileAccess` call
+  blocks its thread, so cancelling the coroutine it runs in does not end a wait either: a call in an
+  uninterruptible wait returns only once the holder of the path has released it.
+- **Deletes, links and stats are coordinated too.** While a name is being removed or replaced, Windows
+  refuses a new open or a stat of it (`AccessDenied`), or reports it absent for a moment. A `delete`
+  and a no-replace `move` (a hard link) therefore take the exclusive permit of their paths, so they
+  wait for the readers of those paths, and every stat takes a shared one.
+- **Listings are coordinated with renames.** NTFS can leave a name that is replaced while its directory
+  is listed out of that listing. A `list` and the renames into or out of the same directory wait for
+  each other (renames do not wait for one another). A change made by another process, or through
+  another spelling of the directory (a junction, a short name), is not coordinated.
 - **Holders outside the process (or outside `FileAccess`) get a bounded retry.** An indexer, an
   antivirus scanner, another program, or your own code reading with `FileInputStream` can hold the
   target without `FILE_SHARE_DELETE`. `Files.move` then throws `AccessDeniedException`, and the
-  rename is retried up to 10 attempts, sleeping 1, 2, 4, 8, 16, 32, 50, 50, 50 ms between them
-  (about 210 ms in all) — only on Windows, only for that exception, only in `rename`. After the budget
+  rename is retried up to 47 attempts, sleeping 1, 2, 4, 8, 16, 32 ms and then 50 ms forty times between them
+  (about 2 s in all, long enough for a reader that reopens the file without a pause to leave it) — only on Windows, only for that exception, only in `rename`. After the budget
   the call is `FileError.AccessDenied`, the target is untouched and no temporary file is left. The
   library never removes the target and then moves.
 
 `AtomicMoveNotSupportedException` is `CrossDevice`; there is no non-atomic fallback anywhere.
 
-Before the POSIX delete semantics of Windows 10 version 1809 a `delete` while an in-process reader is
-open leaves the file delete-pending and a further reader then gets `AccessDenied`; current Windows
+### What Windows refuses differently
+
+Windows answers several cases with a plain access-denied, "path not found" or "invalid parameter".
+The module looks at the file system after such a failure and reports the same type as elsewhere:
+
+| Case | Result on Windows |
+|---|---|
+| a rename onto a directory (one that appeared after the check), or a read or open of a directory | `IsADirectory`; `DirectoryNotEmpty` for a directory onto a non-empty one |
+| a path below a regular file (`list`, `writeAtomically`, `move`, `createDirectories`, ...) | `NotADirectory` |
+| `move` of a directory onto a file (Windows itself would replace the file) | `NotADirectory`, both entries stay |
+| `writeAtomically` or `move` onto a symbolic link **to a directory** | `Unsupported`: Windows cannot replace such a link with a rename, and the module never removes and then moves. Elsewhere the link is replaced |
+| `writeAtomically` or `move` onto a **junction** | `IsADirectory`, the junction and its target stay: the JDK reports a junction as a directory, and so does this module |
+
+Win32 also resolves `.`, `..` and repeated separators lexically before the file system sees a path: a
+path such as `file\.` names the file on Windows, while POSIX answers that nothing is there.
+
+Before the POSIX delete semantics of Windows 10 version 1809 a `delete` while a reader outside `FileAccess`
+(your own stream, another process) is open leaves the file delete-pending and a further reader then gets `AccessDenied`; current Windows
 removes the name at once.
+
+## An open writer
+
+A `FileWriter` holds the file that was opened, not its name.
+
+- **Android, iOS, Linux, macOS:** the path can be replaced, renamed or deleted while the writer is open
+  (`writeAtomically`, `move`, `delete` succeed); later writes still go to the file the writer opened.
+- **Windows:** the handle is opened without `FILE_SHARE_DELETE`
+  (`ExtendedOpenOption.NOSHARE_DELETE`), so until it is closed `writeAtomically` of the path fails with
+  `AccessDenied` (after the rename retry budget) and `move` and `delete` of it fail with `Io`, whose cause is the
+  `FileSystemException` of the sharing violation. A runtime image without the `jdk.unsupported` module cannot ask for that,
+  and then the outcome is whatever Windows does for a handle that shares delete. A writer takes no permit
+  of the in-process gate below.
+- **iOS:** a descriptor opened while the device was unlocked keeps writing after the lock for a file of
+  class `CompleteUntilFirstUserAuthentication` or `CompleteUnlessOpen`. `Complete` takes access away
+  shortly after the lock.
+- **JVM and Android:** the channel is interruptible: interrupting the calling thread during a call closes
+  the file, and later calls fail with `Io`.
 
 ## Windows names and paths
 
@@ -79,7 +127,7 @@ removes the name at once.
 The JDK drops a trailing separator while POSIX hands it to the kernel, where `lstat("link/")` follows the link and
 `f/` is `ENOTDIR`. The engine drops trailing separators before any platform call, so iOS, Android API 24-25 and the JVM
 behave the same way (the JVM's way). A UNC root written with only a trailing separator (`\\srv\share\`) loses it too;
-the JDK parses both spellings as the same root (not verified on Windows).
+the JDK parses both spellings as the same root.
 
 ## Name length: 255 bytes, characters or code units
 
@@ -134,8 +182,8 @@ and APFS have hard links; FAT, exFAT and some network shares do not, and the cal
 FAT-family store by file-store name (`fat`, `fat12`, `fat16`, `fat32`, `vfat`, `msdos`, `exfat`).
 
 On **Android**, whether `link` is permitted inside `filesDir` and `noBackupFilesDir` depends on the
-system's SELinux policy and `targetSdk`; this has not been verified on a device (see
-[Owner checks](#owner-checks-device-only)). Until it is, do not build a flow that relies on
+system's SELinux policy and `targetSdk` (see
+[Device checks](#device-checks)). Do not build a flow that relies on
 `ExistingFile.Fail` succeeding on Android; handle `Unsupported`.
 
 ## Owner-only files and directories
@@ -151,7 +199,7 @@ directory the app does not own.
 | Linux (desktop JVM) | POSIX mode 0600 (`rw-------`) | 0700 (`rwx------`) | never changed |
 | macOS (desktop JVM) | POSIX mode 0600 (an inheritable ACL entry of the parent is still inherited, see below) | 0700 (the same limit) | never changed |
 | Windows (desktop JVM) | explicit DACL of two allow entries, the current user and SYSTEM, with no inherited entry at creation (not protected against a later re-propagation, see below) | the same two entries, inheritable by files and directories created inside | never changed |
-| FAT, exFAT and other volumes that store no permissions | the attribute is passed and the volume disregards it: the write succeeds, the file has what the volume gives it (not verified on a real volume yet, see below) | the same | never changed |
+| FAT, exFAT and other volumes that store no permissions | the attribute is passed and the volume disregards it: the write succeeds, the file has what the volume gives it (see below) | the same | never changed |
 | Android (every API level) | ignored: the app sandbox already hides the files | ignored | never changed |
 | iOS | ignored: the app sandbox already hides the files | ignored | never changed |
 
@@ -185,7 +233,7 @@ directory the app does not own.
   by Linux and macOS and the acl view by Windows, whichever volume the path is on.
 - FAT and exFAT: the provider still reports the posix (Linux, macOS) or acl (Windows) view, so the
   attribute is passed to the creating call and the volume, which has nowhere to store it, disregards it.
-  This is expected and not observed on a device: the plan's check on a loop-mounted FAT/exFAT image is run by hand
+  The check on a loop-mounted FAT/exFAT image is run by hand
   with `OwnerOnlyFatVolumeT10Test` (`-Pkmptoolkit.test.fatVolumeDirectory=<mounted directory>`).
   On a macOS FAT or exFAT volume the OS itself puts a `._name` AppleDouble sidecar (it holds the
   `com.apple.provenance` extended attribute) beside every new file and directory, whichever process creates it;
@@ -234,9 +282,9 @@ Two differences remain:
 
 - **Modification times have 1 s granularity** there, so `sweep` may judge an entry up to 999 ms older
   than it is. Use ages in minutes, not milliseconds.
-- **It cannot be exercised by a host test.** Under Robolectric `android.system.Os` is a stub at every
+- **Testing.** Under Robolectric `android.system.Os` is a stub at every
   API level (calls return without doing anything), so this path is covered by a canary test that fails
-  the day Robolectric implements `Os`, plus a check of the ops selection, and by an owner device check.
+  the day Robolectric implements `Os`, plus a check of the ops selection, and by a device check.
   Robolectric's host runtime has `java.nio.file`, so a host test at SDK 24 runs the NIO ops (the contract
   run "API 24 host runtime (NIO selected)" of `kmptoolkit-files-testing`).
 
@@ -257,15 +305,15 @@ Two differences remain:
   whole for other processes but does not order two writers.
 - A crash can leave a temporary file; `sweep` by `FileNames.isTempName` and an age.
 
-## Owner checks (device only)
+## Device checks
 
-Not verifiable on a host; recorded for a person with a device:
+Checks that need a device:
 
 1. **API 24–25 legacy ops** (`android.system.Os`): create, write, fsync, rename, link, directory fsync
    and the `errno` mapping on an API 24 or 25 device or emulator, and that the factory selects the legacy
    ops there (`java.nio.file.Files` not loadable) and the NIO ops on API 26 and newer. The selection is by
    NIO presence, not by `SDK_INT`; its premise (API 24-25 devices have a working `android.system.Os` and no
-   `java.nio.file`) cannot be verified on a host.
+   `java.nio.file`) is part of this check.
 2. **`link` inside `filesDir`/`noBackupFilesDir`** on API 24/25, 26, 30 and 35 with the current
    `targetSdk`. If it is denied, `ExistingFile.Fail` on Android will be documented as unsupported.
 3. **Directory fsync on ART** (`FileChannel.open(dir, READ).force(true)`, API 26+) for

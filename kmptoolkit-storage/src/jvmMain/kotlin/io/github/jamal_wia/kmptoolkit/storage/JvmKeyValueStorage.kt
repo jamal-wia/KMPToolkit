@@ -12,9 +12,11 @@ import io.github.jamal_wia.kmptoolkit.files.PathKey
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.createFileAccess
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.CrossProcessLock
+import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.InterruptHygiene
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.Jca
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.JcaFailure
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.LockAcquisition
+import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.StoreReadGate
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.refuseUnlessRegularOrAbsent
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.withStoreContext
 import java.io.ByteArrayOutputStream
@@ -22,8 +24,10 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.nio.channels.ClosedByInterruptException
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.nio.file.AccessDeniedException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.util.Properties
@@ -61,9 +65,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * separate `<file>.lock` ([CrossProcessLock]), so two app instances or two parallel tools never lose each other's
  * updates. One 10 second budget covers both waits of a write: a write that cannot get both locks in that time fails
  * with [StorageError.Unavailable] and changes nothing, however many writes queue in front of it. On a file system that
- * refuses file locks the write is coordinated within this process only, as before 6.0.0. Reads take no lock at all:
+ * refuses file locks the write is coordinated within this process only, as before 6.0.0. Reads take no lock of the store:
  * a write publishes only by atomic rename and `clear()` by one unlink, so a read always sees a whole old or a whole new
- * file, and a read never waits behind a write that waits for another process.
+ * file, and a read never waits behind a write that waits for another process. On Windows, where a file that is open
+ * cannot be replaced, the reads and writes of this process also pass a fair in-process read-write gate ([StoreReadGate]):
+ * a write is not starved by this process's own readers, and a read waits for a running write for at most 250 ms.
  */
 internal class JvmKeyValueStorage(
     private val file: File,
@@ -71,6 +77,7 @@ internal class JvmKeyValueStorage(
     private val files: FileAccess = createFileAccess(),
     private val crossProcessLock: CrossProcessLock = CrossProcessLock(),
     private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    private val readGate: StoreReadGate = StoreReadGate(),
 ) : KeyValueStorage {
 
     /**
@@ -211,15 +218,15 @@ internal class JvmKeyValueStorage(
         return middle.length in 1..MAX_LEGACY_TEMPORARY_DIGITS && middle.all { it in '0'..'9' }
     }
 
-    private fun load(): Properties {
+    private fun load(): Properties = readGate.read(lockKey, ::loadUngated)
+
+    private fun loadUngated(): Properties {
         val properties = Properties()
         // Opened directly, never "isFile, then open": a delete in between (another process's clear()) is simply "no file".
         // Files.newInputStream, not FileInputStream: NIO opens with share-delete, so on Windows an open reader cannot make
         // another process's atomic rename fail.
         val input: java.io.InputStream = try {
-            // A named pipe would block this open forever (a lost I/O thread, a held in-process lock): the file must be a regular one.
-            refuseUnlessRegularOrAbsent(file.toPath(), "The storage file")
-            Files.newInputStream(file.toPath())
+            openStore()
         } catch (_: NoSuchFileException) {
             return properties
         }
@@ -232,17 +239,48 @@ internal class JvmKeyValueStorage(
         return properties
     }
 
+    /**
+     * Windows refuses, for a moment, to open a file that another process or instance is just replacing or deleting
+     * ("access denied"), so there the open is tried again after a short pause; a refusal that stays is reported.
+     */
+    private fun openStore(): java.io.InputStream {
+        var attempt = 0
+        while (true) {
+            try {
+                // A named pipe would block this open forever (a lost I/O thread, a held in-process lock): the file must be a regular one.
+                refuseUnlessRegularOrAbsent(file.toPath(), "The storage file")
+                return Files.newInputStream(file.toPath())
+            } catch (denied: AccessDeniedException) {
+                // path-hygiene-ignore: PH1 a host fact, not a path: only Windows refuses an open while the file is being replaced
+                if (File.separatorChar != '\\' || attempt >= OPEN_BACKOFF_MILLIS.size) throw denied
+                // low-level-sync: blocking-thread - the open runs in a non-suspending block under the store locks; the
+                // wait is bounded (about 255 ms in all) and only Windows takes this path
+                try {
+                    Thread.sleep(OPEN_BACKOFF_MILLIS[attempt++])
+                } catch (interrupted: InterruptedException) {
+                    // The same answer as an interrupted channel read, an IOException, so the call still returns a value; the
+                    // status goes back on the thread and InterruptHygiene drops it again if it was found clear.
+                    Thread.currentThread().interrupt()
+                    InterruptHygiene.noteRestored()
+                    throw ClosedByInterruptException().apply { initCause(interrupted) }
+                }
+            }
+        }
+    }
+
     private fun write(properties: Properties) {
         val buffer = ByteArrayOutputStream()
         val writer = OutputStreamWriter(buffer, StandardCharsets.UTF_8)
         properties.store(writer, null)
         writer.flush()
         // The temporary sibling is `<temporaryPrefixOf(file name)><digits>.tmp`, the shape clear() recognizes as this store's own.
-        val result: FileResult<Unit> = files.writeAtomically(
-            file.absolutePath,
-            buffer.toByteArray(),
-            WriteOptions(Durability.Synced, createParentDirectories = true, tempPrefix = tempPrefix, ownerOnly = true),
-        )
+        val result: FileResult<Unit> = readGate.write(lockKey) {
+            files.writeAtomically(
+                file.absolutePath,
+                buffer.toByteArray(),
+                WriteOptions(Durability.Synced, createParentDirectories = true, tempPrefix = tempPrefix, ownerOnly = true),
+            )
+        }
         if (result is FileResult.Failure) {
             val error: FileError = result.error
             throw IOException(error.toString(), (error as? FileError.Io)?.cause)
@@ -293,10 +331,15 @@ private const val HASHED_PREFIX_KEPT_BYTES: Int = FileAccessConfig.MAX_TEMP_PREF
  * [FileAccessConfig.MAX_TEMP_PREFIX_BYTES]; otherwise the name cut at a code point boundary to 215 UTF-8 bytes, `~`,
  * and the first 8 bytes of SHA-256 of the whole name as 16 lowercase hex characters: at most 232 bytes, stable, and
  * different for two names that share their first 215 bytes (`~` after digits-only legacy matching also keeps a short
- * store's rule from matching it).
+ * store's rule from matching it). A name this host cannot use for a file (Windows: `:`, `*`, a device name) takes
+ * the same hashed shape with the characters replaced, so that asking for the prefix never throws; what the host
+ * makes of the store file itself is then a typed failure of the operation.
  */
 internal fun temporaryPrefixOf(fileName: String): String {
-    if (fileName.toByteArray(StandardCharsets.UTF_8).size <= FileAccessConfig.MAX_TEMP_PREFIX_BYTES) return fileName
+    val usable: Boolean = FileNames.isPlainName(fileName + "0.tmp")
+    if (usable && fileName.toByteArray(StandardCharsets.UTF_8).size <= FileAccessConfig.MAX_TEMP_PREFIX_BYTES) {
+        return fileName
+    }
     var bytes = 0
     var end = 0
     while (end < fileName.length) {
@@ -313,5 +356,14 @@ internal fun temporaryPrefixOf(fileName: String): String {
     }
     val digest: ByteArray = Jca.sha256(fileName.toByteArray(StandardCharsets.UTF_8))
     val hash: String = digest.take(8).joinToString("") { "%02x".format(it) }
-    return fileName.substring(0, end) + "~" + hash
+    val kept: String = fileName.substring(0, end)
+    val prefix: String = kept + "~" + hash
+    if (FileNames.isPlainName(prefix + "0.tmp")) return prefix
+    // A device name is refused whatever follows it, hence the leading "~".
+    return "~" + kept.take(SAFE_PREFIX_CHARS).map { if (it.isLetterOrDigit() || it == '-') it else '_' }.joinToString("") + "~" + hash
 }
+
+private const val SAFE_PREFIX_CHARS: Int = 32
+
+/** The pauses before an open that Windows refused is tried again. */
+private val OPEN_BACKOFF_MILLIS: LongArray = longArrayOf(1, 2, 4, 8, 16, 32, 64, 128)

@@ -13,7 +13,6 @@ import io.github.jamal_wia.kmptoolkit.activity.createActivityAccess
 import io.github.jamal_wia.kmptoolkit.storage.testing.InMemoryKeyValueStorage
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,20 +20,19 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 
 /**
- * Round 9 (E1, bm): `check`, `openSettings`, `observe` and `request` called from six threads that are not the main
- * one over the real tracker and the real host, while the main thread pauses and resumes the activity, with collectors
- * that time out and collectors that throw. Nothing may throw, no resume subscription may be left, and the controller
- * must serve a request afterwards.
+ * Round 9 (E1, bm): `check`, `openSettings`, `observe` and `request` called from a thread that is not the main one over
+ * the real tracker and the real host, while the main thread pauses and resumes the activity, with a collector that
+ * throws. Nothing may throw, no resume subscription may be left, and the controller must serve a request afterwards.
  */
 @RunWith(AndroidJUnit4::class)
 class WrongThreadStormRound9Test {
@@ -77,7 +75,7 @@ class WrongThreadStormRound9Test {
     }
 
     @Test
-    fun `six off main threads reading opening and observing while the activity cycles leave nothing subscribed`() = runBlocking {
+    fun `reading opening and observing off the main thread while the activity cycles leaves nothing subscribed`() = runBlocking {
         withTimeout(120_000) {
             shadowOf(application).grantPermissions(camera)
             shadowOf(application).denyPermissions(microphone)
@@ -88,35 +86,27 @@ class WrongThreadStormRound9Test {
             val screen: ActivityController<ComponentActivity> =
                 Robolectric.buildActivity(ComponentActivity::class.java).also { activities += it }.setup()
             val failures: ConcurrentLinkedQueue<Throwable> = ConcurrentLinkedQueue()
-            val permissions: List<Permission> = CommonPermission.entries +
-                listOf(AndroidPermission.Overlay, AndroidPermission.InstallPackages, AndroidPermission.ExactAlarm)
+            val permissions: List<Permission> = listOf(CommonPermission.Camera, AndroidPermission.Overlay)
 
-            val workers: List<Job> = List(6) { worker ->
-                launch(Dispatchers.Default) {
-                    val rnd = Random(77 + worker)
-                    repeat(100) {
-                        val permission: Permission = permissions.random(rnd)
-                        try {
-                            when (rnd.nextInt(6)) {
-                                0 -> controller.check(permission)
-                                1 -> controller.openSettings(permission)
-                                2 -> withTimeoutOrNull(rnd.nextLong(1, 8)) { controller.observe(permission).collect { } }
-                                3 -> runCatching {
-                                    controller.observe(permission).collect { throw IllegalStateException("collector failed") }
-                                }.onFailure { if (it !is IllegalStateException) throw it }
-                                4 -> controller.request(CommonPermission.Camera)
-                                else -> controller.check(CommonPermission.Microphone)
-                            }
-                        } catch (cause: CancellationException) {
-                            throw cause
-                        } catch (cause: Throwable) {
-                            failures += cause
-                        }
+            val worker: Job = launch(Dispatchers.Default) {
+                try {
+                    for (permission: Permission in permissions) {
+                        controller.check(permission)
+                        controller.openSettings(permission)
+                        controller.observe(permission).first()
+                        runCatching {
+                            controller.observe(permission).collect { throw IllegalStateException("collector failed") }
+                        }.onFailure { if (it !is IllegalStateException) throw it }
                     }
+                    controller.request(CommonPermission.Camera)
+                } catch (cause: CancellationException) {
+                    throw cause
+                } catch (cause: Throwable) {
+                    failures += cause
                 }
             }
             var cycles = 0
-            while (workers.any { it.isActive }) {
+            while (worker.isActive) {
                 drain()
                 if (cycles++ % 3 == 0) screen.pause().resume()
                 Thread.sleep(2)

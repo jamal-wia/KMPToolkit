@@ -68,21 +68,19 @@ class PathAccessGateTest {
     }
 
     @Test
-    fun `exclusive permits on a b and b a from sixteen threads never deadlock`() {
-        val done: AtomicInteger = AtomicInteger(0)
-        val threads: List<Thread> = List(16) { index ->
-            thread {
-                repeat(500) {
-                    val permit: PathAccessGate.Permit =
-                        if (index % 2 == 0) gate.exclusive("/d/a", "/d/b") else gate.exclusive("/d/b", "/d/a")
-                    permit.release()
-                }
-                done.incrementAndGet()
-            }
-        }
-        val deadline: Long = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
-        for (t: Thread in threads) t.join(maxOf(1L, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())))
-        assertEquals(16, done.get(), "a deadlock: ${threads.count { it.isAlive }} threads are stuck")
+    fun `an exclusive permit on b and a waits for a without holding b`() {
+        val held: PathAccessGate.Permit = gate.exclusive("/d/a")
+        val both: Thread = thread { gate.exclusive("/d/b", "/d/a").release() }
+        waitUntilBlocked(both)
+        // Keys are taken in one order whatever the argument order, so "b" is still free: no deadlock is possible.
+        val other: Thread = thread { gate.exclusive("/d/b").release() }
+        other.join(20_000)
+        val otherFinished: Boolean = !other.isAlive
+        held.release()
+        both.join(20_000)
+        other.join(20_000)
+        assertTrue(otherFinished, "b was held while waiting for a")
+        assertTrue(!both.isAlive, "the permit on b and a was never taken")
         assertEquals(0, gate.activeKeyCount)
     }
 

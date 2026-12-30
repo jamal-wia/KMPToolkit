@@ -1,0 +1,176 @@
+package = io.github.jamal_wia.kmptoolkit.core.audio.objc.tap
+language = Objective-C
+linkerOpts = -framework AVFoundation -framework MediaToolbox -framework CoreMedia -framework CoreFoundation
+
+---
+// The processing tap of an AVPlayer item. Its process callback runs on the player's realtime render thread,
+// so it is written here in C: it allocates nothing, takes no lock and runs no Kotlin, whose garbage
+// collector could stall the thread and be heard in the app's own playback. It only copies the samples into a
+// preallocated single-producer/single-consumer ring, which Kotlin drains on a thread of its own.
+#import <AVFoundation/AVFoundation.h>
+#import <MediaToolbox/MediaToolbox.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+
+#define KMPT_MAX_CHANNELS 2
+
+typedef struct {
+    atomic_int references;
+    atomic_llong written;
+    atomic_llong taken;
+    // Samples before this position are of an earlier format and are never read; formats counts the changes.
+    atomic_llong formatFrom;
+    atomic_int formats;
+    atomic_int sampleRate;
+    atomic_int channels;
+    int planar;
+    int readable;
+    long long capacity;
+    float samples[];
+} kmpt_ring;
+
+static inline void * _Nullable kmpt_ring_create(int capacity) {
+    kmpt_ring *ring = (kmpt_ring *)calloc(1, sizeof(kmpt_ring) + (size_t)capacity * sizeof(float));
+    if (ring == NULL) return NULL;
+    atomic_init(&ring->references, 1);
+    ring->capacity = capacity;
+    return ring;
+}
+
+static inline void kmpt_ring_retain(void * _Nonnull handle) {
+    atomic_fetch_add(&((kmpt_ring *)handle)->references, 1);
+}
+
+static inline void kmpt_ring_release(void * _Nonnull handle) {
+    if (atomic_fetch_sub(&((kmpt_ring *)handle)->references, 1) == 1) free(handle);
+}
+
+// What the audio is; only while the producer is not writing.
+static inline void kmpt_ring_set_format(void * _Nonnull handle, int sampleRate, int channels, int planar,
+                                        int readable) {
+    kmpt_ring *ring = (kmpt_ring *)handle;
+    atomic_store(&ring->formatFrom, atomic_load(&ring->written));
+    atomic_fetch_add(&ring->formats, 1);
+    atomic_store(&ring->sampleRate, sampleRate);
+    atomic_store(&ring->channels, channels);
+    ring->planar = planar;
+    ring->readable = readable && channels >= 1 && channels <= KMPT_MAX_CHANNELS;
+}
+
+static inline int kmpt_ring_sample_rate(void * _Nonnull handle) {
+    return atomic_load(&((kmpt_ring *)handle)->sampleRate);
+}
+
+static inline int kmpt_ring_channels(void * _Nonnull handle) {
+    return atomic_load(&((kmpt_ring *)handle)->channels);
+}
+
+// The producer. A buffer that does not fit is dropped whole.
+static inline void kmpt_ring_write(void * _Nonnull handle, const AudioBufferList * _Nonnull list,
+                                   long long frames) {
+    kmpt_ring *ring = (kmpt_ring *)handle;
+    if (!ring->readable || frames <= 0) return;
+    int channels = atomic_load(&ring->channels);
+    long long count = frames * channels;
+    long long written = atomic_load_explicit(&ring->written, memory_order_relaxed);
+    long long taken = atomic_load_explicit(&ring->taken, memory_order_acquire);
+    if (count > ring->capacity - (written - taken)) return;
+    if (ring->planar) {
+        if ((int)list->mNumberBuffers < channels) return;
+        for (int channel = 0; channel < channels; channel++) {
+            const float *data = (const float *)list->mBuffers[channel].mData;
+            if (data == NULL) return;
+            for (long long frame = 0; frame < frames; frame++) {
+                ring->samples[(written + frame * channels + channel) % ring->capacity] = data[frame];
+            }
+        }
+    } else {
+        const float *data = (const float *)list->mBuffers[0].mData;
+        if (data == NULL) return;
+        for (long long index = 0; index < count; index++) {
+            ring->samples[(written + index) % ring->capacity] = data[index];
+        }
+    }
+    atomic_store_explicit(&ring->written, written + count, memory_order_release);
+}
+
+static inline int kmpt_ring_formats(void * _Nonnull handle) {
+    return atomic_load(&((kmpt_ring *)handle)->formats);
+}
+
+// The consumer: the number of samples that wait, after dropping those of an earlier format, which also frees
+// their room for the producer.
+static inline int kmpt_ring_available(void * _Nonnull handle) {
+    kmpt_ring *ring = (kmpt_ring *)handle;
+    long long from = atomic_load(&ring->formatFrom);
+    if (atomic_load_explicit(&ring->taken, memory_order_relaxed) < from) {
+        atomic_store_explicit(&ring->taken, from, memory_order_release);
+    }
+    return (int)(atomic_load_explicit(&ring->written, memory_order_acquire) -
+                 atomic_load_explicit(&ring->taken, memory_order_relaxed));
+}
+
+// The consumer: takes up to max samples, whole frames.
+static inline int kmpt_ring_read(void * _Nonnull handle, float * _Nonnull destination, int max) {
+    kmpt_ring *ring = (kmpt_ring *)handle;
+    int channels = atomic_load(&ring->channels);
+    if (channels < 1) return 0;
+    long long taken = atomic_load_explicit(&ring->taken, memory_order_relaxed);
+    long long available = atomic_load_explicit(&ring->written, memory_order_acquire) - taken;
+    long long count = available < max ? available : max;
+    count -= count % channels;
+    for (long long index = 0; index < count; index++) {
+        destination[index] = ring->samples[(taken + index) % ring->capacity];
+    }
+    atomic_store_explicit(&ring->taken, taken + count, memory_order_release);
+    return (int)count;
+}
+
+static void kmpt_tap_init(MTAudioProcessingTapRef tap, void *clientInfo, void **storage) {
+    *storage = clientInfo;
+}
+
+static void kmpt_tap_finalize(MTAudioProcessingTapRef tap) {
+    kmpt_ring_release(MTAudioProcessingTapGetStorage(tap));
+}
+
+static void kmpt_tap_prepare(MTAudioProcessingTapRef tap, CMItemCount maxFrames,
+                             const AudioStreamBasicDescription *format) {
+    int readable = format->mFormatID == kAudioFormatLinearPCM &&
+        (format->mFormatFlags & kAudioFormatFlagIsFloat) != 0 && format->mBitsPerChannel == 32;
+    kmpt_ring_set_format(MTAudioProcessingTapGetStorage(tap), (int)format->mSampleRate,
+                         (int)format->mChannelsPerFrame,
+                         (format->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0, readable);
+}
+
+static void kmpt_tap_process(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioProcessingTapFlags flags,
+                             AudioBufferList *buffers, CMItemCount *framesOut,
+                             MTAudioProcessingTapFlags *flagsOut) {
+    // The source audio is fetched into the buffers the player goes on to play, so it passes unchanged.
+    if (MTAudioProcessingTapGetSourceAudio(tap, frames, buffers, flagsOut, NULL, framesOut) != noErr) return;
+    kmpt_ring_write(MTAudioProcessingTapGetStorage(tap), buffers, (long long)*framesOut);
+}
+
+// An audio mix that taps track into the ring, or nil. The tap holds a reference of its own to the ring.
+static inline AVAudioMix * _Nullable kmpt_tap_mix(AVAssetTrack * _Nonnull track, void * _Nonnull ring) {
+    MTAudioProcessingTapCallbacks callbacks = {
+        kMTAudioProcessingTapCallbacksVersion_0, ring, kmpt_tap_init, kmpt_tap_finalize,
+        kmpt_tap_prepare, NULL, kmpt_tap_process,
+    };
+    MTAudioProcessingTapRef tap = NULL;
+    kmpt_ring_retain(ring);
+    OSStatus status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks,
+                                                 kMTAudioProcessingTapCreationFlag_PostEffects, &tap);
+    if (status != noErr || tap == NULL) {
+        kmpt_ring_release(ring);
+        return nil;
+    }
+    AVMutableAudioMixInputParameters *parameters =
+        [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];
+    parameters.audioTapProcessor = tap;
+    // The parameters retain the tap; finalize runs when they let it go.
+    CFRelease(tap);
+    AVMutableAudioMix *mix = [AVMutableAudioMix audioMix];
+    mix.inputParameters = @[parameters];
+    return mix;
+}

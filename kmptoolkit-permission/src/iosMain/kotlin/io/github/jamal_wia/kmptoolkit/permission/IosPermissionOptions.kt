@@ -19,6 +19,8 @@ import platform.UserNotifications.UNAuthorizationOptions
  *   [requestTemporaryFullAccuracy]. `null` keeps the 4.x behaviour: such a request returns
  *   [PermissionStatus.Limited] at once. A key that is absent from `Info.plist` makes
  *   [createPermissionController] throw [IllegalStateException] naming it. Must not be blank.
+ * @property alarmAuthorization how [IosPermission.Alarms] reads and asks for the AlarmKit authorization.
+ *   `null`, the default, makes that entry read [PermissionStatus.Unavailable].
  */
 public data class IosPermissionOptions(
     public val notificationOptions: Set<IosNotificationOption> = setOf(
@@ -27,6 +29,7 @@ public data class IosPermissionOptions(
         IosNotificationOption.Sound,
     ),
     public val temporaryFullAccuracyPurposeKey: String? = null,
+    public val alarmAuthorization: IosAlarmAuthorization? = null,
 ) {
     init {
         require(notificationOptions.isNotEmpty()) { "notificationOptions must not be empty" }

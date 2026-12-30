@@ -68,7 +68,7 @@ internal class CaseLog {
 
     /** A claim the library makes. A false one fails the case. */
     fun check(claim: String, holds: Boolean, evidence: String = "") {
-        if (!holds) failed.incrementAndFetch()
+        if (!holds) { val _ = failed.incrementAndFetch() }
         append((if (holds) "  ok   " else "  FAIL ") + claim + if (evidence.isEmpty()) "" else "  [$evidence]")
     }
 

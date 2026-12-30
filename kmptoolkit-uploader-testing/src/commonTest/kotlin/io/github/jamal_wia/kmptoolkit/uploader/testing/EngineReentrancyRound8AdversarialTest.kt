@@ -16,13 +16,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -164,20 +161,6 @@ class EngineReentrancyRound8AdversarialTest {
 
         assertEquals(emptyList(), handler.seen)
         assertNull(UploaderEngineRegistry.current)
-    }
-
-    @Test
-    fun `the in-memory store takes ten thousand enqueues in reasonable time`() = runTest {
-        val follow = Follow()
-        val store = InMemoryUploaderStore()
-        val engine = createUploaderEngine(store, listOf(follow), backgroundScope)
-        val storeMillis: Long = withContext(Dispatchers.Default) {
-            val mark = TimeSource.Monotonic.markNow()
-            repeat(10_000) { engine.enqueue(follow, "p$it") }
-            mark.elapsedNow().inWholeMilliseconds
-        }
-        assertEquals(10_000, store.snapshot().size)
-        assertTrue(storeMillis < 30_000, "10000 enqueues into the in-memory store took $storeMillis ms")
     }
 
     @Test

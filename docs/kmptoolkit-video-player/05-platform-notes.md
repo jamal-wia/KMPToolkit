@@ -117,7 +117,7 @@ so a surface attached to it stays attached. `release()` releases the ExoPlayer i
 | any event after `release()` returned | not forwarded, including one already queued on a busy looper behind the reset |
 | `STATE_BUFFERING` / leaving it | `isBufferingFlow` `true` / `false` (a seek buffers briefly too) |
 | `onVideoSizeChanged` | `videoSizeFlow`: width × `pixelWidthHeightRatio` by height; a zero size is `null`. Media3 applies rotation before reporting. |
-| `STATE_ENDED` | `Completed`. The engine also clears `playWhenReady`, so a later seek does not resume playback on its own. Never reached with `RepeatMode.One` (`REPEAT_MODE_ONE`). |
+| `STATE_ENDED` | `Completed`. The engine also clears `playWhenReady`, so a later seek does not resume playback on its own. Dropped while a seek made before it is still queued. Never reached with `RepeatMode.One` (`REPEAT_MODE_ONE`). |
 
 The picture size is reported once the video has a surface to render to — attach one (the Compose
 surface does) before expecting `videoSizeFlow` to fill in.
@@ -132,19 +132,10 @@ surface does) before expecting `videoSizeFlow` to fill in.
 - **Errors are Media3's.** `PlaybackException.errorCode` distinguishes network, HTTP-status, parsing
   and decoder failures; the type is Media3's `ExoPlaybackException` in practice.
 
-**Known issue: a player driven from a background thread.** If `prepare`, `unload` or `release` is called on a thread other
-than the main thread at the very moment the previous source is reporting an event on the main thread (a failure, a
-buffering change, the picture size or the end of playback), that event can, in rare cases, be applied to the player after
-the call: a new source being prepared may end in `VideoPlayerState.Error` with the previous source's failure, or show
-buffering until ExoPlayer reports a change. A player driven from the main thread (the normal case for a screen) is not
-affected. A fix is planned for a later release.
-
-**Known issue: a seek or stop from a background thread at the very end.** If a seek (`seekTo`, `seekForward`,
-`seekBackward`, `replay`) or `stop()` is called on a thread other than the main thread while the end of the source is
-already queued on the main thread (the last few milliseconds of playback), the end can win: the player reads
-`VideoPlayerState.Completed` and the seek or stop is lost, with ExoPlayer paused at its target. `play()` then replays from
-the start, and a new seek works. A player driven from the main thread is not affected. A fix is planned for a later
-release.
+**Calls from a background thread.** `release`, `unload` and `prepare` called off the main thread wait for an event the
+engine is delivering on the main thread at that moment, so the previous source's event is never applied after them. A
+seek or `stop()` made off the main thread while the end of the source is queued on the main thread wins: that end is
+dropped and playback goes on from the target.
 
 ## iOS
 
@@ -185,17 +176,29 @@ Apple could change it without notice. It applies to the playlist and segment req
 makes for that asset. If you would rather not depend on it, use a signed URL (query-string token)
 and pass no headers — a source with no headers creates the asset with no options at all.
 
-**The audio session.** With `managesAudioSession = true` (the default), loading a source sets the
-shared `AVAudioSession` to `AVAudioSessionCategoryPlayback` with mode `AVAudioSessionModeMoviePlayback`
-and activates it — without that, a video's sound is muted by the ringer switch. The setting is
-process-wide; pass `managesAudioSession = false` when the app owns the session (for example because
-it also records, or mixes with other audio). The session is left active after `release()`: it is
-shared by every player and by `kmptoolkit-audio-player`, so no single player can tell when it is
-safe to deactivate. An app that wants other apps' audio to resume deactivates it itself
-(`setActive(false, withOptions: .notifyOthersOnDeactivation)`) when it knows no player is running,
-or passes `managesAudioSession = false`. Interruptions (a call, Siri, a route change) are not
-observed: the player neither pauses nor reports them. The `audio` background mode is not needed —
-background playback is out of scope for this module.
+**The audio session.** With `managesAudioSession = true` (the default), a player holds the shared
+`AVAudioSession` from the first `play()` until the source is unloaded or released (or a `prepare` that replaces it
+fails or its caller cancels it; one replaced by another `prepare` keeps the hold), through the coordinator that `kmptoolkit-audio-recorder` and `kmptoolkit-audio-player` share.
+`prepare` claims nothing, so a video loads during a phone call and other apps keep playing until `play()`. Alone,
+the player sets `AVAudioSessionCategoryPlayback` with mode `AVAudioSessionModeMoviePlayback` and activates it: without
+that, a video's sound is muted by the ringer switch. While a recorder of the suite holds the input, the category stays
+`PlayAndRecord`. Every start claims again, `replay()` and an autoplay included. A session the system refuses leaves the
+player `Paused` with the reason in `playRefusalFlow`, the source still loaded.
+
+**Music of other apps (8.0.0).** Activating the session stops the audio of other apps. Once the last holder of the suite
+lets go, the previous category, mode and options are restored and the session is deactivated with
+`notifyOthersOnDeactivation`, behind the teardown of the video, so that they are told they may go on. A pause, the end
+of a video and an `Error` during playback keep the hold: call `unload()` when the music should return. A `prepare` that replaces a loaded source keeps
+it. With `resumeOtherApps = false` the player does not ask for that. The rules between holders, and what happens in the
+background (the deactivation waits for the foreground), are those of the
+[audio player](../kmptoolkit-audio-player/05-platform-notes.md). Do not deactivate the session yourself while the
+library manages it: the app cannot see the other holders. Activating and deactivating are synchronous and run on the
+main thread.
+
+The coordinator sees only the suite's modules: pass `managesAudioSession = false` when the app owns the session, for
+example for its own recording or audio engine. Interruptions (a call, Siri, a route change) are not observed: the
+player neither pauses nor reports them. The `audio` background mode is not needed: background playback is out of scope
+for this module.
 
 **Rendering.** The player itself is headless. `kmptoolkit-video-player-compose` renders it through
 an `AVPlayerLayer` bound to the `AVPlayer` returned by the `@ToolkitInternalApi`
@@ -231,7 +234,7 @@ until `ReadyToPlay` or `Failed`, which is also what makes `prepare` cancellable:
 cancels the asset's loading and leaves the player empty.
 
 **Repeat mode.** `RepeatMode.One` is implemented by seeking back to zero and playing again when the
-item reaches its end; completion is not reported while it is on. There can be a frame-or-two gap at
+item reaches its end, if the app is playing it (a paused source stays paused); completion is not reported while it is on. There can be a frame-or-two gap at
 the loop point — `AVPlayerLooper` would be gapless but needs an `AVQueuePlayer` and item templates,
 which does not fit a player that swaps its source on every `prepare`.
 
@@ -250,12 +253,8 @@ setting a speed while paused does not start playback.
 code and `localizedDescription` of the failed `AVPlayerItem`; an asset missing from the bundle, a
 blank file path or a URL `NSURL` refuses is an `IllegalArgumentException`.
 
-**Known issue: a player driven from a background thread.** If `prepare`, `unload` or `release` is called on a thread other
-than the main thread at the very moment the previous source is reporting an event on the main thread (a failure, a
-buffering change, the picture size or the end of playback), that event can, in rare cases, be applied to the player after
-the call: a new source being prepared may end in `VideoPlayerState.Error` with the previous source's failure, or show
-buffering until AVPlayer reports a change. A player driven from the main thread (the normal case for a screen) is not
-affected. A fix is planned for a later release.
+**Calls from a background thread.** `release`, `unload` and `prepare` called off the main thread wait for an event the
+engine is delivering on the main thread at that moment, so the previous source's event is never applied after them.
 
 ## Desktop
 

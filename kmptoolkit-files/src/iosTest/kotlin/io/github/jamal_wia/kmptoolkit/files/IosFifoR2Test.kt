@@ -85,6 +85,7 @@ class IosFifoR2Test {
             assertNotNull(files.metadata(fifo, false)?.lastModifiedMillis)
             assertEquals(FileResult.Failure(FileError.Unsupported(fifo)), files.readBytes(fifo, 100))
             assertEquals(FileResult.Failure(FileError.Unsupported(fifo)), files.readBytes(fifo, 0))
+            assertEquals(FileError.Unsupported(fifo), files.openWriter(fifo).errorOrNull())
             val viaLink: String = join(root, "toPipe")
             assertTrue(TestEnv.createSymbolicLink(viaLink, fifo))
             assertEquals(FileKind.SymbolicLink, files.metadata(viaLink, false)?.kind)

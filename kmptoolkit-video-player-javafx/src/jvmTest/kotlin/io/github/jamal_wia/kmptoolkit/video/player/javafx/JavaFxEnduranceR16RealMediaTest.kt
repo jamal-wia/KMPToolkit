@@ -146,7 +146,7 @@ class JavaFxEnduranceR16RealMediaTest {
 
     private fun runSession(seed: Long, seconds: Long) {
         val rng = Random(seed)
-        val player: VideoPlayer = createJavaFxVideoPlayer(config())
+        val player: VideoPlayer = realMediaPlayer(config())
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val monitor = SessionMonitor(player, seed, scope)
         try {
@@ -266,6 +266,7 @@ class JavaFxEnduranceR16RealMediaTest {
 
     @Test
     fun aSeededRandomSessionKeepsEveryDocumentedSentence() {
+        assumeRealVideo()
         val seeds: List<Long> = (System.getProperty("kmptoolkit.test.endurance.seeds") ?: "16001,16002,16003")
             .split(',').mapNotNull { it.trim().toLongOrNull() }
         val seconds: Long = knob("fuzzSeconds", 90L)
@@ -385,8 +386,9 @@ class JavaFxEnduranceR16RealMediaTest {
 
     @Test
     fun aThousandPauseAndStartCyclesAtTwiceTheSpeedNeverFreezeOrDrift() {
+        assumeRealVideo()
         val cycles: Long = knob("pauseCycles", 1_000L)
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         val player: VideoPlayer = createVideoPlayer(engine, config(), Dispatchers.Default)
         try {
             prepare(player)
@@ -439,9 +441,10 @@ class JavaFxEnduranceR16RealMediaTest {
 
     @Test
     fun loopingAtTwoAndFourTimesReturnsToTheAskedSpeedOnEveryWrap() {
+        assumeRealVideo()
         val seconds: Long = knob("loopSeconds", 90L)
         for (speed: Float in listOf(2f, 4f)) {
-            val player: VideoPlayer = createJavaFxVideoPlayer(config())
+            val player: VideoPlayer = realMediaPlayer(config())
             val scope = CoroutineScope(Dispatchers.Unconfined)
             val samples: MutableList<Pair<Long, Long>> = CopyOnWriteArrayList()
             val states: MutableList<String> = CopyOnWriteArrayList()
@@ -524,7 +527,7 @@ class JavaFxEnduranceR16RealMediaTest {
     fun threeHundredPrepareAndReleaseCyclesOfTheAudioClipLeaveNoThreadDescriptorOrHeapBehind() {
         val cycles: Long = knob("releaseCycles", 300L)
         fun one() {
-            val player: VideoPlayer = createJavaFxVideoPlayer(config())
+            val player: VideoPlayer = realMediaPlayer(config())
             try {
                 prepare(player, TestClip.AUDIO_ASSET)
                 player.play()

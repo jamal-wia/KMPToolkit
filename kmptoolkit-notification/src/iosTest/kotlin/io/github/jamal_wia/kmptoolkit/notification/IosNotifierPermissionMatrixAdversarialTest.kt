@@ -17,7 +17,7 @@ import kotlinx.coroutines.withTimeout
  * (`Granted` and `Limited` are the usable ones) answers `PermissionDenied` before the notification
  * center is reached, the controller is asked for exactly `CommonPermission.Notifications` once per
  * post and never by `cancel` or `cancelAll`'s siblings, and a blank id never reaches the controller.
- * The usable statuses are not exercised here: past the gate the post needs a real center, which a
+ * This class stops at the gate: past it, for a usable status, the post needs a real center, which a
  * test binary does not have.
  */
 class IosNotifierPermissionMatrixAdversarialTest {

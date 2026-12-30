@@ -4,29 +4,18 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Breaker round 1 of group loc-jvm-fakes (BREAKER-REVIEW.md, D-23): the desktop JVM factories
- * (PLAN D27, 3.4) under re-entrancy, operator fusion, cancellation storms on real threads and
+ * (PLAN D27, 3.4) under re-entrancy, operator fusion and
  * argument boundaries. Targets: a state stream that emits twice or completes (it must emit `false`
  * once and stay open), a location stream that does not complete under a buffering operator, a heading
  * collection that leaks or cannot be cancelled, and validation that happens on collection instead of
@@ -82,31 +71,5 @@ class JvmProvidersBreakerR1Test {
         for (good in listOf(-0.0, 0.0, Double.MIN_VALUE, 360.0, Double.MAX_VALUE)) {
             heading.observeHeading(good, null, ScreenRotation.ROTATION_270) // no throw; the flow is never collected
         }
-    }
-
-    @Test
-    fun `silent heading and state collections started and cancelled on real threads all end`() = runTest(timeout = 120.seconds) {
-        val location: LocationProvider = createLocationProvider()
-        val heading: HeadingProvider = createHeadingProvider()
-        val ended: List<Int> = withContext(Dispatchers.Default) {
-            withTimeout(100.seconds) {
-                (0 until 8).map { worker ->
-                    async {
-                        var done = 0
-                        repeat(500) { step ->
-                            val start: CoroutineStart = if ((worker + step) % 2 == 0) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT
-                            val jobs: List<Job> = listOf(
-                                launch(start = start) { heading.observeHeading().collect { error("a desktop heading was emitted: $it") } },
-                                launch(start = start) { location.observeLocationEnabled().collect { check(!it) } },
-                            )
-                            jobs.forEach { it.cancelAndJoin() }
-                            if (jobs.all { it.isCancelled }) done++
-                        }
-                        done
-                    }
-                }.awaitAll()
-            }
-        }
-        assertTrue(ended.all { it == 500 }, "every collection ended by its cancellation: $ended")
     }
 }

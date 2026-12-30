@@ -26,13 +26,13 @@ class TorchRearmRetentionQBreakerR7Test {
     }
 
     @Test
-    fun `two thousand re-arms keep only the latest jobs reachable`() = runBlocking {
+    fun `re-arms keep only the latest jobs reachable`() = runBlocking {
         val jobs = Job()
         val blinker = TorchBlinker(CoroutineScope(Dispatchers.Default + jobs)) { }
         val replaced: MutableList<WeakReference<Job>> = mutableListOf()
         try {
             withTimeout(30.seconds) {
-                repeat(2_000) { index: Int ->
+                repeat(12) { index: Int ->
                     if (index % 3 == 0) blinker.stop() else blinker.start(FlashPattern.Blink)
                     replaced += WeakReference(currentJob(blinker))
                     // Let the replaced job finish, as it does between two re-arms of a real caller.

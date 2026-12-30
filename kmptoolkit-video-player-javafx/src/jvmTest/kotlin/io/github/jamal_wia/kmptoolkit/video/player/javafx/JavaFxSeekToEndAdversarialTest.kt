@@ -20,12 +20,12 @@ import kotlinx.coroutines.withTimeout
 @OptIn(ToolkitInternalApi::class)
 class JavaFxSeekToEndAdversarialTest {
 
-    private val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+    private val engine = realMediaEngine(readyTimeoutMs = 15_000L)
     private val listener = RecordingListener()
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         engine.setListener(listener)
         runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
     }

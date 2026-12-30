@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -115,14 +116,18 @@ class VlcSecondLookupCancelAdvB8Test {
     fun `abandoned asset loads do not starve Dispatchers IO`(): Unit = runBlocking {
         assertNotNull(probeIo(), "control: Dispatchers.IO answers before any load")
         val parallelism: Int = maxOf(IO_DEFAULT_PARALLELISM, Runtime.getRuntime().availableProcessors())
-        val players: List<AudioPlayer> = List(parallelism + 8) { player(SecondQuestionStalls(), 200.milliseconds) }
-        players.forEach { player: AudioPlayer ->
+        // Abandoned by cancelling, not by a short load timeout: a timeout runs from the start of prepare, so on a busy
+        // host it can end a load before it asks the second question, and that load then stalls nothing.
+        val players: List<AudioPlayer> = List(parallelism + 8) { player(SecondQuestionStalls(), 60.seconds) }
+        val prepares: List<Job> = players.map { player: AudioPlayer ->
             scope.launch { player.prepare(AudioSource.Asset("clip.wav")) }
         }
-        // Every load has timed out long ago once the stalls stop growing; at least one per IO thread must have stalled
-        // for the probe to mean anything, and the control below says so.
+        // At least one stall per IO thread for the probe to mean anything, and the control below says so.
         val reached: Int? = withTimeoutOrNull(BOUND) { stallingCount.first { it >= IO_DEFAULT_PARALLELISM } }
         assertEquals(true, reached != null, "control: only ${stallingCount.value} lookups stalled")
+
+        prepares.forEach { it.cancel() }
+        assertNotNull(withTimeoutOrNull(BOUND) { prepares.joinAll() }, "a cancelled prepare still waits")
 
         val answered: Unit? = probeIo()
 

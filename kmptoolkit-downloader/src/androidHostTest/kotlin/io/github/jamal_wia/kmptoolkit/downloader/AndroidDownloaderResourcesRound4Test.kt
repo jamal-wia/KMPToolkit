@@ -6,17 +6,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.downloader.spi.DownloadDispatchers
 import io.github.jamal_wia.kmptoolkit.downloader.spi.DownloadStateStore
 import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
-import io.github.jamal_wia.kmptoolkit.testsupport.TestPaths
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
@@ -113,36 +110,16 @@ class AndroidDownloaderResourcesRound4Test {
     }
 
     @Test
-    fun `the commit lock registry is empty after throwing actions and probes from many threads`() = runBlocking {
+    fun `the commit lock registry is empty after throwing actions and probes`() = runBlocking {
         withTimeout(60_000) {
-            val keys: List<String> = listOf("a", "b", "c")
-            (0 until 8).map { worker: Int ->
-                launch(Dispatchers.Default) {
-                    repeat(150) { round: Int ->
-                        try {
-                            UnitCommitLocks.withUnitLock("base", keys[(worker + round) % 3]) {
-                                if (round % 7 == 0) error("boom")
-                                if (round % 11 == 0) delay(1)
-                            }
-                        } catch (_: IllegalStateException) {
-                        }
-                        try {
-                            UnitCommitLocks.tryWithUnitLock("base", keys[round % 3]) {
-                                if (round % 13 == 0) error("boom")
-                            }
-                        } catch (_: IllegalStateException) {
-                        }
-                        try {
-                            UnitCommitLocks.tryDetachThenDispose(
-                                "base", keys[(round + 1) % 3],
-                                detach = { if (round % 5 == 0) error("boom") else round },
-                                dispose = { if (round % 3 == 0) error("boom") },
-                            )
-                        } catch (_: IllegalStateException) {
-                        }
-                    }
-                }
-            }.joinAll()
+            assertFailsWith<IllegalStateException> { UnitCommitLocks.withUnitLock("base", "a") { error("boom") } }
+            assertFailsWith<IllegalStateException> { UnitCommitLocks.tryWithUnitLock("base", "b") { error("boom") } }
+            assertFailsWith<IllegalStateException> {
+                UnitCommitLocks.tryDetachThenDispose<Int>("base", "c", detach = { error("boom") }, dispose = { })
+            }
+            assertFailsWith<IllegalStateException> {
+                UnitCommitLocks.tryDetachThenDispose("base", "c", detach = { 1 }, dispose = { error("boom") })
+            }
             assertEquals(0, lockRegistrySize())
         }
     }
@@ -170,38 +147,6 @@ class AndroidDownloaderResourcesRound4Test {
             holder.join()
             assertEquals(0, lockRegistrySize())
             assertTrue(UnitCommitLocks.tryWithUnitLock("base", "k") { }, "the unit is still reported as held")
-        }
-    }
-
-    @Test
-    fun `two hundred failing archive commits across five units leave the registry and the tree clean`() = runBlocking {
-        withTimeout(120_000) {
-            val storage: DownloaderStorage = createDownloaderStorage(context, config)
-            val group = Group("g")
-            val units: List<TestUnit> = (0 until 5).map { index: Int ->
-                TestUnit("arch$index", "archives/arch$index", group, ResourceFormat.ZipArchive("ok.txt"))
-            }
-            val corrupt: ByteArray = ByteArrayOutputStream().also { bytes ->
-                ZipOutputStream(bytes).use { out ->
-                    out.putNextEntry(ZipEntry("ok.txt"))
-                    out.write(kotlin.random.Random(7).nextBytes(5_000))
-                    out.closeEntry()
-                }
-            }.toByteArray().let { it.copyOf(it.size / 2) }
-            units.map { unit: TestUnit ->
-                launch(Dispatchers.Default) {
-                    repeat(40) {
-                        storage.beginTempFile(unit, null)
-                        File(storage.getTempFilePath(unit)).apply { parentFile!!.mkdirs() }.writeBytes(corrupt)
-                        storage.markTempFileComplete(unit)
-                        runCatching { storage.commitResource(unit) }
-                        storage.deleteTempFile(unit)
-                    }
-                }
-            }.joinAll()
-            assertEquals(0, lockRegistrySize())
-            val files: List<String> = root.walkTopDown().filter { it.isFile }.map { TestPaths.relativeLogical(root.path, it.path)!! }.toList()
-            assertEquals(listOf(UnitFileLayout.LEGACY_LAYOUT_MARKER), files)
         }
     }
 

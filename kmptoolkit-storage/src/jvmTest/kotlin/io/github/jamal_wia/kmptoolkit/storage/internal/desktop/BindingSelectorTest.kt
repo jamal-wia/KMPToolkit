@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.storage.internal.desktop
 
-import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.UnsupportedReason
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -119,7 +118,7 @@ class BindingSelectorTest {
     }
 
     @Test
-    fun `the decision is made once even under a thread storm and a failure is kept, not retried`() {
+    fun `the decision is made once when many threads ask at once and a failure is kept, not retried`() {
         val loads = AtomicInteger()
         val ok = BindingSelector(environment(loadFfm = { loads.incrementAndGet(); ffm }))
         val failing = BindingSelector(environment(loadFfm = { loads.incrementAndGet(); throw UnsatisfiedLinkError("x") }))

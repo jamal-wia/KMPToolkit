@@ -58,7 +58,7 @@ class IosEngineContractR8AdversarialTest {
     // --- The audio session (05-platform-notes: "The audio session") ----------------------------
 
     @Test
-    fun `a player that manages the audio session switches it to Playback with the MoviePlayback mode on load`() {
+    fun `a player that manages the audio session switches it to Playback with the MoviePlayback mode on play`() {
         val path: String = movie
         val session: AVAudioSession = AVAudioSession.sharedInstance()
         session.resetToAmbient()
@@ -68,11 +68,13 @@ class IosEngineContractR8AdversarialTest {
                 player.prepare(VideoSource.File(path))
 
                 assertIs<VideoPlayerState.Ready>(player.stateFlow.value)
+                assertEquals(AVAudioSessionCategoryAmbient, session.category, "a load asks nothing of the session")
+                player.play()
                 assertEquals(AVAudioSessionCategoryPlayback, session.category)
                 assertEquals(AVAudioSessionModeMoviePlayback, session.mode)
             }
-            // Documented: the session is left as it is after release().
-            assertEquals(AVAudioSessionCategoryPlayback, session.category, "release() must not undo the category")
+            // Documented: the last release puts the category found before the play back.
+            assertEquals(AVAudioSessionCategoryAmbient, session.category, "release() must restore the category")
         } finally {
             session.resetToAmbient()
             session.setActive(false, error = null)

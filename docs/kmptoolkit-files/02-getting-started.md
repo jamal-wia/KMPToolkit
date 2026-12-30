@@ -55,7 +55,7 @@ val directories: AppDirectories = createAppDirectories(filesDirectory = "/home/m
 ```
 
 `FileAccess` holds no open handle between calls, needs no release, and may be shared by the whole
-app. Construction is cheap and cannot fail. To change the temporary-file prefix pass a config:
+app (the one handle of the module, the `FileWriter` of `openWriter`, is closed by whoever opened it). Construction is cheap and cannot fail. To change the temporary-file prefix pass a config:
 `createFileAccess(FileAccessConfig(tempPrefix = ".myapp-"))`.
 
 ## 3. One durable record from shared code

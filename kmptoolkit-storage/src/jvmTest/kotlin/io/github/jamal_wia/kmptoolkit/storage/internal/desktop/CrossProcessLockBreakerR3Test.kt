@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.storage.internal.desktop
 
-import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import java.io.File
 import java.net.URL
 import java.net.URLClassLoader
@@ -42,12 +41,12 @@ class CrossProcessLockBreakerR3Test {
             assertTrue(contend(loader, File(directory, "warm.properties.lock")).contains("Held"), "seed=$seed control: a free lock is taken")
             val holders: List<LockAcquisition.Held> = files.map { assertIs(CrossProcessLock().acquire(it, prefix)) }
             try {
-                val withHolders: Long = TestFs.requireOpenDescriptorCount()
+                val withHolders: Long = openHandleCount(directory)
                 repeat(ATTEMPTS) { attempt: Int ->
                     val file: File = files[random.nextInt(files.size)]
                     assertEquals("TimedOut", contend(loader, file), "seed=$seed attempt=$attempt control: the second copy found ${file.name} busy")
                 }
-                val parked: Long = TestFs.requireOpenDescriptorCount() - withHolders
+                val parked: Long = openHandleCount(directory) - withHolders
                 assertTrue(parked > 0, "seed=$seed control: the second copy parked a channel")
                 assertTrue(
                     parked <= FILES,
@@ -56,12 +55,12 @@ class CrossProcessLockBreakerR3Test {
             } finally {
                 holders.forEach { it.close() }
             }
-            val afterRelease: Long = TestFs.requireOpenDescriptorCount()
+            val afterRelease: Long = openHandleCount(directory)
             repeat(ATTEMPTS) { attempt: Int ->
                 val file: File = files[random.nextInt(files.size)]
                 assertIs<LockAcquisition.Held>(CrossProcessLock().acquire(file, prefix), "seed=$seed attempt=$attempt").close()
             }
-            assertEquals(afterRelease, TestFs.requireOpenDescriptorCount(), "seed=$seed: the first copy's channels are no longer closed after each operation")
+            assertEquals(afterRelease, openHandleCount(directory), "seed=$seed: the first copy's channels are no longer closed after each operation")
         }
     }
 

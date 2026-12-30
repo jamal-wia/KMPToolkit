@@ -40,6 +40,21 @@ internal interface FxHost {
      * thread, the exit watch in `open` calls it from a coroutine's thread.
      */
     fun hasExitedNow(): Boolean
+
+    /**
+     * Whether a `pause()` made between the end of the source and the next seek breaks the player, which is what
+     * OpenJFX does on Windows: the status stays PLAYING, and a video source then ignores every later seek and
+     * play. [FxPlayback] then leaves the ended player unpaused and pauses it at the first seek instead.
+     */
+    val pauseAtEndWedges: Boolean get() = false
+
+    /**
+     * Runs [block], a native free that can wait for a source the native side is still reading, so that the FX thread does not wait
+     * with it: on a thread of its own where the platform needs that, inline everywhere else. On Windows a `MediaPlayer.dispose()` of
+     * a player on a network source whose body stalled returned only when the connection ended (23 s in the probe), and the whole
+     * toolkit thread, which the app shares, stood still meanwhile. Called on the FX thread.
+     */
+    fun offFx(block: () -> Unit) = block()
 }
 
 /**
@@ -117,6 +132,14 @@ internal interface NativePlayer {
      * `getPixels` of it into [pixels] (IntArgb, stride [width]).
      */
     fun snapshotInto(pixels: IntArray, width: Int, height: Int)
+
+    /**
+     * Whether [error], reported by the player, is the player's own generic "could not create the player" failure, which
+     * says nothing about the cause: when the source itself is bad (a connection refused, a file that is not there) the
+     * media reports its specific error through its own handler, sometimes after the player has reported this one. The
+     * answer is a fact about the error, not a decision about the load; false by default.
+     */
+    fun isBareCreateFailure(error: Throwable): Boolean = false
 }
 
 /**
@@ -177,4 +200,13 @@ internal interface NativeBackend {
 
     /** Builds the player of a source [probe] returned: `MediaPlayer(media)` with its `MediaView` and pulse. */
     fun create(source: NativeSource): NativePlayer
+
+    /**
+     * Whether [error], which a player reported before it was ready for a source [probe] had accepted, is a failure of
+     * the platform's decoder that a fresh `Media` and `MediaPlayer` for the same source usually do not repeat. OpenJFX on
+     * Windows gives no picture for a whole H.264 stream now and then and reports `ERROR_MEDIA_INVALID`; see
+     * `FxPlayback.open`, which builds the player again while this answers true. The answer is a fact about the
+     * platform and the error, not a decision about the load: it is false on every other platform.
+     */
+    fun isTransientLoadFailure(error: Throwable): Boolean = false
 }

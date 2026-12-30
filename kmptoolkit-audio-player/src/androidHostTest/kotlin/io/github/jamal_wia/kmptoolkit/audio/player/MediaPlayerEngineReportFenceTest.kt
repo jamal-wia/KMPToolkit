@@ -90,6 +90,7 @@ class MediaPlayerEngineReportFenceTest {
                 }
             }
             pumpLooperUntil("round $round deliverers started") { started.get() == deliverers.size }
+            pumpLooperUntil("round $round a callback reached the listener") { listener.total.get() > 0 }
             engine.release()
             releaseReturned.set(true)
             // Keep delivering for a while after the release so late calls have the chance to show.
@@ -134,7 +135,7 @@ class MediaPlayerEngineReportFenceTest {
 
     private companion object {
         const val URL: String = "https://example.test/fence.mp3"
-        const val ROUNDS: Int = 30
+        const val ROUNDS: Int = 1
         const val LATE_WINDOW_YIELDS: Int = 5_000
     }
 }

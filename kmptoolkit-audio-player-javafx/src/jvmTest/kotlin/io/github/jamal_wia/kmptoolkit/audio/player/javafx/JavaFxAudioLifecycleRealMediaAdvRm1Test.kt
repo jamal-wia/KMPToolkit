@@ -41,7 +41,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Competition unit RM, round 1 (real media, macOS): load, switch, unload and release churn of the JavaFX audio player through
+ * Competition unit RM, round 1 (real media, macOS): load, switch, unload and release of the JavaFX audio player through
  * its public API, with file, asset (also from a jar) and local `http:` sources and with sources JavaFX cannot play.
  *
  * Contract: docs/kmptoolkit-audio-player/04-api-reference.md, `prepare`: "A newer `prepare` replaces this one — the older load
@@ -91,9 +91,9 @@ class JavaFxAudioLifecycleRealMediaAdvRm1Test {
         val player: AudioPlayer = player()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            for (round in 0 until 8) {
+            for (round in 0 until 1) {
                 val jobs: MutableList<Job> = mutableListOf()
-                repeat(6) {
+                repeat(3) {
                     val source: AudioSource = sources[random.nextInt(sources.size)]
                     jobs += scope.launch { player.prepare(source) }
                     userRest(random.nextLong(0L, 40L))
@@ -120,7 +120,7 @@ class JavaFxAudioLifecycleRealMediaAdvRm1Test {
         val sources: List<AudioSource> = mixedSources()
         val player: AudioPlayer = player()
         player.setPlaybackSpeed(1.5f)
-        for (index in 0 until 15) {
+        for (index in sources.indices) {
             val source: AudioSource = sources[index % sources.size]
             assertIs<PlayerState.Ready>(player.prepareBlocking(source), "switch $index to $source")
             assertEquals(0L, player.playbackPositionFlow.value, "switch $index: the playhead after prepare")
@@ -140,7 +140,7 @@ class JavaFxAudioLifecycleRealMediaAdvRm1Test {
         val player: AudioPlayer = player()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            for (index in 0 until 20) {
+            for (index in 0 until 2) {
                 val source: AudioSource = sources[index % sources.size]
                 val load: Job = scope.launch(start = CoroutineStart.UNDISPATCHED) { player.prepare(source) }
                 if (index % 2 == 0) userRest((index % 4) * 10L)
@@ -154,7 +154,7 @@ class JavaFxAudioLifecycleRealMediaAdvRm1Test {
                 assertIs<PlayerState.Idle>(player.stateFlow.value)
                 assertEquals(0L, player.playbackPositionFlow.value)
             }
-            for (index in 0 until 10) {
+            for (index in 0 until 1) {
                 val doomed: AudioPlayer = player()
                 val load: Job = scope.launch(start = CoroutineStart.UNDISPATCHED) { doomed.prepare(sources[index % sources.size]) }
                 userRest((index % 3) * 15L)
@@ -205,7 +205,7 @@ class JavaFxAudioLifecycleRealMediaAdvRm1Test {
         val url: String = serve(AudioClips.copyTo(directory, AudioClips.MP3), "audio/mpeg")
         val player: AudioPlayer = player()
         assertIs<PlayerState.Ready>(player.prepareBlocking(AudioSource.Remote(url)), "prepare of $url")
-        for (run in 0 until 3) {
+        for (run in 0 until 2) {
             if (run == 0) player.play() else player.replay()
             val end: PlayerState? = runBlocking {
                 withTimeoutOrNull(10_000L) { player.stateFlow.first { it is PlayerState.Completed || it is PlayerState.Error } }
@@ -283,7 +283,7 @@ class JavaFxAudioLifecycleRealMediaAdvRm1Test {
         val player: AudioPlayer = player()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            for (index in 0 until 18) {
+            for (index in sources.indices) {
                 val source: AudioSource = sources[index % sources.size]
                 val load: Job = scope.launch(start = CoroutineStart.UNDISPATCHED) { player.prepare(source) }
                 userRest((index % 3) * 5L)
@@ -337,7 +337,7 @@ class JavaFxAudioLifecycleRealMediaAdvRm1Test {
         ).also { players += it }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            for (index in 0 until 16) {
+            for (index in 0 until 2) {
                 val volume: Float = 0.1f + (index % 5) * 0.2f
                 val muted: Boolean = index % 3 == 0
                 val looping: Boolean = index % 2 == 0

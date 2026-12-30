@@ -28,6 +28,9 @@ import platform.CoreBluetooth.CBManagerAuthorization
 import platform.CoreBluetooth.CBManagerAuthorizationAllowedAlways
 import platform.CoreBluetooth.CBManagerAuthorizationDenied
 import platform.CoreBluetooth.CBManagerAuthorizationNotDetermined
+import platform.CoreBluetooth.CBManagerState
+import platform.CoreBluetooth.CBManagerStatePoweredOff
+import platform.CoreBluetooth.CBManagerStatePoweredOn
 import platform.CoreLocation.CLAuthorizationStatus
 import platform.CoreLocation.kCLAuthorizationStatusAuthorizedAlways
 import platform.CoreLocation.kCLAuthorizationStatusAuthorizedWhenInUse
@@ -124,7 +127,23 @@ class ChaosIosAuthorizationPort : IosAuthorizationPort {
     val speech: Cell<SFSpeechRecognizerAuthorizationStatus> =
         Cell(SFSpeechRecognizerAuthorizationStatus.SFSpeechRecognizerAuthorizationStatusNotDetermined)
     val focus: Cell<INFocusStatusAuthorizationStatus> = Cell(INFocusStatusAuthorizationStatusNotDetermined)
+    val alarms: Cell<IosAlarmAuthorizationStatus> = Cell(IosAlarmAuthorizationStatus.NotDetermined)
+
+    /** The app's AlarmKit calls over [alarms], counted and held like the port's own. */
+    val alarmAuthorization: IosAlarmAuthorization = object : IosAlarmAuthorization {
+        override suspend fun status(): IosAlarmAuthorizationStatus {
+            record("alarmAuthorization")
+            return alarms.value
+        }
+
+        override suspend fun request(): IosAlarmAuthorizationStatus {
+            suspendingRequest("requestAlarms")
+            return alarms.value
+        }
+    }
     private val upgradeAsked: Cell<Boolean> = Cell(false)
+    val locationServicesOn: Cell<Boolean> = Cell(true)
+    val bluetoothPower: Cell<CBManagerState?> = Cell(CBManagerStatePoweredOn)
 
     private val listeners: Cell<List<Pair<Int, () -> Unit>>> = Cell(emptyList())
     private val listenerIds: Cell<Int> = Cell(0)
@@ -208,6 +227,8 @@ class ChaosIosAuthorizationPort : IosAuthorizationPort {
                 else SFSpeechRecognizerAuthorizationStatus.SFSpeechRecognizerAuthorizationStatusDenied
             "requestFocusStatus" -> focus.value =
                 if (granted) INFocusStatusAuthorizationStatusAuthorized else INFocusStatusAuthorizationStatusDenied
+            "requestAlarms" -> alarms.value =
+                if (granted) IosAlarmAuthorizationStatus.Authorized else IosAlarmAuthorizationStatus.Denied
         }
     }
 
@@ -295,6 +316,20 @@ class ChaosIosAuthorizationPort : IosAuthorizationPort {
         return location.value
     }
 
+    override suspend fun locationServicesEnabled(): Boolean {
+        record("locationServicesEnabled")
+        yield()
+        return locationServicesOn.value
+    }
+
+    override fun hasVideoCaptureDevice(): Boolean = true
+
+    override suspend fun bluetoothPowerState(): CBManagerState? {
+        record("bluetoothPowerState")
+        yield()
+        return bluetoothPower.value
+    }
+
     // The chaos port never reports reduced accuracy, so there is no temporary upgrade to storm.
     override suspend fun requestTemporaryFullAccuracy(purposeKey: String) {
         suspendingRequest("requestTemporaryFullAccuracy")
@@ -360,6 +395,8 @@ class ChaosIosAuthorizationPort : IosAuthorizationPort {
     }
 
     override fun isMotionActivityAvailable(): Boolean = true
+
+    override fun isNfcReadingAvailable(): Boolean? = true
 
     override suspend fun requestMotionActivity() = suspendingRequest("requestMotionActivity")
 
@@ -496,8 +533,34 @@ fun ChaosIosAuthorizationPort.setState(permission: Permission, state: Int) {
             off -> INFocusStatusAuthorizationStatusDenied
             else -> INFocusStatusAuthorizationStatusNotDetermined
         }
+        IosPermission.Alarms -> alarms.value = when {
+            on -> IosAlarmAuthorizationStatus.Authorized
+            off -> IosAlarmAuthorizationStatus.Denied
+            else -> IosAlarmAuthorizationStatus.NotDetermined
+        }
         else -> error("no script for $permission")
     }
+}
+
+/** The availability the controller must report for [permission]: all hardware is present on this port. */
+fun ChaosIosAuthorizationPort.expectedAvailability(permission: Permission): PermissionAvailability = when (permission) {
+    CommonPermission.Location, CommonPermission.LocationBackground ->
+        if (locationServicesOn.value) {
+            PermissionAvailability.Available
+        } else {
+            PermissionAvailability.ServiceDisabled(
+                DeviceService.Location,
+                canOpenSettings = true,
+                readsAsRefusal = true,
+            )
+        }
+    CommonPermission.BluetoothConnect, CommonPermission.BluetoothScan, CommonPermission.BluetoothAdvertise ->
+        if (bluetooth.value == CBManagerAuthorizationAllowedAlways && bluetoothPower.value == CBManagerStatePoweredOff) {
+            PermissionAvailability.ServiceDisabled(DeviceService.Bluetooth, canOpenSettings = false)
+        } else {
+            PermissionAvailability.Available
+        }
+    else -> PermissionAvailability.Available
 }
 
 /** The status the controller must report for [permission] given what the platform holds now (reduced accuracy never set). */
@@ -514,10 +577,11 @@ fun ChaosIosAuthorizationPort.expectedStatus(permission: Permission): Permission
     CommonPermission.Contacts -> contactsStatus(contacts.value)
     CommonPermission.Calendar -> calendarStatus(calendar.value, writeOnly = false)
     CommonPermission.CalendarWriteOnly -> calendarStatus(calendar.value, writeOnly = true)
-    CommonPermission.MotionActivity -> motionActivityStatus(motion.value, true)
+    CommonPermission.MotionActivity -> motionActivityStatus(motion.value)
     IosPermission.Tracking -> trackingStatus(tracking.value)
     IosPermission.SpeechRecognition -> speechRecognitionStatus(speech.value)
     IosPermission.Reminders -> remindersStatus(reminders.value)
     IosPermission.FocusStatus -> focusStatusStatus(focus.value)
+    IosPermission.Alarms -> alarmStatus(alarms.value)
     else -> PermissionStatus.Unavailable
 }

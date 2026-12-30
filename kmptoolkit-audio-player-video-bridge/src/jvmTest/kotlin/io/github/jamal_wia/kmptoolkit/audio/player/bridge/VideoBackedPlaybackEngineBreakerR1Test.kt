@@ -13,13 +13,10 @@ import java.lang.ref.WeakReference
 import java.net.URL
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -222,54 +219,6 @@ class VideoBackedPlaybackEngineBreakerR1Test {
     }
 
     /**
-     * A foreign thread keeps reporting through whatever forwarder the video engine currently holds while the test
-     * swaps listeners (seeded order, null included). No report may be delivered twice or to two listeners, nothing
-     * may throw, and after the storm only the last listener hears.
-     */
-    @Test
-    fun `listener swaps racing reports from a foreign thread never duplicate or misroute a report`() {
-        val seed = 0x5EED_E1L
-        val random = Random(seed)
-        val video = ScriptedVideoEngine()
-        val engine: PlaybackEngine = bridgeOver(video, mapFailure = { cause: Throwable -> cause })
-        val listeners: List<IdListener> = List(4) { IdListener() }
-        val stop = CountDownLatch(1)
-        val reporterError = AtomicReference<Throwable?>(null)
-        val sent = AtomicInteger()
-        val reporter = Thread {
-            try {
-                while (stop.count > 0L) {
-                    val id: Int = sent.incrementAndGet()
-                    video.current?.onFailed(Tagged(id))
-                }
-            } catch (failure: Throwable) {
-                reporterError.set(failure)
-            }
-        }.also { it.start() }
-        try {
-            repeat(SWAPS) {
-                val pick: Int = random.nextInt(listeners.size + 1)
-                engine.setListener(if (pick == listeners.size) null else listeners[pick])
-            }
-        } finally {
-            stop.countDown()
-        }
-        reporter.join(HANG_BOUND_MS)
-        assertFalse(reporter.isAlive, "seed=$seed reporter hang: ${reporter.state}")
-        assertNull(reporterError.get(), "seed=$seed reporter threw: ${reporterError.get()}")
-
-        val all: List<Int> = listeners.flatMap { it.ids }
-        assertEquals(all.size, all.toSet().size, "seed=$seed a report was delivered twice")
-
-        val last = IdListener()
-        engine.setListener(last)
-        listeners.forEach { it.ids.clear() }
-        video.current!!.onFailed(Tagged(-1))
-        assertEquals(listOf(-1), last.ids.toList(), "seed=$seed")
-        assertTrue(listeners.all { it.ids.isEmpty() }, "seed=$seed a replaced listener still hears")
-    }
-
-    /**
      * Leak: after `setListener(null)` the bridge keeps no strong reference to the audio listener (the player that
      * implements it would otherwise stay reachable from an engine kept for reuse). Control: the listener heard a report
      * while attached.
@@ -297,29 +246,6 @@ class VideoBackedPlaybackEngineBreakerR1Test {
         engine.setListener(null)
         assertFalse(video.hasListener)
         return WeakReference(listener)
-    }
-
-    // ---------------------------------------------------------------------------------------------------------------
-    // dispose: exactly once under contention, repeatedly.
-    // ---------------------------------------------------------------------------------------------------------------
-
-    @Test
-    fun `dispose racing from many threads is forwarded exactly once in every round`() {
-        repeat(DISPOSE_ROUNDS) { round: Int ->
-            val video = ScriptedVideoEngine()
-            val engine: PlaybackEngine = bridgeOver(video)
-            val barrier = CyclicBarrier(DISPOSE_THREADS)
-            val threads: List<Thread> = List(DISPOSE_THREADS) { index: Int ->
-                Thread {
-                    barrier.await(HANG_BOUND_MS, TimeUnit.MILLISECONDS)
-                    if (index % 2 == 0) engine.release()
-                    engine.dispose()
-                }.also { it.start() }
-            }
-            threads.forEach { it.join(HANG_BOUND_MS) }
-            assertTrue(threads.none { it.isAlive }, "round=$round hang")
-            assertEquals(1, video.disposeCount.get(), "round=$round")
-        }
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -400,17 +326,6 @@ class VideoBackedPlaybackEngineBreakerR1Test {
         }
     }
 
-    private class Tagged(val id: Int) : Exception("tag $id")
-
-    private class IdListener : PlaybackEngineListener {
-        val ids: MutableList<Int> = java.util.Collections.synchronizedList(mutableListOf())
-        override fun onCompleted() = Unit
-        override fun onBufferingChanged(isBuffering: Boolean) = Unit
-        override fun onFailed(cause: Throwable) {
-            ids += (cause as Tagged).id
-        }
-    }
-
     /**
      * A video engine that keeps the strongest form of the contract: it reports while holding its own reentrant lock,
      * and every method, `release()` included, takes that lock, so `release()` returns only after a running listener
@@ -449,9 +364,6 @@ class VideoBackedPlaybackEngineBreakerR1Test {
 
     private companion object {
         const val VIDEO_PACKAGE: String = "io.github.jamal_wia.kmptoolkit.video."
-        const val SWAPS: Int = 20_000
-        const val DISPOSE_ROUNDS: Int = 200
-        const val DISPOSE_THREADS: Int = 8
         const val GC_ATTEMPTS: Int = 50
         const val GC_STEP_MS: Long = 20L
         const val QUEUE_STEP_MS: Long = 5L

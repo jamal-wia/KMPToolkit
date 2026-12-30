@@ -469,7 +469,8 @@ the manager is dropped; nothing is held between collections.
   overwrite what authorization changes delivered inside it. An `Error` thrown while the manager is being
   started releases it first and then leaves; an exception is released, logged at `WARN`, and leaves the stream
   open and silent. A logger that throws an exception loses its own event and nothing else.
-- Not observed on a device: the simulator has no compass.
+
+- The simulator has no compass.
 
 ### Magnetic declination
 

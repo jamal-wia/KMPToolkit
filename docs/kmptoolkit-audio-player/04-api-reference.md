@@ -226,6 +226,22 @@ one. *Since 7.0.0.*
 
 ---
 
+## `PlaybackRefusedException`
+
+```kotlin
+public class PlaybackRefusedException(domain: String? = null, code: Long? = null, cause: Throwable? = null) :
+    IllegalStateException
+```
+
+The system refused to start a loaded source; read it from `AudioPlayer.playRefusalFlow`. The source stays loaded and the
+state is `Paused`, so `play()` may be tried again. `val playRefusalFlow: StateFlow<PlaybackRefusedException?>` is set
+before that state is published and is `null` again on the next `play`, `prepare`, `unload` and `release`. Only the iOS
+player reports it today. *Since 8.0.0.*
+
+A playback `Error` keeps the session hold until `unload`, `prepare` or `release`, and leaves `playRefusalFlow` as it was.
+
+---
+
 ## `RepeatMode`
 
 ```kotlin
@@ -308,6 +324,7 @@ public fun createAudioPlayer(
     assetSubdirectories: List<String> = emptyList(),
     managesAudioSession: Boolean = true,
     coroutineContext: CoroutineContext = Dispatchers.Main,
+    resumeOtherApps: Boolean = true,
 ): AudioPlayer
 ```
 
@@ -316,9 +333,12 @@ Backed by `AVFoundation.AVPlayer`.
 - `assetBundle` / `assetSubdirectories` — where `AudioSource.Asset` is looked up: the bundle root
   first, then each subdirectory in order. Compose Multiplatform apps pass
   `listOf("compose-resources")`.
-- `managesAudioSession` — whether to switch the shared `AVAudioSession` to the playback category.
+- `managesAudioSession` — whether to hold the shared `AVAudioSession` for playback, from the first `play()` until the
+  source is unloaded or released.
   See [`05-platform-notes.md`](05-platform-notes.md) before turning it off, and before leaving it on
   in an app that also records.
+- `resumeOtherApps` (iOS, since 8.0.0) — whether another app's music that the player stopped is told it may go on
+  once the player lets go of the session. See [platform notes](05-platform-notes.md).
 - `coroutineContext` — hosts the position-polling coroutine. Defaults to `Dispatchers.Main` (it was
   `Dispatchers.Default` before 4.0.0): `AVPlayer` is created on the main thread and documents no
   thread safety, so it is read from the same thread that should drive it. Call the transport
@@ -355,13 +375,16 @@ public interface PlaybackEngineListener {
     public fun onCompleted()
     public fun onFailed(cause: Throwable)
     public fun onBufferingChanged(isBuffering: Boolean)   // abstract, since 7.0.0
+    public fun onStartRefused(refusal: PlaybackRefusedException)   // default: ignores, since 8.0.0
 }
 ```
 
 For what an engine cannot report by returning. Failures raised *while loading* are thrown from `load` instead
 (`onFailed` is also honoured when it arrives after `load` returned but before the player published `Ready`; the player
 then ends in `Error`, never `Ready`). `onCompleted` is never reported while looping. `onBufferingChanged` feeds
-`isBufferingFlow`; a stall reported while the source is still loading is held until the load settles.
+`isBufferingFlow`; a stall reported while the source is still loading is held until the load settles. An engine whose
+platform does not let `start()` begin reports `onStartRefused` instead of throwing; the player then pauses the engine and
+settles on `Paused`.
 
 ### The engine contract
 
@@ -423,3 +446,52 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 | Symbol | Value |
 |---|---|
 | `DEFAULT_SEEK_AMOUNT_MS` | `10_000L` — default skip for `seekForward` / `seekBackward` |
+
+---
+
+## Live playback types (`...audio.player.live`)
+
+*Since 8.0.0.* Factories:
+
+```kotlin
+// Android
+public fun createLiveAudioPlayer(context: Context, config: LivePlaybackConfig, coroutineContext: CoroutineContext = Dispatchers.Default): LiveAudioPlayer
+// iOS
+public fun createLiveAudioPlayer(config: LivePlaybackConfig, managesAudioSession: Boolean = true, coroutineContext: CoroutineContext = Dispatchers.Default): LiveAudioPlayer
+// desktop JVM
+public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopAudioBackend = DesktopAudioBackend.AUTO, coroutineContext: CoroutineContext = Dispatchers.Default, applicationName: String? = null): LiveAudioPlayer
+```
+
+| Type | Meaning |
+|---|---|
+| `LiveAudioPlayer` | plays PCM the app pushes: `start`, `write`, `writePcm16`, `writeAll`, `writeAllPcm16`, `pause`, `resume`, `flush`, `drain`, `release` (also as `close`); `state`, `bufferedFrames`, `events`; implementing it needs `@OptIn(ToolkitInheritanceApi::class)` |
+| `LiveAudioFormat`, `LivePlaybackConfig` | 8000..192000 Hz, 1..8 channels; `startThreshold` in 0..`bufferCapacity`; `volume` 0..1; `otherApps` and `builtInOutput` below |
+| `LivePlaybackUsage`, `UnderrunPolicy` | what the playback is for, and what an empty queue does |
+| `LivePlaybackState`, `LivePlaybackEvent`, `AudioOutputKind` | lifecycle and events with frame positions; `OutputChanged` names the output with the type the recorder uses |
+| `LiveResult`, `LivePlaybackError` | typed outcomes (`UnsupportedFormat` carries the `Unsupported` reason of kmptoolkit-core); `getOrNull()`, `errorOrNull()`, `isSuccess` |
+| `DesktopAudioBackend` (`jvm`) | which desktop implementation to use |
+
+`LivePlaybackConfig.otherApps` (`OtherAppsAudio?`, in `kmptoolkit-core`, the type the recorder's `PlaybackPolicy` uses)
+is what starting asks of other apps' audio: `null` (default: media stops it, a conversation pauses it), `STOP`, `PAUSE`,
+`DUCK`, `MIX` (nothing is asked, and on Android no interruption is told, a phone call included). Android and iOS follow
+all of them (iOS only with `managesAudioSession = true`; with an app-owned session it takes `null`); desktop takes
+`null` and `MIX` (it asks nothing either way). Anything else fails `start` with
+`LivePlaybackError.UnsupportedOtherApps(otherApps, reason)`. The suite's Android recorder and live players share one
+focus request, so none of them takes it from another.
+
+`LivePlaybackConfig.builtInOutput` (`BuiltInOutput`, default `LOUDSPEAKER`) is where a `VOICE_COMMUNICATION` player is
+heard when no headset is connected; a recording's `PlaybackPolicy` decides while the recorder holds the microphone.
+`EARPIECE` needs that usage and an earpiece (on iOS also a library-managed session), otherwise `start` fails with
+`LivePlaybackError.UnsupportedOutput(output, reason)`; desktop takes `LOUDSPEAKER` only.
+
+`LiveOutputEngine` and `LiveRenderSource` are `@ToolkitInternalApi`.
+
+### `createLiveAudioPlayer(engine, config, coroutineContext)`
+
+`@ToolkitInternalApi`, for the platform factories and test doubles. The player keeps a queue of at most
+`bufferCapacity`; `write` and `writePcm16` never block and return the array elements (samples, or bytes) they accepted, in whole frames;
+`writeAll` (`Float`, `Short`) and `writeAllPcm16` suspend until all are queued. `start` leads to `Buffering` until `startThreshold` is queued, then `Playing`. A pull that finds too little
+emits `Underrun(position, frames)`; with `PAUSE_UNTIL_THRESHOLD` the player then buffers again. `drain` plays what is
+queued and ends in `Ended`; `flush` drops it. An interruption pauses the player, a draining one too (`drain` then
+returns `IllegalState(Paused)`); it is reported and never resumed by itself. Control calls are thread-safe.
+

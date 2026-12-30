@@ -23,6 +23,7 @@ public final class io/github/jamal_wia/kmptoolkit/video/player/testing/FakeVideo
 	public final fun getPositionMs ()J
 	public final fun getReleaseCount ()I
 	public final fun getSeekTargets ()Ljava/util/List;
+	public final fun getStartRefusal ()Lio/github/jamal_wia/kmptoolkit/video/player/PlaybackRefusedException;
 	public final fun getSuspendLoads ()Z
 	public final fun getVideoSizeOnLoad ()Lio/github/jamal_wia/kmptoolkit/video/player/VideoSize;
 	public final fun isLoadPending ()Z
@@ -42,6 +43,7 @@ public final class io/github/jamal_wia/kmptoolkit/video/player/testing/FakeVideo
 	public final fun setLoadFailure (Ljava/lang/Throwable;)V
 	public fun setLooping (Z)V
 	public fun setSpeed (F)V
+	public final fun setStartRefusal (Lio/github/jamal_wia/kmptoolkit/video/player/PlaybackRefusedException;)V
 	public final fun setSuspendLoads (Z)V
 	public final fun setVideoSizeOnLoad (Lio/github/jamal_wia/kmptoolkit/video/player/VideoSize;)V
 	public fun setVolume (F)V

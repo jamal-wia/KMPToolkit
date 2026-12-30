@@ -39,16 +39,20 @@ import kotlinx.coroutines.sync.withLock
  *   means every fired alarm is dropped — useful only if you never schedule anything. When a handler
  *   needs the scheduler itself, use the `handlerProvider` overload instead.
  * @param config identifiers this module writes into intents; see [AlarmSchedulerConfig].
+ * @param showIntentResolver what the system's "next alarm" opens for an [AlarmDelivery.AlarmClock]
+ *   alarm; the app's launcher activity by default. It is held by the scheduler, so it must not capture
+ *   UI objects.
  */
 public fun createAlarmScheduler(
     context: Context,
     handlers: List<AlarmHandler> = emptyList(),
     config: AlarmSchedulerConfig = AlarmSchedulerConfig(),
+    showIntentResolver: AlarmShowIntentResolver = LauncherShowIntentResolver(context),
 ): AlarmScheduler {
     val appContext: Context = context.applicationContext
     val keys: AlarmIntentKeys = AlarmIntentKeys.from(config, appContext.packageName)
     AlarmDispatch.install(keys, handlers)
-    return AndroidAlarmScheduler(appContext, keys)
+    return AndroidAlarmScheduler(appContext, keys, showIntentResolver)
 }
 
 /**
@@ -83,16 +87,18 @@ public fun createAlarmScheduler(
  * @param handlerProvider returns the handlers to choose from, one per [ScheduledAlarm.type]; lives for
  *   the whole process, so it must not capture UI objects.
  * @param config identifiers this module writes into intents; see [AlarmSchedulerConfig].
+ * @param showIntentResolver see the list overload.
  */
 public fun createAlarmScheduler(
     context: Context,
     handlerProvider: () -> Collection<AlarmHandler>,
     config: AlarmSchedulerConfig = AlarmSchedulerConfig(),
+    showIntentResolver: AlarmShowIntentResolver = LauncherShowIntentResolver(context),
 ): AlarmScheduler {
     val appContext: Context = context.applicationContext
     val keys: AlarmIntentKeys = AlarmIntentKeys.from(config, appContext.packageName)
     AlarmDispatch.install(keys, handlerProvider)
-    return AndroidAlarmScheduler(appContext, keys)
+    return AndroidAlarmScheduler(appContext, keys, showIntentResolver)
 }
 
 /**
@@ -108,11 +114,14 @@ public fun createAlarmScheduler(
  * Exact scheduling is attempted whenever the OS allows it and degrades to an inexact alarm — never
  * to no alarm — when it does not. Both outcomes are reported through [AlarmScheduleResult]; see
  * `docs/kmptoolkit-scheduler/05-platform-notes.md` for the permission that decides which one you
- * get.
+ * get. An [AlarmDelivery.AlarmClock] is armed with `setAlarmClock` in the same slots, so replacement
+ * and cancel treat both deliveries alike; without exact-alarm access it falls back or fails as its
+ * [AlarmClockFallback] says.
  */
 internal class AndroidAlarmScheduler(
     private val context: Context,
     private val keys: AlarmIntentKeys,
+    private val showIntentResolver: AlarmShowIntentResolver = LauncherShowIntentResolver(context),
 ) : AlarmScheduler {
 
     /**
@@ -134,12 +143,16 @@ internal class AndroidAlarmScheduler(
         val snapshot: ScheduledAlarm = alarm.copy(payload = alarm.payload.toMap())
         val manager: AlarmManager = alarmManager
             ?: return AlarmScheduleResult.Failed(AlarmFailure.SchedulerUnavailable)
+        // The consumer's code runs before the lock: it may be slow or throw, and neither may hold up
+        // or half-apply a platform call.
+        val showIntent: PendingIntent? =
+            if (snapshot.delivery is AlarmDelivery.AlarmClock) showIntentResolver.showIntentFor(snapshot) else null
         // The guard sits inside the lock and around the non-suspending arm only: a cancellation of
         // the coroutine while it waits for the lock is a CancellationException (an
         // IllegalStateException), and must reach the caller rather than become a Failed.
         return platformCalls.withLock {
             try {
-                arm(manager, snapshot)
+                arm(manager, snapshot, showIntent)
             } catch (refusal: RuntimeException) {
                 // AlarmManager refuses in ways a caller cannot prevent: since Android 12 an app holding
                 // too many alarms at once (the limit is 500) gets an IllegalStateException from every
@@ -166,7 +179,9 @@ internal class AndroidAlarmScheduler(
      * ([AlarmScheduleResult.Failed], documented in 04-api-reference.md): the armed alarm stays exactly
      * as it was, and `cancel(id)` (which retires every slot) lets the id schedule again.
      */
-    private fun arm(manager: AlarmManager, alarm: ScheduledAlarm): AlarmScheduleResult {
+    private fun arm(manager: AlarmManager, alarm: ScheduledAlarm, showIntent: PendingIntent?): AlarmScheduleResult {
+        // Answered before anything is created, so that nothing at all is touched.
+        if (alarm.delivery.failsWhenUnavailable() && !canScheduleExact(manager)) return ALARM_CLOCK_REFUSED
         val occupied: Map<Int, PendingIntent> = SLOTS
             .mapNotNull { slot: Int -> resolve(alarm.id, slot)?.let { slot to it } }
             .toMap()
@@ -177,7 +192,7 @@ internal class AndroidAlarmScheduler(
         val pendingIntent: PendingIntent = PendingIntent.getBroadcast(
             context,
             AlarmIntents.requestCode(alarm.id, targetSlot),
-            AlarmIntents.toIntent(context, alarm, keys),
+            AlarmIntents.stampArming(AlarmIntents.toIntent(context, alarm, keys)),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         // Dropped on every exit that did not arm it, an Error (an OutOfMemoryError while the request
@@ -185,10 +200,11 @@ internal class AndroidAlarmScheduler(
         // saturation of the id. Only the exception propagates; nothing is caught here.
         var armed: Boolean = false
         val result: AlarmScheduleResult = try {
-            armIn(manager, alarm, pendingIntent).also { armed = true }
+            armIn(manager, alarm, pendingIntent, showIntent).also { armed = it is AlarmScheduleResult.Armed }
         } finally {
             if (!armed) pendingIntent.cancel()
         }
+        if (!armed) return result
         // Each retirement on its own, so a refusal for one does not skip the others.
         for (stale: PendingIntent in retired) {
             try {
@@ -221,7 +237,53 @@ internal class AndroidAlarmScheduler(
         )
     }
 
-    private fun armIn(manager: AlarmManager, alarm: ScheduledAlarm, pendingIntent: PendingIntent): AlarmScheduleResult {
+    private fun armIn(
+        manager: AlarmManager,
+        alarm: ScheduledAlarm,
+        pendingIntent: PendingIntent,
+        showIntent: PendingIntent?,
+    ): AlarmScheduleResult = when (alarm.delivery) {
+        AlarmDelivery.Standard -> armStandard(manager, alarm, pendingIntent)
+        is AlarmDelivery.AlarmClock -> armAlarmClock(manager, alarm, pendingIntent, showIntent)
+    }
+
+    private fun armAlarmClock(
+        manager: AlarmManager,
+        alarm: ScheduledAlarm,
+        pendingIntent: PendingIntent,
+        showIntent: PendingIntent?,
+    ): AlarmScheduleResult {
+        val inexactReason: InexactReason = if (!canScheduleExact(manager)) {
+            InexactReason.EXACT_ALARM_PERMISSION_MISSING
+        } else {
+            try {
+                manager.setAlarmClock(
+                    AlarmManager.AlarmClockInfo(alarm.fireAtEpochMillis, showIntent),
+                    pendingIntent,
+                )
+                return AlarmScheduleResult.AlarmClock
+            } catch (_: SecurityException) {
+                // Revoked between the check and the call, as for the exact call.
+                InexactReason.EXACT_ALARM_PERMISSION_REVOKED
+            }
+        }
+        if (alarm.delivery.failsWhenUnavailable()) return ALARM_CLOCK_REFUSED
+        // The exact right is gone, so the standard alarm is the inexact one.
+        manager.armInexact(alarm, pendingIntent)
+        return AlarmScheduleResult.FellBack(
+            reason = AlarmClockUnavailable.PermissionDenied,
+            armed = AlarmScheduleResult.Inexact(inexactReason),
+        )
+    }
+
+    private fun AlarmDelivery.failsWhenUnavailable(): Boolean =
+        this is AlarmDelivery.AlarmClock && whenUnavailable == AlarmClockFallback.Fail
+
+    private fun armStandard(
+        manager: AlarmManager,
+        alarm: ScheduledAlarm,
+        pendingIntent: PendingIntent,
+    ): AlarmScheduleResult.StandardArmed {
         if (!canScheduleExact(manager)) {
             manager.armInexact(alarm, pendingIntent)
             return AlarmScheduleResult.Inexact(InexactReason.EXACT_ALARM_PERMISSION_MISSING)
@@ -242,6 +304,10 @@ internal class AndroidAlarmScheduler(
     override suspend fun cancel(id: String) {
         val manager: AlarmManager = alarmManager ?: return
         platformCalls.withLock {
+            listOfNotNull(
+                AlarmIntents.cancelIntent(context, id, keys),
+                AlarmIntents.legacyCancelIntent(context, id, keys),
+            ).forEach { AlarmCancellations.cancel(AlarmIntents.cancellationKey(it)) }
             // Each slot on its own, so a refusal for one does not skip the others.
             for (slot: Int in SLOTS) {
                 try {
@@ -295,15 +361,19 @@ internal class AndroidAlarmScheduler(
     private fun canScheduleExact(manager: AlarmManager): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
 
-    private companion object {
+    internal companion object {
 
-        const val LOG_TAG: String = "KmpToolkitScheduler"
+        private const val LOG_TAG: String = "KmpToolkitScheduler"
 
-        const val SATURATED_MESSAGE: String =
+        private val ALARM_CLOCK_REFUSED: AlarmScheduleResult = AlarmScheduleResult.Failed(
+            AlarmFailure.AlarmClockNotAvailable(AlarmClockUnavailable.PermissionDenied),
+        )
+
+        private const val SATURATED_MESSAGE: String =
             "Every PendingIntent slot of this alarm id is still held by an earlier alarm that was never retired " +
                 "(the platform refused to cancel it, or the process died before it could); " +
                 "nothing was changed. Call cancel(id) to free them."
-        val SLOTS: List<Int> = (0 until AlarmIntents.SLOT_COUNT).toList()
+        private val SLOTS: List<Int> = (0 until AlarmIntents.SLOT_COUNT).toList()
 
         /**
          * Serializes every arm and cancel in the process, across every scheduler instance.

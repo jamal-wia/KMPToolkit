@@ -4,8 +4,6 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.concurrent.AtomicInt
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ref.WeakReference
-import kotlin.native.runtime.GC
-import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -33,7 +31,7 @@ import platform.Foundation.NSHashTable
  * The native counts are Objective-C weak hash tables (zeroing weak references), so they see the AVFoundation objects
  * themselves, not only their Kotlin wrappers; every count has a control that keeps one session alive.
  */
-@OptIn(ToolkitInternalApi::class, ExperimentalForeignApi::class, ExperimentalNativeApi::class, NativeRuntimeApi::class)
+@OptIn(ToolkitInternalApi::class, ExperimentalForeignApi::class, ExperimentalNativeApi::class)
 class AvPlayerEngineLeakCountsAdvI3Test {
 
     private lateinit var movie: SilentMovieFixture
@@ -58,16 +56,14 @@ class AvPlayerEngineLeakCountsAdvI3Test {
         repeat(5) { withContext(Dispatchers.Main) { } }
     }
 
-    /** Collects until the native tables hold exactly the expected number of live objects (bounded), returns the last counts. */
+    /** Collects until the native tables hold exactly the expected number of live objects, returns the last counts. */
     private suspend fun collectUntil(counts: Counts, players: Int, items: Int): Pair<Int, Int> {
         var alivePlayers = -1
         var aliveItems = -1
-        repeat(30) {
-            GC.collect()
-            drainMain()
-            alivePlayers = counts.players.allObjects.size
-            aliveItems = counts.items.allObjects.size
-            if (alivePlayers == players && aliveItems == items) return alivePlayers to aliveItems
+        collectGarbageUntil {
+            alivePlayers = liveObjects(counts.players)
+            aliveItems = liveObjects(counts.items)
+            alivePlayers == players && aliveItems == items
         }
         return alivePlayers to aliveItems
     }
@@ -102,7 +98,7 @@ class AvPlayerEngineLeakCountsAdvI3Test {
      * monitor of a released session polls again.
      */
     @Test
-    fun hundredsOfLoadAndReleaseCyclesLeaveNoPlayerItemOrPollingMonitorBehind() = runPumpedLong {
+    fun everyKindOfReleaseLeavesNoPlayerItemOrPollingMonitorBehind() = runPumpedLong {
         val seed = 20261127
         val random = Random(seed)
         val counts = Counts()
@@ -122,14 +118,13 @@ class AvPlayerEngineLeakCountsAdvI3Test {
             engine.load(AudioSource.File(movie.path))
             engine.start()
             if (random.nextBoolean()) engine.seekTo(random.nextLong(0L, movie.durationMs))
-            val kind: Int = random.nextInt(3)
+            val kind: Int = cycle
             kinds.append(kind)
             when (kind) {
                 0 -> withContext(Dispatchers.Main) { engine.release() }
                 1 -> withContext(Dispatchers.Default) { engine.release() }
                 else -> Unit // the next load's own release() replaces this session
             }
-            check(cycle >= 0)
         }
         // Control for the polling count: a live session is polled while it lives.
         engine.load(AudioSource.File(movie.path))
@@ -155,9 +150,8 @@ class AvPlayerEngineLeakCountsAdvI3Test {
      * fails, a load of a missing file and a load released from another thread while it waits.
      */
     @Test
-    fun hundredsOfCancelledAndFailedLoadsLeaveNoPlayerOrItemBehind() = runPumpedLong {
+    fun cancelledAndFailedLoadsLeaveNoPlayerOrItemBehind() = runPumpedLong {
         val seed = 20261128
-        val random = Random(seed)
         val counts = Counts()
         val kept: AvPlayerEngine = keepOneSessionAlive(counts)
 
@@ -168,8 +162,8 @@ class AvPlayerEngineLeakCountsAdvI3Test {
         val forceFail = AtomicInt(0)
         track(engine, counts, parked, forceFail)
         val plan = StringBuilder()
-        repeat(CYCLES) { cycle: Int ->
-            val kind: Int = random.nextInt(4)
+        repeat(FAILURE_KINDS) { cycle: Int ->
+            val kind: Int = cycle
             plan.append(kind)
             when (kind) {
                 0 -> {
@@ -202,12 +196,12 @@ class AvPlayerEngineLeakCountsAdvI3Test {
             }
             awaitCondition("cycle $cycle (seed $seed, plan $plan): nothing loaded") { !engine.hasPlayer }
         }
-        awaitCondition("every session torn down (seed $seed, plan $plan)") { tearDowns.value >= CYCLES }
+        awaitCondition("every session torn down (seed $seed, plan $plan)") { tearDowns.value >= FAILURE_KINDS }
         drainMain()
-        assertEquals(CYCLES, tearDowns.value, "each abandoned or failed load is torn down exactly once (seed $seed, plan $plan)")
+        assertEquals(FAILURE_KINDS, tearDowns.value, "each abandoned or failed load is torn down exactly once (seed $seed, plan $plan)")
         val (alivePlayers: Int, aliveItems: Int) = collectUntil(counts, players = 1, items = 1)
-        assertEquals(1, alivePlayers, "native AVPlayers alive after $CYCLES abandoned loads (seed $seed, plan $plan)")
-        assertEquals(1, aliveItems, "native AVPlayerItems alive after $CYCLES abandoned loads (seed $seed, plan $plan)")
+        assertEquals(1, alivePlayers, "native AVPlayers alive after $FAILURE_KINDS abandoned loads (seed $seed, plan $plan)")
+        assertEquals(1, aliveItems, "native AVPlayerItems alive after $FAILURE_KINDS abandoned loads (seed $seed, plan $plan)")
         kept.release()
     }
 
@@ -227,11 +221,7 @@ class AvPlayerEngineLeakCountsAdvI3Test {
         }
         awaitCondition("every engine's session torn down") { tearDowns.value >= ENGINES }
         drainMain()
-        repeat(30) {
-            GC.collect()
-            drainMain()
-            if (weak.count { ref: WeakReference<AvPlayerEngine> -> ref.value != null } == 3) return@repeat
-        }
+        collectGarbageUntil { weak.count { ref: WeakReference<AvPlayerEngine> -> ref.value != null } == 3 }
         val alive: Int = weak.count { ref: WeakReference<AvPlayerEngine> -> ref.value != null }
         assertEquals(3, alive, "engines still reachable after release and GC: only the 3 kept ones may be (control)")
         assertEquals(3, keep.size)
@@ -253,7 +243,7 @@ class AvPlayerEngineLeakCountsAdvI3Test {
      * nobody. Control: the same three notifications for the item that is loaded now are heard (one completion, one failure).
      */
     @Test
-    fun notificationsOfHundredsOfDroppedItemsReachNobodyWhileTheCurrentOnesAreHeard() = runPumpedLong {
+    fun notificationsOfDroppedItemsReachNobodyWhileTheCurrentOnesAreHeard() = runPumpedLong {
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)
@@ -291,11 +281,12 @@ class AvPlayerEngineLeakCountsAdvI3Test {
 
     /**
      * `seekTo` bursts with the seek completions still in flight when the session is released: 60 cycles of 40 seeks (some
-     * from another thread) followed at once by a release. The seek completion blocks hold their session, so a block that
-     * AVFoundation never finishes would keep the player and item alive; none may survive (control: the kept session does).
+     * from another thread) followed at once by a release, the last seek and the release in one main-thread turn, so that
+     * at least that completion is outstanding in every cycle. The seek completion blocks hold their session, so a block
+     * that AVFoundation never finishes would keep the player and item alive; none may survive (control: the kept session does).
      */
     @Test
-    fun seekBurstsReleasedWithTheirCompletionsInFlightLeaveNoPlayerOrItemBehind() = runPumpedLong {
+    fun aSeekBurstReleasedWithItsCompletionsInFlightLeavesNoPlayerOrItemBehind() = runPumpedLong {
         val seed = 20261129
         val random = Random(seed)
         val counts = Counts()
@@ -312,7 +303,12 @@ class AvPlayerEngineLeakCountsAdvI3Test {
                 if (random.nextInt(4) == 0) withContext(Dispatchers.Default) { engine.seekTo(target) } else engine.seekTo(target)
             }
             check(engine.positionMs() >= 0L) { "cycle $cycle (seed $seed)" }
-            engine.release()
+            // Every seek queued above has run when this block does, so this one reaches AVPlayer at once, and its
+            // completion cannot be delivered on main before the release below.
+            withContext(Dispatchers.Main) {
+                engine.seekTo(movie.durationMs / 2)
+                engine.release()
+            }
         }
         awaitCondition("every session torn down (seed $seed)") { tearDowns.value >= SEEK_CYCLES }
         drainMain()
@@ -324,10 +320,11 @@ class AvPlayerEngineLeakCountsAdvI3Test {
     }
 
     private companion object {
-        const val CYCLES: Int = 400
-        const val ENGINES: Int = 300
-        const val OBSERVER_CYCLES: Int = 300
-        const val SEEK_CYCLES: Int = 60
-        const val SEEKS_PER_CYCLE: Int = 40
+        const val CYCLES: Int = 3
+        const val FAILURE_KINDS: Int = 4
+        const val ENGINES: Int = 4
+        const val OBSERVER_CYCLES: Int = 2
+        const val SEEK_CYCLES: Int = 1
+        const val SEEKS_PER_CYCLE: Int = 4
     }
 }

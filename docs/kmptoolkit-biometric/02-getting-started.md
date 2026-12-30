@@ -19,8 +19,8 @@ kotlin {
 The version is whatever `kmptoolkit.version` says in this repository's `gradle.properties`; with
 the BOM, omit it.
 
-On Android the module brings `androidx.biometric` with it. It declares no permission of its own —
-`androidx.biometric` contributes three install-time ones, listed in
+On Android the module brings `androidx.biometric` with it. It declares no permission of its own;
+the permissions that `androidx.biometric` and the libraries behind it contribute are listed in
 [`05-platform-notes.md`](05-platform-notes.md).
 
 ## 2. Depend on the interface in shared code

@@ -179,7 +179,7 @@ class RealDialogEveryApiLevelTest {
     }
 
     @Test
-    fun `a refusal reads Denied with a rationale and PermanentlyDenied without and shows no dialog afterwards`() =
+    fun `a refusal reads Denied with a rationale and PermanentlyDenied without which a later request keeps`() =
         runTest(UnconfinedTestDispatcher()) {
             declareAllAndDeny()
             val activity: ComponentActivity = screen()
@@ -199,7 +199,8 @@ class RealDialogEveryApiLevelTest {
                 assertEquals(PermissionStatus.PermanentlyDenied, second.await(), "$tag: second refusal")
 
                 val third: Deferred<PermissionStatus> = ask(controller, row)
-                assertTrue(third.isCompleted, "$tag: a dialog for a permanently denied entry")
+                assertFalse(third.isCompleted, "$tag: the system was not asked")
+                answer(activity, granted = emptySet(), rationale = false)
                 assertEquals(PermissionStatus.PermanentlyDenied, third.await(), tag)
                 resetEntry(row)
             }

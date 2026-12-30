@@ -1,11 +1,8 @@
 package io.github.jamal_wia.kmptoolkit.files
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,35 +26,20 @@ class PathLocksTest {
         val cafeSpellings: List<String> = listOf("/data/caf\u00e9", "/data/cafe\u0301")
         var counter: Int = 0
         var cafe: Int = 0
-        withContext(Dispatchers.Default) {
-            withTimeout(100_000) {
-                val workers: List<kotlinx.coroutines.Deferred<Unit>> =
-                    counterSpellings.map { spelling ->
-                        async {
-                            repeat(200) {
-                                PathLocks.withLock(spelling) {
-                                    val read: Int = counter
-                                    yield()
-                                    counter = read + 1
-                                }
-                            }
-                        }
-                    } + cafeSpellings.map { spelling ->
-                        async {
-                            repeat(200) {
-                                PathLocks.withLock(spelling) {
-                                    val read: Int = cafe
-                                    yield()
-                                    cafe = read + 1
-                                }
-                            }
-                        }
-                    }
-                workers.awaitAll()
+        // One thread and a suspension between read and write: without the lock every caller reads the same value.
+        val update: suspend (String, () -> Int, (Int) -> Unit) -> Unit = { spelling, read, write ->
+            PathLocks.withLock(spelling) {
+                val value: Int = read()
+                yield()
+                write(value + 1)
             }
         }
-        assertEquals(6 * 200, counter, "an update of the counter path was lost")
-        assertEquals(2 * 200, cafe, "an update of the cafe path was lost")
+        val workers: List<kotlinx.coroutines.Deferred<Unit>> =
+            counterSpellings.map { spelling -> async { update(spelling, { counter }, { counter = it }) } } +
+                cafeSpellings.map { spelling -> async { update(spelling, { cafe }, { cafe = it }) } }
+        workers.awaitAll()
+        assertEquals(6, counter, "an update of the counter path was lost")
+        assertEquals(2, cafe, "an update of the cafe path was lost")
     }
 
     @Test

@@ -63,8 +63,8 @@ class LibraryManifestTest {
      * The catch-all, and the one that would notice a permission nobody thought to name above.
      *
      * It cannot assert an empty list: the manifest merged for a Robolectric run also includes the
-     * test harness's own permissions, which are not in the published artifact. Everything outside
-     * that known set would have come from this module, so subtracting it keeps the assertion total
+     * test harness's permission and `androidx.core`'s app-private one. Everything outside that known
+     * set would have come from this module, so subtracting it keeps the assertion total
      * rather than a list of guesses.
      */
     @Test
@@ -84,11 +84,9 @@ class LibraryManifestTest {
         val TEST_HARNESS_PERMISSIONS: Set<String> = setOf("android.permission.REORDER_TASKS")
 
         /**
-         * AGP synthesises a per-package `<packagename>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
-         * for every test application once any manifest in the merge (here, `androidx.core`'s, for
-         * `NotificationManagerCompat`) declares an unexported dynamically-registered receiver. It
-         * never reaches a consumer's own release manifest — see `kmptoolkit-systembars`'s own
-         * `LibraryManifestTest`, which excludes the same pattern for the same reason.
+         * `androidx.core`'s app-private signature permission, prefixed with the application id (here
+         * the test package). It guards receivers registered as not exported, and a consumer of this
+         * module gets it in their own manifest.
          */
         fun isTestHarnessPermission(permission: String): Boolean =
             permission.endsWith(".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")

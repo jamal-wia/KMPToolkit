@@ -1,6 +1,9 @@
 package io.github.jamal_wia.kmptoolkit.uploader.sqldelight
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
+import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import io.github.jamal_wia.kmptoolkit.uploader.UploaderItemState
 import java.io.File
 import java.io.RandomAccessFile
@@ -8,12 +11,12 @@ import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assume.assumeTrue
 import org.junit.runner.RunWith
 
 /**
@@ -31,8 +34,6 @@ class DatabaseFileEnvironmentRound9AdversarialTest {
     @AfterTest
     fun cleanUp() {
         storages.forEach { runCatching { it.close() } }
-        // path-hygiene-ignore: PH2 restores flags a permission test cleared; harmless on Windows
-        names.forEach { runCatching { dbFile(it).parentFile?.setWritable(true) } }
         names.forEach { runCatching { deleteDatabaseFile(uploaderDatabaseFileName(it)) } }
     }
 
@@ -113,7 +114,9 @@ class DatabaseFileEnvironmentRound9AdversarialTest {
         val storage: UploaderStorage = open("r9-unlinked")
         real { storage.store.insertKeep(anItem("before")) }
         val file: File = dbFile("r9-unlinked")
-        assertTrue(file.delete(), "could not unlink the database file")
+        // Windows refuses to delete a file that is open, so there the running store keeps its file and its rows.
+        val unlinked: Boolean = TestHost.pathSyntax == PathSyntax.POSIX
+        assertEquals(unlinked, file.delete(), "unlinking the open database file")
         File(file.path + "-wal").delete()
         File(file.path + "-shm").delete()
         File(file.path + "-journal").delete()
@@ -121,7 +124,12 @@ class DatabaseFileEnvironmentRound9AdversarialTest {
         storage.close()
         val fresh: UploaderStorage = open("r9-unlinked")
         val seen: List<String> = real { fresh.store.getAllActive().map { it.id } }
-        assertTrue(seen.none { it == "before" } || file.exists(), "a row came back from a file that was unlinked: $seen")
+        if (unlinked) {
+            assertFalse("before" in seen, "a row came back from a file that was unlinked: $seen")
+        } else {
+            assertTrue(file.exists(), "the file the store still holds is gone")
+            assertTrue("before" in seen, "the refused unlink lost the row of the running store: $seen")
+        }
         real { fresh.store.insertKeep(anItem("after")) }
         assertNotNull(real { fresh.store.getById("after") })
     }
@@ -131,11 +139,11 @@ class DatabaseFileEnvironmentRound9AdversarialTest {
         val name = "r9-readonly"
         names += name
         val dir: File = dbFile(name).parentFile!!.also { it.mkdirs() }
-        // path-hygiene-ignore: PH2 permission probe guarded by an assumption; skipped where the host ignores it
-        assumeTrue(dir.setWritable(false) && !File(dir, "probe").also { runCatching { it.createNewFile() } }.exists())
-        val failure: Throwable? = runCatching { open(name) }.exceptionOrNull()
-        // path-hygiene-ignore: PH2 restores flags a permission test cleared; harmless on Windows
-        dir.setWritable(true)
+        val restore: AutoCloseable = TestFs.makeUnwritable(dir)
+        val failure: Throwable? = restore.use {
+            assertFalse(File(dir, "probe").also { runCatching { it.createNewFile() } }.exists(), "control: the directory refuses files")
+            runCatching { open(name) }.exceptionOrNull()
+        }
         assertNotNull(failure, "a store opened in a directory that cannot hold its file")
         assertTrue(failure is UploaderStorageException, "failed with ${failure::class.qualifiedName}: ${failure.message}")
         assertEquals(UploaderStorageOperation.OPEN, failure.operation)

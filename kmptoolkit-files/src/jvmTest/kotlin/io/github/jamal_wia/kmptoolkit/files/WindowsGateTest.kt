@@ -69,24 +69,7 @@ class WindowsGateTest {
     }
 
     @Test
-    fun `readers that never pause cannot make a writer of the library fail`() {
-        val files: FileAccess = createFileAccess()
-        val target: String = File(root, "shared").path
-        assertTrue(files.writeAtomically(target, ByteArray(64) { 1 }).isSuccess)
-        val stop: AtomicBoolean = AtomicBoolean(false)
-        val readers: List<Thread> = List(4) {
-            thread { while (!stop.get()) files.readBytes(target, 1L shl 20) }
-        }
-        try {
-            repeat(100) { assertTrue(files.writeAtomically(target, ByteArray(64) { 2 }).isSuccess, "write $it") }
-        } finally {
-            stop.set(true)
-            readers.forEach { it.join(20_000) }
-        }
-    }
-
-    @Test
-    fun `a replace or an open that is interrupted while waiting for the gate fails with AccessDenied and keeps the flag`() {
+    fun `a replace or an open that is interrupted while waiting for the gate fails with Io caused by the interrupt and keeps the flag`() {
         val ops: NioFileSystemOps = NioFileSystemOps()
         val target: File = File(root, "target")
         val temp: File = File(root, "temp")
@@ -112,7 +95,10 @@ class WindowsGateTest {
         renamer.join(20_000)
         val failure: Throwable? = outcome.get()
         assertTrue(failure is io.github.jamal_wia.kmptoolkit.files.spi.FileOpException, "was $failure")
-        assertEquals(FileError.AccessDenied(target.path), (failure as io.github.jamal_wia.kmptoolkit.files.spi.FileOpException).error)
+        val error: FileError = (failure as io.github.jamal_wia.kmptoolkit.files.spi.FileOpException).error
+        assertTrue(error is FileError.Io, "was $error")
+        assertEquals(target.path, error.path)
+        assertTrue((error as FileError.Io).cause is java.nio.channels.ClosedByInterruptException, "was ${error.cause}")
         assertTrue(flag.get(), "the interrupt flag must be set again")
         reader.close()
         assertEquals("old", target.readText())

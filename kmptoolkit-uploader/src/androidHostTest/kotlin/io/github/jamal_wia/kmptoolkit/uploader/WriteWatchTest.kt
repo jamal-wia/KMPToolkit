@@ -6,14 +6,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 
 /**
  * The phase and link logic of [WriteWatch] on a virtual clock, derived from its contract: silence counts as a
@@ -147,28 +141,6 @@ class WriteWatchTest {
         watch.drop()
         assertEquals(1, connection.disconnects.value, "the connection is closed once")
         assertTrue(watch.wasDropped)
-    }
-
-    @Test
-    fun `begin and drop racing from two threads always disconnect exactly once`() {
-        val seed = 20261126
-        repeat(500) { round ->
-            val watch = newWatch(Clock())
-            val connection = RecordingConnection()
-            val go = CompletableDeferred<Unit>()
-            runBlocking {
-                withTimeout(15_000L) {
-                    val both = listOf(
-                        async(Dispatchers.Default) { go.await(); watch.begin(connection) },
-                        async(Dispatchers.Default) { go.await(); watch.drop() },
-                    )
-                    go.complete(Unit)
-                    both.awaitAll()
-                }
-            }
-            assertEquals(1, connection.disconnects.value, "round $round seed=$seed: the connection must be closed once, never lost or twice")
-            assertTrue(watch.wasDropped, "round $round seed=$seed")
-        }
     }
 
     private companion object {

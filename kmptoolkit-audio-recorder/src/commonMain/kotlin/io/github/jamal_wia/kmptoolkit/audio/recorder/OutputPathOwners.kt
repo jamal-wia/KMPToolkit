@@ -56,11 +56,30 @@ internal object OutputPathOwners {
      * from (oldest first) and gives it back to unless it is committed; [deleting] is true only while a
      * delete is in progress.
      */
-    private class Slot(val owner: OutputPathClaim, val displaced: List<OutputPathClaim>, val deleting: Boolean)
+    private class Slot(
+        val owner: OutputPathClaim,
+        val displaced: List<OutputPathClaim>,
+        val deleting: Boolean,
+        /** Claims of released recorders whose files are still being closed; a new [claim] waits for them. */
+        val finalizing: List<OutputPathClaim> = emptyList(),
+    ) {
+        val busy: Boolean get() = deleting || finalizing.isNotEmpty()
+
+        fun with(
+            owner: OutputPathClaim = this.owner,
+            displaced: List<OutputPathClaim> = this.displaced,
+            deleting: Boolean = this.deleting,
+            finalizing: List<OutputPathClaim> = this.finalizing,
+        ): Slot = Slot(owner, displaced, deleting, finalizing)
+    }
 
     /** The slot after its owner leaves: the most recently displaced claim owns again, or nobody does. */
     private fun Slot.withoutOwner(): Slot? =
-        if (displaced.isEmpty()) null else Slot(displaced.last(), displaced.dropLast(1), deleting = false)
+        if (displaced.isEmpty()) {
+            null
+        } else {
+            with(owner = displaced.last(), displaced = displaced.dropLast(1), deleting = false)
+        }
 
     private val slots: MutableStateFlow<Map<String, Slot>> = MutableStateFlow(emptyMap())
 
@@ -90,14 +109,14 @@ internal object OutputPathOwners {
 
     /**
      * Registers [claim] as the owner of [path], taking it over from any earlier claim, after waiting
-     * out a delete that is running on the path right now.
+     * out a delete that is running on the path right now and a released recording that is still writing to it.
      */
     suspend fun claim(path: String, claim: OutputPathClaim) {
         val key: String = ownershipKey(path)
         while (true) {
             val current: Map<String, Slot> = slots.value
-            if (current[key]?.deleting == true) {
-                slots.first { map: Map<String, Slot> -> map[key]?.deleting != true }
+            if (current[key]?.busy == true) {
+                slots.first { map: Map<String, Slot> -> map[key]?.busy != true }
                 continue
             }
             val old: Slot? = current[key]
@@ -105,6 +124,34 @@ internal object OutputPathOwners {
             if (slots.compareAndSet(current, current + (key to taken))) return
         }
     }
+
+    /**
+     * Marks every entry of [claim] as still being written: a [claim] of the same path waits until [claim] is
+     * passed to [finalized] or [release].
+     */
+    fun finalizing(claim: OutputPathClaim) {
+        slots.update { map: Map<String, Slot> ->
+            map.mapValues { (_, slot: Slot) ->
+                if ((slot.owner === claim || claim in slot.displaced) && claim !in slot.finalizing) {
+                    slot.with(finalizing = slot.finalizing + claim)
+                } else {
+                    slot
+                }
+            }
+        }
+    }
+
+    /** The files of [claim] are closed: a [claim] of one of its paths no longer waits for it. It stays an owner. */
+    fun finalized(claim: OutputPathClaim) {
+        slots.update { map: Map<String, Slot> ->
+            map.mapValues { (_, slot: Slot) ->
+                if (claim in slot.finalizing) slot.with(finalizing = slot.finalizing - claim) else slot
+            }
+        }
+    }
+
+    /** Whether any claim holds [path]; for the module's tests. */
+    fun isClaimed(path: String): Boolean = ownershipKey(path) in slots.value
 
     /**
      * Makes the takeover of [path] by [claim] final, whether [claim] owns the path or was itself
@@ -121,10 +168,10 @@ internal object OutputPathOwners {
             if (slot == null) {
                 map
             } else if (slot.owner === claim) {
-                if (slot.displaced.isEmpty()) map else map + (key to Slot(claim, emptyList(), slot.deleting))
+                if (slot.displaced.isEmpty()) map else map + (key to slot.with(displaced = emptyList()))
             } else {
                 val index: Int = slot.displaced.indexOf(claim)
-                if (index <= 0) map else map + (key to Slot(slot.owner, slot.displaced.drop(index), slot.deleting))
+                if (index <= 0) map else map + (key to slot.with(displaced = slot.displaced.drop(index)))
             }
         }
     }
@@ -140,7 +187,7 @@ internal object OutputPathOwners {
             val current: Map<String, Slot> = slots.value
             val slot: Slot = current[key] ?: return false
             if (slot.owner !== claim || slot.deleting) return false
-            val marker = Slot(claim, slot.displaced, deleting = true)
+            val marker: Slot = slot.with(deleting = true)
             if (!slots.compareAndSet(current, current + (key to marker))) continue
             try {
                 delete()
@@ -169,7 +216,11 @@ internal object OutputPathOwners {
      */
     fun release(claim: OutputPathClaim) {
         slots.update { map: Map<String, Slot> ->
-            if (map.values.none { slot: Slot -> slot.owner === claim || claim in slot.displaced }) {
+            // A slot can wait for a claim it no longer lists as an owner: its own delete has popped it.
+            if (map.values.none { slot: Slot ->
+                    slot.owner === claim || claim in slot.displaced || claim in slot.finalizing
+                }
+            ) {
                 map
             } else {
                 val next: MutableMap<String, Slot> = map.toMutableMap()
@@ -180,7 +231,11 @@ internal object OutputPathOwners {
                             val without: Slot? = slot.withoutOwner()
                             if (without == null) next.remove(key) else next[key] = without
                         }
-                        claim in slot.displaced -> next[key] = Slot(slot.owner, slot.displaced - claim, slot.deleting)
+                        claim in slot.displaced -> next[key] = slot.with(displaced = slot.displaced - claim)
+                    }
+                    val left: Slot? = next[key]
+                    if (left != null && claim in left.finalizing) {
+                        next[key] = left.with(finalizing = left.finalizing - claim)
                     }
                 }
                 next

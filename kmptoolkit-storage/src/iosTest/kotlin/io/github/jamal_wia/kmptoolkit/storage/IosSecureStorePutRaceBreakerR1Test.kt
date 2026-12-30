@@ -45,8 +45,7 @@ class IosSecureStorePutRaceBreakerR1Test {
         // Schedule (one round of interference only): our update misses; another writer adds the item before our
         // add, so our add answers errSecDuplicateItem; another remover deletes it before our retried update. The
         // item is now absent, and an add would succeed: the put must not report a failure for a write that merely
-        // raced two others. This is the schedule the executor's own storm (IosSecureStoreStormTest) hit at random
-        // (OperationFailed(PUT, platformCode=-25300)).
+        // raced two others. Without the retry the put answered OperationFailed(PUT, platformCode=-25300).
         val keychain = InMemoryKeychainPort()
         var adds = 0
         var updates = 0

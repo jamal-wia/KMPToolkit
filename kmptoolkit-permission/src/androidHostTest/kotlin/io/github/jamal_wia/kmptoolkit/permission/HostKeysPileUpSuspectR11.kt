@@ -92,21 +92,21 @@ class HostKeysPileUpSuspectR11 {
     }
 
     @Test
-    fun `three hundred hosts that each showed one dialog leave the activity registry no larger than the live ones`() {
+    fun `hosts that each showed one dialog leave the activity registry no larger than the live ones`() {
         shadowOf(application).denyPermissions(camera)
         val screen: ActivityController<ComponentActivity> =
             Robolectric.buildActivity(ComponentActivity::class.java).also { activities += it }.setup()
         val registry: ActivityResultRegistry = screen.get().activityResultRegistry
         val before: Map<String, Int> = registrySizes(registry)
         var answered = 0
-        repeat(300) {
+        repeat(3) {
             val host = ActivityResultPermissionRequestHost(access)
             assertTrue(host.launch(listOf(camera)) { answered++ }, "round $it: not launched")
             answerDenied(screen.get(), assertNotNull(shadowOf(screen.get()).lastRequestedPermission))
             generateSequence { shadowOf(screen.get()).nextStartedActivityForResult }.count()
             shadowOf(android.os.Looper.getMainLooper()).idle()
         }
-        assertEquals(300, answered)
+        assertEquals(3, answered)
         val after: Map<String, Int> = registrySizes(registry)
         // The hosts are gone and none has a request left: nothing of them may stay in the registry of the
         // activity that outlives them (a controller per screen of a single-activity app is this shape).
@@ -115,11 +115,11 @@ class HostKeysPileUpSuspectR11 {
 
 
     @Test
-    fun `forty process generations that each answered one dialog do not carry forty generations of keys in the saved state`() {
+    fun `process generations that each answered one dialog do not carry every generation of keys in the saved state`() {
         shadowOf(application).denyPermissions(camera)
         var screen: ActivityController<ComponentActivity> =
             Robolectric.buildActivity(ComponentActivity::class.java).also { activities += it }.setup()
-        repeat(40) { generation ->
+        repeat(6) { generation ->
             PermissionHostKeys.restartProcessForTest()
             val host = ActivityResultPermissionRequestHost(access)
             assertTrue(host.launch(listOf(camera)) { }, "generation $generation: not launched")

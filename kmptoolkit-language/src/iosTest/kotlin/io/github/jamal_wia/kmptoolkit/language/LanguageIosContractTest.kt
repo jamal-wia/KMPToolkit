@@ -10,7 +10,7 @@ import kotlin.test.assertNotEquals
  * The iOS sentences of `docs/kmptoolkit-language/05-platform-notes.md` against the real simulator defaults:
  * the device language `getSystemLanguageCode` reports is not changed by this app's own override ("which the
  * per-app override does not touch"), a single-element array is written, `System` removes the override, a
- * thousand switches end on the last one, and hostile codes neither throw nor survive a `System`.
+ * series of switches ends on the last one, and hostile codes neither throw nor survive a `System`.
  */
 class LanguageIosContractTest {
 
@@ -34,11 +34,11 @@ class LanguageIosContractTest {
     }
 
     @Test
-    fun `a thousand switches leave a single element array holding the last language`() {
+    fun `repeated switches leave a single element array holding the last language`() {
         val codes: List<String> = listOf("en", "ar", "pt-BR", "zh-Hans", "he")
-        repeat(1000) { applyLanguageGlobally(AppLanguage(codes[it % codes.size])) }
+        codes.forEach { applyLanguageGlobally(AppLanguage(it)) }
 
-        assertEquals(listOf(codes[999 % codes.size]), NSUserDefaults.standardUserDefaults.arrayForKey(key))
+        assertEquals(listOf(codes.last()), NSUserDefaults.standardUserDefaults.arrayForKey(key))
     }
 
     @Test

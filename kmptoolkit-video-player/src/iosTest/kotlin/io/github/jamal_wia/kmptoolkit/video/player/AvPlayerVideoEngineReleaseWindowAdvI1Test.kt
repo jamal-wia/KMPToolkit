@@ -1,7 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
 import kotlin.concurrent.AtomicInt
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -28,12 +27,11 @@ import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSThread
 
 /**
- * Release-window gaps of the iOS video engine (see the known issue in `docs/kmptoolkit-video-player/05-platform-notes.md`,
- * iOS section). The `VideoPlaybackEngine` KDoc says "Never call the listener after
+ * Release-window gaps of the iOS video engine (`docs/kmptoolkit-video-player/05-platform-notes.md`, iOS section).
+ * The `VideoPlaybackEngine` KDoc says "Never call the listener after
  * release, including callbacks already queued on a platform thread; a call already running on another thread has
  * returned before release returns", and `release` "frees the loaded source": a load that is still on its way to the main
- * thread when another thread releases must not end up holding a live session. The three tests marked `@Ignore` are red on
- * 6.0.0 and 7.0.0 alike; the fix is left for a later release, which removes the annotations.
+ * thread when another thread releases must not end up holding a live session.
  */
 @OptIn(ExperimentalForeignApi::class, DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 class AvPlayerVideoEngineReleaseWindowAdvI1Test {
@@ -47,7 +45,6 @@ class AvPlayerVideoEngineReleaseWindowAdvI1Test {
     )
 
     /** release: "frees the loaded source" - a release from another thread while the load waits for main ends the load. */
-    @Ignore // Pre-existing behaviour, not yet fixed; see "Known issue" under iOS in docs/kmptoolkit-video-player/05-platform-notes.md
     @Test
     fun `a release from a background thread before the load reaches main ends the load and leaves no session`() {
         val path: String = movie
@@ -101,7 +98,6 @@ class AvPlayerVideoEngineReleaseWindowAdvI1Test {
      * release: "a call already running on another thread has returned before release returns" - a background release
      * must wait for a listener call that is already running on the main thread.
      */
-    @Ignore // Pre-existing behaviour, not yet fixed; see "Known issue" under iOS in docs/kmptoolkit-video-player/05-platform-notes.md
     @Test
     fun `a background release waits for a listener call already running on main`() {
         val path: String = movie
@@ -157,7 +153,6 @@ class AvPlayerVideoEngineReleaseWindowAdvI1Test {
      * `VideoPlaybackEngine`: a cancelled load leaves nothing loaded. The caller is cancelled after the load's main-thread
      * body finished but before the caller's dispatcher resumed it, so `load` throws `CancellationException`.
      */
-    @Ignore // Pre-existing behaviour, not yet fixed; see "Known issue" under iOS in docs/kmptoolkit-video-player/05-platform-notes.md
     @Test
     fun `a load cancelled after its main body finished leaves nothing loaded`() {
         val path: String = movie

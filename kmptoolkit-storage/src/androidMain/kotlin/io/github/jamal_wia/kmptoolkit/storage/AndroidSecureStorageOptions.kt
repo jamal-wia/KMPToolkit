@@ -78,7 +78,7 @@ public class AndroidSecureStorageOptions(
  * reports a locked device and an unauthenticated user the same way, so a store with both answers `AccessDenied` for
  * either.
  *
- * Not observed on a device: the validity window, the invalidation by enrolment and the prompt flow need a real
+ * The validity window, the invalidation by enrolment and the prompt flow need a real
  * Keystore and a lock screen; the host tests cover the mapping, the key parameters and the lifecycle through seams.
  *
  * @param validitySeconds how long the key can be used after the user authenticated, at least 1. Per-use authentication

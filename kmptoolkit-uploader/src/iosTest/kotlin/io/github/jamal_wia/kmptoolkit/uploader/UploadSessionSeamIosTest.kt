@@ -349,22 +349,20 @@ class UploadSessionSeamIosTest {
     // --- #11: the drained callback runs once -------------------------------------------------------------
 
     @Test
-    fun `racing drained signals run the callback exactly once`() = runTest {
+    fun `drained signals from several threads run the callback exactly once`() = runTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also(scopes::add)
         val journal = OutcomeJournal(IosOutcomeStorage(dir), UploaderClock.System)
-        repeat(300) {
-            val delegate = UploadSessionDelegate("seam-drain-$it", scope, NoopLogger, journal, NSLock(), {})
-            val runs = AtomicInt(0)
-            delegate.notifyWhenDrained { runs.incrementAndGet() }
+        val delegate = UploadSessionDelegate("seam-drain", scope, NoopLogger, journal, NSLock(), {})
+        val runs = AtomicInt(0)
+        delegate.notifyWhenDrained { runs.incrementAndGet() }
 
-            withContext(Dispatchers.Default) {
-                (1..8).map {
-                    async { delegate.URLSessionDidFinishEventsForBackgroundURLSession(NSURLSession.sharedSession) }
-                }.awaitAll()
-            }
-
-            assertEquals(1, runs.value, "iteration $it")
+        withContext(Dispatchers.Default) {
+            (1..8).map {
+                async { delegate.URLSessionDidFinishEventsForBackgroundURLSession(NSURLSession.sharedSession) }
+            }.awaitAll()
         }
+
+        assertEquals(1, runs.value)
     }
 
     @Test

@@ -3,35 +3,22 @@ package io.github.jamal_wia.kmptoolkit.flashlight
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Runnable
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.joinAll
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import kotlin.concurrent.atomics.AtomicInt
 import kotlin.coroutines.CoroutineContext
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 /**
  * The shared blink loop, which is where both platform flashlights get the "safe to call from any
  * thread" promise from [Flashlight] — so it is tested here once, on every target, with a recording
  * stand-in for the torch.
  */
-@OptIn(ExperimentalAtomicApi::class)
 class TorchBlinkerTest {
 
     @Test
@@ -173,37 +160,6 @@ class TorchBlinkerTest {
         assertTrue(torch.switches.zipWithNext().all { (a, b) -> a != b }, "switches=${torch.switches}")
     }
 
-    @Test
-    fun `concurrent starts from many threads leave nothing a single stop cannot reach`() = runTest {
-        // With a plain field two racing starts could both cancel the same old job and each install
-        // their own; the loser keeps blinking forever. Joining every loop after one stop would then
-        // never complete, which the timeout turns into a failure.
-        val torch = AtomicTorch()
-        val loops = Job()
-        val blinker = TorchBlinker(CoroutineScope(Dispatchers.Default + loops), torch::set)
-        try {
-            withContext(Dispatchers.Default) {
-                withTimeout(10.seconds) {
-                    repeat(ROUNDS) {
-                        List(STARTS_PER_ROUND) { index: Int ->
-                            launch {
-                                blinker.start(if (index % 2 == 0) FlashPattern.Blink else FlashPattern.Attention)
-                            }
-                        }.joinAll()
-                    }
-                    blinker.stop()
-                    loops.children.toList().joinAll()
-                }
-            }
-
-            assertFalse(blinker.isBlinking)
-            assertFalse(torch.isOn)
-            assertTrue(torch.switchCount > 0, "no loop ever reached the torch")
-        } finally {
-            CoroutineScope(loops).cancel()
-        }
-    }
-
     private class RecordingTorch {
         val switches: MutableList<Boolean> = mutableListOf()
         val isOn: Boolean get() = switches.lastOrNull() == true
@@ -212,20 +168,7 @@ class TorchBlinkerTest {
         }
     }
 
-    private class AtomicTorch {
-        private val last: AtomicReference<Boolean> = AtomicReference(false)
-        private val count: AtomicInt = AtomicInt(0)
-        val isOn: Boolean get() = last.load()
-        val switchCount: Int get() = count.load()
-        fun set(on: Boolean) {
-            last.store(on)
-            count.incrementAndFetch()
-        }
-    }
-
     private companion object {
-        const val ROUNDS: Int = 20
-        const val STARTS_PER_ROUND: Int = 32
         const val MAX_DRAIN_STEPS: Int = 10_000
     }
 

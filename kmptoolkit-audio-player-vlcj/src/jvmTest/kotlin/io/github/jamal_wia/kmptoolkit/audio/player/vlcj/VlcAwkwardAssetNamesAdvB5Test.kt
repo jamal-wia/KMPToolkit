@@ -3,6 +3,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.vlcj
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
 import io.github.jamal_wia.kmptoolkit.audio.player.PlayerState
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.io.FileNotFoundException
 import java.net.URLClassLoader
@@ -50,25 +51,33 @@ class VlcAwkwardAssetNamesAdvB5Test {
         "noext5b",
     )
 
+    /**
+     * The names this host can hold as files (Windows has none with `?`, `|`, `"` and the like); the jar cases carry
+     * every name on every host.
+     */
+    private val hostNames: List<String> = names.filter { TestHost.isValidHostFileName(it) }
+
     private fun tempDirectory(): File =
         // timing-hygiene-ignore: TH4 private-dir the test deletes it in its finally block
         Files.createTempDirectory("kmptoolkit-b5-names-").toFile()
 
     private fun prepareError(loader: ClassLoader, path: String, directories: List<String>): Throwable {
-        val player: AudioPlayer = createVlcjAudioPlayer(classLoader = loader, assetDirectories = directories)
-        try {
-            runBlocking { withTimeout(10_000L) { player.prepare(AudioSource.Asset(path)) } }
-            val state: PlayerState = player.stateFlow.value
-            assertIs<PlayerState.Error>(state, "$path: $state")
-            return state.cause
-        } finally {
-            player.release()
+        return run {
+            val player: AudioPlayer = createVlcjAudioPlayer(classLoader = loader, assetDirectories = directories)
+            try {
+                runBlocking { withTimeout(10_000L) { player.prepare(AudioSource.Asset(path)) } }
+                val state: PlayerState = player.stateFlow.value
+                assertIs<PlayerState.Error>(state, "$path: $state")
+                state.cause
+            } finally {
+                player.release()
+            }
         }
     }
 
-    private fun check(loader: ClassLoader, kind: String, prefix: String?) {
+    private fun check(loader: ClassLoader, kind: String, prefix: String?, checked: List<String> = names) {
         val failures: MutableList<String> = mutableListOf()
-        for (name in names) {
+        for (name in checked) {
             val requested: String = if (prefix == null) name else name
             val directories: List<String> = if (prefix == null) emptyList() else listOf(prefix)
             val cause: Throwable = prepareError(loader, requested, directories)
@@ -94,8 +103,8 @@ class VlcAwkwardAssetNamesAdvB5Test {
     fun `every awkward name in a directory loader is found end to end`() {
         val root: File = tempDirectory()
         try {
-            for (name in names) File(root, name).writeText("x")
-            URLClassLoader(arrayOf(root.toURI().toURL()), null).use { check(it, "dir", null) }
+            for (name in hostNames) File(root, name).writeText("x")
+            URLClassLoader(arrayOf(root.toURI().toURL()), null).use { check(it, "dir", null, hostNames) }
         } finally {
             root.deleteRecursively()
         }
@@ -148,8 +157,8 @@ class VlcAwkwardAssetNamesAdvB5Test {
         val root: File = tempDirectory()
         try {
             val prefix = "sp ace/h#sh/%20/é/🎵"
-            for (name in names) File(root, "$prefix/$name").also { it.parentFile.mkdirs() }.writeText("x")
-            URLClassLoader(arrayOf(root.toURI().toURL()), null).use { check(it, "dir+prefix", prefix) }
+            for (name in hostNames) File(root, "$prefix/$name").also { it.parentFile.mkdirs() }.writeText("x")
+            URLClassLoader(arrayOf(root.toURI().toURL()), null).use { check(it, "dir+prefix", prefix, hostNames) }
         } finally {
             root.deleteRecursively()
         }

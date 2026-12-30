@@ -19,14 +19,14 @@ class JavaFxResumeAtSpeedR5AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     /** How many of [trials] fresh engines, paused once and started again at [speed], never moved on. */
     private fun stalledResumes(speed: Float, trials: Int): List<String> {
         val stalled: MutableList<String> = mutableListOf()
         repeat(trials) { trial: Int ->
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             try {
                 runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
                 engine.setSpeed(speed)
@@ -69,7 +69,7 @@ class JavaFxResumeAtSpeedR5AdversarialTest {
      */
     @Test
     fun `a pause and resume at a speed of two keeps the speed`() {
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         try {
             runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
             engine.setSpeed(2f)

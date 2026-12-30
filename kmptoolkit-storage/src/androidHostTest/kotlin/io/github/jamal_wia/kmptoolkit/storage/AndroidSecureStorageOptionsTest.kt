@@ -28,8 +28,8 @@ import org.robolectric.RobolectricTestRunner
  * The Android key options, their error mappings and `androidKeySecurityLevel()` (plan 3.2 and 4.9, tests A4).
  *
  * The Keystore cannot be driven from a host test, so the key generation policy is tested through its `make` seam
- * ([generateWithBacking]) and the rest over a fake [AliasedKeyStore]; what only a device can show (a real StrongBox,
- * a locked emulator) is "not observed on a device".
+ * ([generateWithBacking]) and the rest over a fake [AliasedKeyStore]; a real StrongBox and a locked emulator are
+ * device behaviour.
  */
 @RunWith(RobolectricTestRunner::class)
 class AndroidSecureStorageOptionsTest {

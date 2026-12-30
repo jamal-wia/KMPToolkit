@@ -351,8 +351,15 @@ internal class CrossProcessLock(
         return null
     }
 
+    /**
+     * What tells one file at this path from a later one. Where the host gives no file key (Windows) it is the two
+     * times of an ordinary file, which nobody writes to after it is made (creation time alone survives a delete and
+     * re-create there); anything that is not an ordinary file equals nothing, so it is never taken for the file parked.
+     */
     private fun fileKeyOf(file: File): Any? = try {
-        Files.readAttributes(file.toPath(), BasicFileAttributes::class.java).fileKey()
+        val attributes: BasicFileAttributes = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+        attributes.fileKey()
+            ?: if (attributes.isRegularFile) listOf(attributes.creationTime(), attributes.lastModifiedTime()) else Any()
     } catch (_: IOException) {
         null
     }

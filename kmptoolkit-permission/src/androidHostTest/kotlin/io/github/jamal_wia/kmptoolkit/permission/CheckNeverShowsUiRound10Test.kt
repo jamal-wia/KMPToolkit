@@ -32,6 +32,7 @@ class CheckNeverShowsUiRound10Test {
         AndroidPermission.NearbyWifiDevices, AndroidPermission.LocalNetwork, AndroidPermission.BodySensors,
         AndroidPermission.BodySensorsBackground, AndroidPermission.Runtime("android.permission.READ_PHONE_STATE"),
         AndroidPermission.Role.Home, AndroidPermission.DeviceAdmin(component), AndroidPermission.AccessibilityService(component),
+        CommonPermission.NotificationChannel("x"),
     )
 
     @Test
@@ -48,6 +49,7 @@ class CheckNeverShowsUiRound10Test {
                 withTimeout(30_000) {
                     for (entry in everyEntry) {
                         controller.check(entry)
+                        controller.availability(entry)
                         val seen: MutableList<PermissionStatus> = mutableListOf()
                         val job: Job = CoroutineScope(Dispatchers.Unconfined).launch { controller.observe(entry).collect { seen += it } }
                         job.cancel()

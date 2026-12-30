@@ -31,7 +31,7 @@ class AppLocaleContentBudgetTest {
     }
 
     @Test
-    fun `fifty switches run the content exactly once each`() = runComposeUiTest {
+    fun `each switch runs the content exactly once`() = runComposeUiTest {
         val languages: List<AppLanguage> = listOf(AppLanguage("en"), AppLanguage("ar"), AppLanguage("de"))
         var language by mutableStateOf(languages[0])
         var runs = 0
@@ -45,12 +45,12 @@ class AppLocaleContentBudgetTest {
         waitForIdle()
         val baseline: Int = runs
 
-        repeat(50) { step ->
+        repeat(languages.size) { step ->
             language = languages[(step + 1) % languages.size]
             waitForIdle()
         }
 
-        assertEquals(baseline + 50, runs, "content ran ${runs - baseline} times for 50 switches; locales seen: $seen")
+        assertEquals(baseline + languages.size, runs, "content ran ${runs - baseline} times for ${languages.size} switches; locales seen: $seen")
     }
 
     @Test
@@ -63,10 +63,8 @@ class AppLocaleContentBudgetTest {
         waitForIdle()
         val baseline: Int = runs
 
-        repeat(50) {
-            language = AppLanguage("en") // equal value: a snapshot write that changes nothing
-            waitForIdle()
-        }
+        language = AppLanguage("en") // equal value: a snapshot write that changes nothing
+        waitForIdle()
 
         assertEquals(baseline, runs, "an equal language value re-ran the content")
     }

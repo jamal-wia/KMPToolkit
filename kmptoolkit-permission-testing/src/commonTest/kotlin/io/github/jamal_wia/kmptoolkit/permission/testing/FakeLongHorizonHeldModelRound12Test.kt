@@ -3,6 +3,7 @@ package io.github.jamal_wia.kmptoolkit.permission.testing
 import io.github.jamal_wia.kmptoolkit.permission.CommonPermission
 import io.github.jamal_wia.kmptoolkit.permission.Permission
 import io.github.jamal_wia.kmptoolkit.permission.PermissionStatus
+import io.github.jamal_wia.kmptoolkit.permission.RequestSurface
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,6 +52,7 @@ class FakeLongHorizonHeldModelRound12Test {
     private inner class Model(var default: PermissionStatus) {
         val statuses: MutableMap<Permission, PermissionStatus> = mutableMapOf()
         val scripts: MutableMap<Permission, PermissionStatus> = mutableMapOf()
+        val surfaces: MutableMap<Permission, RequestSurface> = mutableMapOf()
         var holding: Boolean = false
         val abandoned: MutableList<Permission> = mutableListOf()
         var owner: ModelCall? = null
@@ -63,13 +65,18 @@ class FakeLongHorizonHeldModelRound12Test {
             for (p: Permission in permissions) if (emitted.getValue(p).lastOrNull() != statusOf(p)) emitted.getValue(p) += statusOf(p)
         }
 
-        fun shows(p: Permission, cur: PermissionStatus): Boolean =
-            cur is PermissionStatus.NotDetermined || cur is PermissionStatus.Denied || (cur is PermissionStatus.Limited && p in scripts)
+        // A dialog over a limited grant exists only where a surface is scripted.
+        fun shows(p: Permission, cur: PermissionStatus): Boolean = when (cur) {
+            PermissionStatus.NotDetermined, is PermissionStatus.Denied -> surfaces[p] != RequestSurface.None
+            PermissionStatus.Limited -> surfaces[p] != null && surfaces[p] != RequestSurface.None
+            else -> false
+        }
 
         fun settle(p: Permission): PermissionStatus {
             val cur: PermissionStatus = statusOf(p)
             if (!shows(p, cur)) return cur
-            val outcome: PermissionStatus = scripts[p] ?: PermissionStatus.Granted
+            val outcome: PermissionStatus = scripts[p]
+                ?: if (cur == PermissionStatus.Limited) return cur else PermissionStatus.Granted
             statuses[p] = outcome
             changed()
             return outcome
@@ -180,7 +187,7 @@ class FakeLongHorizonHeldModelRound12Test {
         repeat(STEPS) { step: Int ->
             val where = "seed=$seed step=$step"
             val p: Permission = permissions[random.nextInt(permissions.size)]
-            when (random.nextInt(14)) {
+            when (random.nextInt(15)) {
                 0 -> {
                     val s: PermissionStatus = all[random.nextInt(all.size)]
                     fake.setStatus(p, s)
@@ -238,6 +245,11 @@ class FakeLongHorizonHeldModelRound12Test {
                 12 -> {
                     recordedSettings += p
                     assertEquals(settingsAvailable, fake.openSettings(p), "$where openSettings")
+                }
+                13 -> {
+                    val surface: RequestSurface = RequestSurface.entries[random.nextInt(RequestSurface.entries.size)]
+                    fake.setRequestSurface(p, surface)
+                    model.surfaces[p] = surface
                 }
                 else -> {
                     settingsAvailable = !settingsAvailable

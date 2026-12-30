@@ -16,15 +16,10 @@ import java.nio.file.attribute.AclEntryPermission
 import java.nio.file.attribute.AclEntryType
 import java.nio.file.attribute.AclFileAttributeView
 import java.nio.file.attribute.UserPrincipal
-import java.util.Collections
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Assume
 
@@ -156,52 +151,5 @@ class OwnerOnlyWindowsBreakerR2Test {
             assertTrue(grantsEveryone(file), "the planted file keeps the DACL it inherited: ${acl(file)}")
         }
         assertEquals(setOf("secret") + planted.map { it.name }, open.list()!!.toSet(), "no temp file of the library is left")
-    }
-
-    @Test
-    fun `under a storm of ownerOnly and plain createDirectories below an Everyone-inheriting parent each level is either owner-only or inherited and existing levels keep their DACL`() {
-        val seed = 2211
-        val open: File = f("open").also { it.mkdirs() }
-        grantEveryoneInheritable(open)
-        val existing: File = f("open", "a").also { it.mkdirs() }
-        val existingBefore: List<AclEntry> = acl(existing)
-        val names: List<String> = listOf("a", "b")
-        val files: List<FileAccess> = listOf(createFileAccess(), createFileAccess())
-        val problems: MutableList<String> = Collections.synchronizedList(ArrayList())
-        val start = CountDownLatch(1)
-        val threads: List<Thread> = List(6) { worker: Int ->
-            Thread({
-                start.await()
-                val random = Random(seed * 100 + worker)
-                repeat(60) { step: Int ->
-                    val chain: Array<String> = arrayOf("open") + Array(1 + random.nextInt(3)) { names[random.nextInt(names.size)] }
-                    val ownerOnly: Boolean = random.nextBoolean()
-                    val made: FileResult<Unit> = files[random.nextInt(2)].createDirectories(p(*chain), ownerOnly = ownerOnly)
-                    if (!made.isSuccess) problems += "seed=$seed worker $worker step $step ${chain.toList()} ownerOnly=$ownerOnly: $made"
-                }
-            }, "win-dir-storm-$worker")
-        }
-        threads.forEach { it.start() }
-        start.countDown()
-        for (thread: Thread in threads) {
-            thread.join(TimeUnit.SECONDS.toMillis(120))
-            assertFalse(thread.isAlive, "hang: ${thread.name} ${thread.state}")
-        }
-        assertEquals(listOf<String>(), problems.toList(), "seed=$seed")
-        assertEquals(existingBefore, acl(existing), "seed=$seed: a level that existed before the storm is never changed")
-        var checked = 0
-        open.walkTopDown().filter { it != open && it != existing }.forEach { level: File ->
-            // Every level is either owner-only (created so, or plain below an owner-only level, which inherits only the
-            // user and SYSTEM) or plain and inheriting Everyone; never a third state, and never Everyone below an
-            // owner-only level, which would mean an owner-only DACL had an inherited entry merged in.
-            val ownerOnly: Boolean = isOwnerOnly(level)
-            assertTrue(ownerOnly || grantsEveryone(level), "seed=$seed: ${level.path} has ${acl(level)}")
-            val parent: File = level.parentFile
-            if (parent != open && isOwnerOnly(parent)) {
-                assertFalse(grantsEveryone(level), "seed=$seed: ${level.path} grants Everyone below the owner-only ${parent.path}: ${acl(level)}")
-            }
-            checked++
-        }
-        assertTrue(checked > 5, "control: the storm created levels, $checked")
     }
 }

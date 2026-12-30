@@ -4,8 +4,8 @@ import io.github.jamal_wia.kmptoolkit.video.player.javafx.NativeEvents
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.NativeStatus
 import java.util.EnumMap
 
-/** Which of the two error channels of a failed source is populated: `player.error`, `media.error` or both. */
-internal enum class FailureVia { PLAYER, MEDIA, BOTH }
+/** Where a scripted failure shows; [MEDIA_UNREPORTED] is the media's error property set with its handler not yet run. */
+internal enum class FailureVia { PLAYER, MEDIA, BOTH, MEDIA_UNREPORTED }
 
 /**
  * What a scripted player does on its own: when it becomes ready or never does, when it fails, and how long
@@ -257,13 +257,18 @@ internal class StatusModel(
 
     private fun fail(cause: Throwable, via: FailureVia) {
         if (isDisposed) return
-        hasFailed = true
-        targetAfterReady = null
-        if (via != FailureVia.MEDIA) playerError = cause
+        if (via != FailureVia.MEDIA_UNREPORTED) {
+            hasFailed = true
+            targetAfterReady = null
+        }
+        val onPlayer: Boolean = via == FailureVia.PLAYER || via == FailureVia.BOTH
+        if (onPlayer) playerError = cause
         if (via != FailureVia.PLAYER) mediaError = cause
+        // The property alone: the player's own status and handlers follow with its failure, if one is scripted.
+        if (via == FailureVia.MEDIA_UNREPORTED) return
         setStatus(NativeStatus.HALTED)
         if (via != FailureVia.PLAYER) events()?.onMediaError()
-        if (via != FailureVia.MEDIA) events()?.onPlayerError()
+        if (onPlayer) events()?.onPlayerError()
     }
 
     private fun setStatus(new: NativeStatus) {

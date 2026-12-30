@@ -11,8 +11,8 @@ import javax.crypto.SecretKey
  * cannot run off a device. Substituting only the key *source* keeps everything that can actually
  * hold a bug under test: the IV handling, the GCM parameters, the Base64 framing, and every
  * behavior of [AndroidSecureKeyValueStorage] built on top of them run exactly as they do in
- * production. What is left untested on the JVM is the key-store lookup itself, and
- * [AndroidKeystoreKeySourceTest] covers the one thing that can be asserted about it here — that its
+ * production. The key-store lookup itself is the platform's;
+ * [AndroidKeystoreKeySourceTest] asserts that on the JVM its
  * absence degrades to [StorageError.Unavailable] rather than to a crash.
  *
  * Keys are cached per name so that two stores built from the same [StorageConfig] share one key,

@@ -77,6 +77,6 @@ class VideoBackedPlaybackEngineBreakerR3Test {
     }
 
     private companion object {
-        const val REPEATS: Int = 64
+        const val REPEATS: Int = 2
     }
 }

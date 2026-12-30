@@ -357,7 +357,9 @@ class PathAlgebraR4Test {
             }
             // path-hygiene-ignore: PH4 the lexical algebra test builds POSIX literals on purpose; no native path is involved
             assertEquals(key, PathKey.of("$path///", CaseFolding.Always), "seed=$seed trailing separators of '$path'")
-            assertEquals(key, PathKey.of(path.replace("/", "//"), CaseFolding.Always), "seed=$seed doubled separators of '$path'")
+            // On Windows a doubled leading separator is a UNC path, another name: there only the inner ones are doubled.
+            val doubled: String = if (hostUsesWindowsPaths) "/" + path.substring(1).replace("/", "//") else path.replace("/", "//")
+            assertEquals(key, PathKey.of(doubled, CaseFolding.Always), "seed=$seed doubled separators of '$path'")
             // Never maps to a key that is not a fixed point of itself in its normalized-lexical part.
             assertEquals(PathKey.of(path, CaseFolding.Never), PathKey.of(PathKey.of(path, CaseFolding.Never), CaseFolding.Never), "seed=$seed Never is idempotent")
         }
@@ -365,7 +367,8 @@ class PathAlgebraR4Test {
         assertTrue(PathKey.of("/d/a", CaseFolding.Always) != PathKey.of("/d/b", CaseFolding.Always))
         assertTrue(PathKey.of("/d/a/b", CaseFolding.Always) != PathKey.of("/d/ab", CaseFolding.Always))
         assertTrue(PathKey.of("/d/a", CaseFolding.Always) != PathKey.of("/e/a", CaseFolding.Always))
-        assertEquals("/d/a", PathKey.of("/d/x/../a/", CaseFolding.Never))
+        assertEquals(if (hostUsesWindowsPaths) "\\d\\a" else "/d/a", PathKey.of("/d/x/../a/", CaseFolding.Never))
+        if (hostUsesWindowsPaths) assertTrue(PathKey.of("//d/a", CaseFolding.Always) != PathKey.of("/d/a", CaseFolding.Always))
     }
 
     @Test

@@ -23,7 +23,7 @@ import kotlin.time.TimeSource
  *
  * Every registration is recorded and counted, so a test proves release with a counter: [registeredCount]
  * must read what the test expects (control: more than zero while the call is pending), then zero.
- * Thread-safe: the storm tests drive it from several threads.
+ * Thread-safe: some tests drive it from several threads.
  */
 internal class FakeLocationBackend(
     providers: Set<String> = setOf(

@@ -22,7 +22,7 @@ import kotlin.test.assertNull
  * 20000 seeds violate it (r16-P1, `adversarial/D2/suspects/r16-P1-*`: the away-and-back is given 59 to 91 ms after the play because the
  * clock bound of the movement gauge is `max(1.0, property)`, so a decoder that really runs at the property moves 200 ms of media in
  * 50 ms of wall time at 4x). Why W-PLAY is off here, by the D2 r16 ruling (`reviews/d2-r16-ruling-opus.md`, section 2, r16-P1): every freeze window
- * and the unity start of `play()` are macOS measurements that the engine applies on every platform, nothing is measured on Windows or Linux,
+ * and the unity start of `play()` are macOS measurements that the engine applies on every platform,
  * and `05-platform-notes.md` states the windows as measurements, not as a promise for other decoders; so this variant pins the other decoder
  * without the macOS-only window, and the suspect stays an evidence file. Everything else is copied from the r14 class; see its KDoc for the generator and the knobs (`-Pkmptoolkit.test.fuzz.seeds=K`,
  * `-Pkmptoolkit.test.seed=N`).
@@ -192,7 +192,12 @@ class HolderInvariantExplorerDecoderAtPropertyR16ModelTest {
                     Kind.PAUSE -> engine.pause()
                     Kind.SPEED -> engine.setSpeed(op.arg.toFloat())
                     Kind.SEEK -> engine.seekTo(op.arg.toLong())
-                    Kind.WRAP, Kind.END -> native.deliverEndOfMedia()
+                    Kind.WRAP -> {
+                        // A real wrap restarts the decoder at 1.0, which delivering the end alone does not model.
+                        native.hazardModel?.onDecoderRestart()
+                        native.deliverEndOfMedia()
+                    }
+                    Kind.END -> native.deliverEndOfMedia()
                     Kind.RESTART -> {
                         engine.pause()
                         engine.setSpeed(op.arg.toFloat())

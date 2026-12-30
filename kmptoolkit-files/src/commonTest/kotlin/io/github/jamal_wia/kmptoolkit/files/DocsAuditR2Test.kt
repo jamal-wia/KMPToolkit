@@ -37,6 +37,7 @@ class DocsAuditR2Test {
         override fun list(directory: String): List<String>? = throw AssertionError("unexpected list")
         override fun createDirectory(path: String, ownerOnly: Boolean): Unit = throw AssertionError("unexpected createDirectory")
         override fun createNew(path: String, protection: FileProtection, ownerOnly: Boolean): WritableFile = throw AssertionError("unexpected createNew")
+        override fun openForWrite(path: String): WritableFile = throw AssertionError("unexpected openForWrite")
         override fun openForRead(path: String): ReadableFile = throw AssertionError("unexpected openForRead")
         override fun rename(from: String, to: String): Unit = throw AssertionError("unexpected rename")
         override fun link(existing: String, newPath: String): Unit = throw AssertionError("unexpected link")

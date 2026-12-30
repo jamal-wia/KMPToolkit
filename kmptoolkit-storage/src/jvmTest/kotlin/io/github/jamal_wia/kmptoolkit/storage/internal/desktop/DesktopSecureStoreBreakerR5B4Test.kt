@@ -8,14 +8,12 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.appKeyStoreId
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.channels.ClosedByInterruptException
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
@@ -182,7 +180,6 @@ class DesktopSecureStoreBreakerR5B4Test {
      */
     @Test
     fun `a dangling or looping symbolic link at the lock path fails every store operation at once and touches nothing`() {
-        TestHost.assumePosixFileSemantics("a symbolic link without privileges; Windows needs the create-symlink right")
         for (loop: Boolean in listOf(false, true)) {
             withRig {
                 val longLock = CrossProcessLock(deadline = 1.hours)
@@ -231,14 +228,6 @@ class DesktopSecureStoreBreakerR5B4Test {
 
     // ---- lock and store paths that are named pipes ----
 
-    private fun fifoOrSkip(file: File) {
-        TestHost.assumePosixFileSemantics("a named pipe needs mkfifo")
-        val process: Process = ProcessBuilder("mkfifo", file.path).redirectErrorStream(true).start()
-        val finished: Boolean = process.waitFor(30, TimeUnit.SECONDS)
-        if (!finished) process.destroyForcibly()
-        org.junit.Assume.assumeTrue("mkfifo is not available here", finished && process.exitValue() == 0 && file.exists())
-    }
-
     /**
      * Runs [call] on its own thread and waits at most [CALL_BOUND_MS] (three times the 10 s lock budget; a hang bound, not a
      * timing assertion). A call still running then is freed by opening every named pipe of [pipes] read-write (which never
@@ -276,7 +265,7 @@ class DesktopSecureStoreBreakerR5B4Test {
         val before: ByteArray = dataFile().readBytes()
         val lock: File = CrossProcessLock.lockFileOf(dataFile())
         assertTrue(lock.delete(), "control: the lock file existed")
-        fifoOrSkip(lock)
+        NamedPipes.createSpecialFile(lock)
 
         val get: StorageResult<*> = withContext(Dispatchers.IO) { answersWithinBudget("get", listOf(lock)) { store(cache = OsKeyCache()).get("a") } }
         assertIs<StorageError.OperationFailed>(failure(get), "get")
@@ -292,7 +281,7 @@ class DesktopSecureStoreBreakerR5B4Test {
      */
     @Test
     fun `a named pipe at the store path answers OperationFailed for every operation and is never replaced`() = withRig {
-        fifoOrSkip(dataFile())
+        NamedPipes.createSpecialFile(dataFile())
         val store = store()
         for ((operation: StorageOperation, call: suspend () -> StorageResult<*>) in listOf<Pair<StorageOperation, suspend () -> StorageResult<*>>>(
             StorageOperation.GET to { store.get("a") },

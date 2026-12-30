@@ -19,6 +19,9 @@ internal enum class FragileWindow(val label: String) {
 
     /** Opens at a `seek()` issued while the decoder runs (and, under [SeekHazardReading.STRICT], at any seek). */
     SEEK_RUN("W-SEEK-RUN"),
+
+    /** Opens at a rate change of a running decoder; a further change at a later instant, not one in the same task, freezes. */
+    RATE("W-RATE"),
 }
 
 /**
@@ -44,6 +47,10 @@ internal enum class FreezeRecovery {
  *
  * @param decoderStartsAtUnity B4: a `play()` from not-running starts the decoder at 1.0 whatever the property holds
  *   (macOS). False models a platform where it starts at the property's rate.
+ * @param settledSeekMs how old a native seek must be at the next `play()` to be no seek in flight: that play then opens
+ *   [FragileWindow.PLAY] as a play with no seek does (measured on real macOS media with a bare MediaPlayer: a rate change within
+ *   150 ms of a play that followed its seek by 100 ms or more froze the playhead in 3 to 9 of 16 runs; 0 of 16 when the seek came
+ *   0 or 50 ms before the play). 0, the default, keeps the earlier reading: every seek since the last play is in flight.
  */
 internal data class HazardConfig(
     val playWindowMs: Double = DEFAULT_PLAY_MS,
@@ -53,11 +60,13 @@ internal data class HazardConfig(
     val seekReading: SeekHazardReading = SeekHazardReading.DEFAULT,
     val recovery: FreezeRecovery = FreezeRecovery.NEVER,
     val decoderStartsAtUnity: Boolean = true,
+    val settledSeekMs: Double = 0.0,
+    val rateWindowMs: Double = DEFAULT_RATE_MS,
 ) {
     init {
         for ((name: String, value: Double) in listOf(
-            "playWindowMs" to playWindowMs, "idleGapMs" to idleGapMs,
-            "wrapWindowMs" to wrapWindowMs, "seekRunWindowMs" to seekRunWindowMs,
+            "playWindowMs" to playWindowMs, "idleGapMs" to idleGapMs, "settledSeekMs" to settledSeekMs,
+            "wrapWindowMs" to wrapWindowMs, "seekRunWindowMs" to seekRunWindowMs, "rateWindowMs" to rateWindowMs,
         )) {
             require(value >= 0.0 && value.isFinite()) { "$name must be finite and not negative, was $value" }
         }
@@ -69,6 +78,7 @@ internal data class HazardConfig(
         FragileWindow.IDLE -> idleGapMs
         FragileWindow.WRAP -> wrapWindowMs
         FragileWindow.SEEK_RUN -> seekRunWindowMs
+        FragileWindow.RATE -> rateWindowMs
     }
 
     companion object {
@@ -80,6 +90,9 @@ internal data class HazardConfig(
 
         /** W-WRAP: 100 ms. */
         const val DEFAULT_WRAP_MS: Double = 100.0
+
+        /** W-RATE: 400 ms (a bare MediaPlayer froze with a second change up to 300 ms after the first). */
+        const val DEFAULT_RATE_MS: Double = 400.0
 
         /** W-SEEK-RUN: 300 ms. */
         const val DEFAULT_SEEK_RUN_MS: Double = 300.0
@@ -170,6 +183,7 @@ internal class HazardModel(
     private var shadowIdleNanos: Long? = null
     private var shadowPlayNanos: Long? = null
     private var seekSinceLastPlay: Boolean = false
+    private var lastSeekNanos: Long = 0L
     private var playPending: Boolean = false
     private var recoverOnPlay: Boolean = false
 
@@ -220,6 +234,13 @@ internal class HazardModel(
     fun onLoopWrap(player: ScriptedNativePlayer) {
         openedAt[FragileWindow.WRAP] = host.nanoTime()
         effectiveRate = 1.0
+        openedAt.remove(FragileWindow.RATE)
+    }
+
+    /** The decoder starts afresh at 1.0, with no earlier rate change that counts; opens no window, unlike [onLoopWrap]. */
+    fun onDecoderRestart() {
+        effectiveRate = 1.0
+        openedAt.remove(FragileWindow.RATE)
     }
 
     override fun onPlay(player: ScriptedNativePlayer) {
@@ -244,6 +265,7 @@ internal class HazardModel(
     override fun onSeek(player: ScriptedNativePlayer, millis: Double) {
         val now: Long = host.nanoTime()
         seekSinceLastPlay = true
+        lastSeekNanos = now
         if (!decoderRunning && config.seekReading == SeekHazardReading.DEFAULT) {
             // MUST-2: a native seek of a player that does not run clears the idle gap; the gap stays as a shadow.
             val idle: Long? = idleChangeNanos
@@ -285,6 +307,11 @@ internal class HazardModel(
         for (window: FragileWindow in listOf(FragileWindow.PLAY, FragileWindow.WRAP, FragileWindow.SEEK_RUN)) {
             if (isOpen(window, now)) hits += violation(window, openedAt.getValue(window), now, NativeCall.SET_RATE, new, false)
         }
+        val changed: Long? = openedAt[FragileWindow.RATE]
+        if (changed != null && changed != now && isOpen(FragileWindow.RATE, now)) {
+            hits += violation(FragileWindow.RATE, changed, now, NativeCall.SET_RATE, new, false)
+        }
+        openedAt[FragileWindow.RATE] = now
         val shadow: Long? = shadowSeekNanos
         if (shadow != null && withinWidth(shadow, now, config.seekRunWindowMs)) {
             recordedStrict += violation(FragileWindow.SEEK_RUN, shadow, now, NativeCall.SET_RATE, new, true)
@@ -336,7 +363,11 @@ internal class HazardModel(
         if (idleShadow != null && withinWidth(idleShadow, now, config.idleGapMs)) {
             recordedStrict += violation(FragileWindow.IDLE, idleShadow, now, NativeCall.PLAY, null, true)
         }
-        if (!seekedSinceLastPlay) openedAt[FragileWindow.PLAY] = now
+        // With [HazardConfig.settledSeekMs] set, a seek that old at this play has settled: it is no seek in flight, so the play opens
+        // W-PLAY as a play with no seek does.
+        val seekInFlight: Boolean = seekedSinceLastPlay &&
+            (config.settledSeekMs <= 0.0 || withinWidth(lastSeekNanos, now, config.settledSeekMs))
+        if (!seekInFlight) openedAt[FragileWindow.PLAY] = now
         report(hits)
     }
 

@@ -5,7 +5,7 @@ that runs **real Keychain round trips** against the `kmptoolkit-storage` public 
 Kotlin/Native test binary has no usable Keychain, so everything only a device decides is a case here, not a unit test
 (see `docs/kmptoolkit-storage/06-testing.md` and the I-harness list of the storage plan, section 6.6).
 
-## Build and run (by a person; agents only compile it)
+## Build and run
 
 ```bash
 cd storage-ios-harness/ios-host

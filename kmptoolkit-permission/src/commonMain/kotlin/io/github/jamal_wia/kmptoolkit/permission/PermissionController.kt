@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
  * iOS — because the two platforms need different things to construct it, which is why there is no
  * `expect fun` here (see `docs/01-architecture.md`).
  *
- * Every kind of permission goes through the same four calls: a runtime permission, an Android special
+ * Every kind of permission goes through the same calls: a runtime permission, an Android special
  * access granted on a Settings screen, an Android role. Only the system UI a request shows differs —
  * a dialog, a Settings screen, a role chooser — and a request returns once that UI has been answered
  * and the status re-read, whichever it is.
@@ -29,7 +29,12 @@ import kotlinx.coroutines.flow.Flow
  *   for one.
  *   When the current status is [PermissionStatus.Granted], [PermissionStatus.PermanentlyDenied],
  *   [PermissionStatus.Restricted] or [PermissionStatus.Unavailable] it shows nothing and returns that
- *   status, because the OS would show nothing either.
+ *   status, because the OS would show nothing either. The exception is an Android runtime permission
+ *   that reads [PermissionStatus.PermanentlyDenied]: the system is still asked, because "Ask every
+ *   time" in settings reads the same. Asking may show nothing; the status then stays as it was.
+ *   So call [request] on a user's action, never from a resume callback: even a request answered with
+ *   nothing on screen may pause and resume the activity, which would ask again without end. On resume use
+ *   [check], [observe] or [PermissionRequestFlow.refresh].
  * - **Requests are serialized.** Neither platform shows two permission prompts at once, so a request
  *   made while another is in flight — from any coroutine, for any permission — waits for it to finish
  *   before its own UI is shown.
@@ -37,8 +42,15 @@ import kotlinx.coroutines.flow.Flow
  *   Settings screen stays on screen and the user's answer lands in the OS regardless. The next
  *   [check], and every [observe], sees it.
  *
+ * **Decorating a controller.** [availability], [requestSurface], [mayPromptWhenPermanentlyDenied] and
+ * [openServiceSettings] have default
+ * bodies for controllers that know nothing of the device, such as a test double. A decorator around a
+ * real controller must forward all four, most simply with `by delegate`; with the defaults a
+ * [PermissionRequestFlow] explains the wrong moments: a system screen is announced as a dialog, and a
+ * switched-off Location Services on iOS as the user's refusal.
+ *
  * Most screens should not drive this directly — [PermissionRequestFlow] wraps it in the
- * check → rationale → request → settings decision a real screen needs.
+ * check → explain → request → settings decision a real screen needs.
  */
 public interface PermissionController {
 
@@ -91,7 +103,8 @@ public interface PermissionController {
 
     /**
      * Opens the most specific Settings screen there is for [permission]: the app's notification
-     * settings for [CommonPermission.Notifications], a special access's own screen, the default-apps
+     * settings for [CommonPermission.Notifications], the channel's page for a
+     * [CommonPermission.NotificationChannel] that is switched off (Android), a special access's own screen, the default-apps
      * screen for a role, and otherwise the app's own page in system settings.
      *
      * The app is backgrounded by this; nothing tells you what the user did there. [observe] — or
@@ -103,4 +116,46 @@ public interface PermissionController {
      *   silently since API 29.
      */
     public fun openSettings(permission: Permission): Boolean
+
+    /**
+     * Whether the capability behind [permission] can be used on this device right now, the grant aside:
+     * missing hardware, a device-wide service that is off, or a switched-off notification channel. Never shows UI and never throws.
+     *
+     * The default is [PermissionAvailability.Available]: the right answer for a controller that knows
+     * nothing more, such as a test double.
+     */
+    public suspend fun availability(permission: Permission): PermissionAvailability = PermissionAvailability.Available
+
+    /**
+     * What [request] would put on screen for [permission] while its status is [status]. Does not
+     * suspend, never shows UI and never throws.
+     *
+     * The default is [RequestSurface.SystemDialog] when [status] can prompt ([canPrompt]), otherwise
+     * [RequestSurface.None].
+     */
+    public fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface =
+        if (status.canPrompt) RequestSurface.SystemDialog else RequestSurface.None
+
+    /**
+     * Whether [request] may still put a system dialog on screen for [permission] although its status is
+     * [PermissionStatus.PermanentlyDenied]. `true` for an Android runtime permission asked in a dialog:
+     * after "Ask every time" is picked in system settings it reads like a permanent denial, and only
+     * asking tells the two apart (a permanent one is answered at once, with nothing on screen). Does not
+     * suspend, never shows UI and never throws.
+     *
+     * Meant for a flow and for decorators, not for choosing a button's label: `true` also covers a real
+     * permanent denial.
+     *
+     * The default is `false`.
+     */
+    public fun mayPromptWhenPermanentlyDenied(permission: Permission): Boolean = false
+
+    /**
+     * Opens the screen that turns [service] on.
+     *
+     * The default opens nothing. The meaning of `true` is that of [openSettings].
+     *
+     * @return `false` when no screen could be opened.
+     */
+    public fun openServiceSettings(service: DeviceService): Boolean = false
 }

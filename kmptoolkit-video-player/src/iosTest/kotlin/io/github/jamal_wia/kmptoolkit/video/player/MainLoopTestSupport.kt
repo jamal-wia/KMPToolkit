@@ -2,6 +2,8 @@ package io.github.jamal_wia.kmptoolkit.video.player
 
 import kotlin.concurrent.AtomicInt
 import kotlin.concurrent.AtomicReference
+import kotlin.native.runtime.GC
+import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.test.fail
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
@@ -80,6 +82,21 @@ internal fun pumpMainLoopUntil(timeoutSeconds: Double, condition: () -> Boolean)
         NSRunLoop.mainRunLoop.runUntilDate(NSDate.dateWithTimeIntervalSinceNow(0.01))
     }
     return true
+}
+
+/** The hang bound of [collectGarbageUntil]; no verdict depends on how long a collection took. */
+private const val COLLECT_BOUND_SECONDS: Double = 60.0
+
+/**
+ * Collects garbage, turning the main run loop after every collection, until [condition] holds; `false` after the hang
+ * bound. Never read a watched object in the function that calls `GC.collect()`: a reference read there was observed to
+ * stay reachable through its later collections, so read in [condition]. Main thread, outside [runOnMainLoop].
+ */
+@OptIn(NativeRuntimeApi::class)
+internal fun collectGarbageUntil(condition: () -> Boolean): Boolean = pumpMainLoopUntil(COLLECT_BOUND_SECONDS) {
+    GC.collect()
+    NSRunLoop.mainRunLoop.runUntilDate(NSDate.dateWithTimeIntervalSinceNow(0.01))
+    condition()
 }
 
 /**

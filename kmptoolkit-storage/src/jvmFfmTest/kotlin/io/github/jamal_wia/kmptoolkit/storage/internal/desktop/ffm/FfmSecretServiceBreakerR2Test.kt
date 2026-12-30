@@ -9,7 +9,6 @@ import java.lang.foreign.SymbolLookup
 import java.lang.foreign.ValueLayout
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
-import java.util.Optional
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.AfterTest
@@ -126,29 +125,28 @@ class FfmSecretServiceBreakerR2Test {
     }
 
     @Test
-    fun `a storm of late callbacks with duplicate deliveries alternating with failures leaves nothing behind (seed 2302)`() {
-        val random = java.util.Random(SEED)
-        repeat(STORM) { index: Int ->
-            gio.fireAtIteration = random.nextInt(9)
-            gio.duplicateDelivery = random.nextBoolean()
-            gio.finishWithError = random.nextInt(4) == 0
-            gio.backendTypeName = if (random.nextBoolean()) "SecretFileBackend" else "SecretService"
+    fun `every late, duplicated or failing callback delivery leaves nothing behind`() {
+        // Every iteration at which the callback can fire, delivered once or twice, failing or not, for both backends.
+        repeat(CASES) { index: Int ->
+            gio.fireAtIteration = index % 9
+            gio.duplicateDelivery = index / 9 % 2 == 1
+            gio.finishWithError = index / 18 % 2 == 1
+            gio.backendTypeName = if (index / 36 == 1) "SecretFileBackend" else "SecretService"
             val answer: RawResult<Boolean> = FfmSecretService(Foreign({ gio }, Linker.nativeLinker()), ledger).backendIsPortal()
             if (gio.finishWithError) {
-                assertIs<RawResult.Failure>(answer, "seed=$SEED index=$index")
+                assertIs<RawResult.Failure>(answer, "case $index")
             } else {
-                assertEquals(gio.backendTypeName == "SecretFileBackend", assertIs<RawResult.Success<Boolean>>(answer).value, "seed=$SEED index=$index")
+                assertEquals(gio.backendTypeName == "SecretFileBackend", assertIs<RawResult.Success<Boolean>>(answer).value, "case $index")
             }
         }
-        assertEquals(STORM, gio.finishCalls, "seed=$SEED: every request was finished exactly once, duplicates ignored")
-        assertTrue(gio.freedErrors.isNotEmpty(), "seed=$SEED control: the storm met failures")
-        assertClean("storm seed=$SEED")
+        assertEquals(CASES, gio.finishCalls, "every request was finished exactly once, duplicates ignored")
+        assertTrue(gio.freedErrors.isNotEmpty(), "control: failures were met")
+        assertClean("late callbacks")
     }
 
     private companion object {
         const val HANG_BOUND_SECONDS: Long = 30L
         const val RESULT_ADDRESS: Long = 0x2000L
-        const val SEED: Long = 2302L
-        const val STORM: Int = 500
+        const val CASES: Int = 72
     }
 }

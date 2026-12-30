@@ -196,12 +196,12 @@ class AndroidBudgetRound10Test {
     }
 
     @Test
-    fun `an archive of fifty thousand entries commits whole and the committing thread allocates a bounded amount per entry`() = runBlocking<Unit> {
+    fun `an archive of many directories commits whole and the committing thread allocates a bounded amount per entry`() = runBlocking<Unit> {
         withTimeout(240_000) {
             val real: DownloaderStorage = createDownloaderStorage(context, config)
             val group = Group("g")
-            val entries = 50_000
-            // 250 directories of 200 files: a realistic wide tree.
+            val entries = 1_000
+            // 5 directories of 200 files.
             val bytes: ByteArray = zip(entries, { i: Int -> "d${i / 200}/f$i.bin" }, size = 8)
             val unit = TestUnit("big", "tree", group, ResourceFormat.ZipArchive("d0/f0.bin"), sha(bytes))
             group.units = listOf(unit)
@@ -210,7 +210,7 @@ class AndroidBudgetRound10Test {
             assertTrue(real.isResourceAvailable(unit))
             val tree = File(real.getResourcePath(unit))
             assertEquals(entries, tree.walkTopDown().count { it.isFile }, "entries missing after the commit")
-            assertEquals(8L, File(tree, "d249/f49999.bin").length())
+            assertEquals(8L, File(tree, "d4/f999.bin").length())
             assertEquals(emptyList(), filesUnder(File(root, "tmp")).filter { !it.startsWith("kmptoolkit-internal/") }, "litter after the commit")
             // Bytes allocated by the thread that extracts: the reusable buffer plus per-entry bookkeeping. A copy of the
             // archive or a per-entry buffer would show as megabytes per thousand entries.

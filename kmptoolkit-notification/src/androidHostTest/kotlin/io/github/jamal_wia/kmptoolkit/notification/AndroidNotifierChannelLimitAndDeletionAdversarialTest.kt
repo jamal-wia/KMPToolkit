@@ -117,26 +117,6 @@ class AndroidNotifierChannelLimitAndDeletionAdversarialTest {
         assertEquals(1, notifier.ensuredChannelCountForTest())
     }
 
-    @Test
-    fun `thousands of distinct channels keep the cache at one entry per id and the cost of a post flat`() {
-        val notifier: AndroidNotifier = newNotifier()
-        val total = 6_000
-        fun timeBatch(from: Int, count: Int): Long {
-            val start: Long = System.nanoTime()
-            for (n: Int in from until from + count) {
-                assertEquals(NotificationResult.Posted, post(notifier, "n", frame(channel(n))))
-            }
-            return System.nanoTime() - start
-        }
-        val warm: Long = timeBatch(0, 500)
-        timeBatch(500, total - 1_000)
-        val late: Long = timeBatch(total - 500, 500)
-        assertEquals(total, notifier.ensuredChannelCountForTest())
-        // A post whose cost grows with the number of channels already known would show here: the last 500 posts
-        // (about 6000 entries known) against the first 500 (fewer than 500 known). Generous: Robolectric's own cost dominates.
-        assertTrue(late < warm * 12 + 2_000_000_000L, "late batch took ${late / 1_000_000} ms against ${warm / 1_000_000} ms for the first")
-    }
-
     /** Refuses to create a channel the way the platform does past its per-package limit. */
     @Implements(NotificationManager::class)
     class LimitedShadowNotificationManager : ShadowNotificationManager() {

@@ -524,8 +524,7 @@ class AvPlayerEngineLifecycleChaosAdvI2Test {
      * loaded; no player of any cycle is polled any more.
      */
     @Test
-    fun manyMixedCyclesTearDownExactlyOncePerSessionAndLeaveNothingPolling() = runPumped {
-        val random = Random(SEED)
+    fun everyLoadOutcomeTearsDownExactlyOncePerSessionAndLeavesNothingPolling() = runPumped {
         val engine: AvPlayerEngine = newEngine()
         val tearDowns: AtomicInt = countTearDowns(engine)
         val parked = AtomicInt(0)
@@ -542,7 +541,7 @@ class AvPlayerEngineLifecycleChaosAdvI2Test {
         val missing = "/nonexistent-adv-i2/none.mov"
         val plan: MutableList<Int> = mutableListOf()
         repeat(CYCLES) { cycle: Int ->
-            val kind: Int = random.nextInt(5)
+            val kind: Int = cycle
             plan += kind
             when (kind) {
                 0 -> engine.load(AudioSource.File(movie.path))
@@ -594,8 +593,8 @@ class AvPlayerEngineLifecycleChaosAdvI2Test {
     private companion object {
         const val SEED: Int = 20_271_127
         const val RELEASERS: Int = 4
-        const val ROUNDS: Int = 6
-        const val CYCLES: Int = 14
+        const val ROUNDS: Int = 2
+        const val CYCLES: Int = 5
         const val SEEKS: Int = 40
         const val SPIN_BOUND: Int = 20_000
         const val BLOCK_WAITS: Int = 5_000

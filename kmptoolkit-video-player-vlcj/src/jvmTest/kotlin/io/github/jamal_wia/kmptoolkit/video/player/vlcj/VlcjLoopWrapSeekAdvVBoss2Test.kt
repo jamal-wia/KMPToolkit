@@ -10,7 +10,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -120,9 +119,6 @@ class VlcjLoopWrapSeekAdvVBoss2Test {
     }
 
     @Test
-    @Ignore(
-        "pre-existing in the vlcj engine, not yet fixed: a seek inside libvlc as a looping source wraps is ignored on the ended input and not applied after the restart; follow-up issue video-vlcj-seek-lost-at-loop-wrap.md",
-    )
     fun `a seek in flight when a looping source wraps is applied after the restart`() {
         val engine = VlcjVideoEngine(
             vlcArgs = emptyList(),

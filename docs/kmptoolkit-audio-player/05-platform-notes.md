@@ -93,7 +93,7 @@ None of these supersede an end:
 - any seek in a source of unknown length;
 - a seek the platform refuses (it leaves an earlier accepted seek in effect).
 
-This rests on the platform's documented behaviour, which has not been observed on a device:
+This rests on the platform's documented behaviour:
 - callbacks arrive on the main looper in the order they were posted;
 - the platform raises one completion each time it reaches the end;
 - it confirms every seek it accepts, once;
@@ -168,21 +168,58 @@ The default is the main bundle and no subdirectories. The donor implementation h
 `compose-resources` fallback; this library will not guess at a resource layout on your behalf.
 
 **The audio session** is the one piece of process-wide state involved. With
-`managesAudioSession = true` (the default), loading a source sets the shared `AVAudioSession` to
-`AVAudioSessionCategoryPlayback` and activates it. That is what makes audio play with the ringer
-switch silenced, and without it most callers would report the player as "silently broken". It does
-not by itself keep audio going once the app is in the background or the screen locks — that needs
-the `audio` background mode, below.
+`managesAudioSession = true` (the default), a player holds the shared `AVAudioSession` for playback
+from the first `play()` until the source is released (`unload()`, `release()`, or a `prepare` that fails or that its caller
+cancels; one replaced by another `prepare` keeps the hold), through the coordinator the suite's recorder and video player share. Alone, that sets
+`AVAudioSessionCategoryPlayback` and activates the session, which is what makes audio play with the
+ringer switch silenced. It does not by itself keep audio going once the app is in the background or
+the screen locks — that needs the `audio` background mode, below.
 
-`release()` and `unload()` never deactivate the session: it is process-wide and the app's other
-audio may be using it, and activating it again does not stack, so nothing accumulates. An app that
-wants other apps' audio, which the activation interrupted, to resume deactivates the session
-itself with `setActive(false, withOptions: .notifyOthersOnDeactivation)`, or passes
-`managesAudioSession = false` and owns the session entirely.
+A `prepare` claims nothing (since 8.0.0), so a file loads, with its duration, during a phone call, and other apps keep
+playing until `play()`. Every `play()` activates the session again. A session the system refuses then leaves the source
+loaded: the state goes back to `Paused` and `playRefusalFlow` carries a `PlaybackRefusedException` with the system's
+error domain and code. Call `play()` again when the call has ended. A file that cannot be loaded is `PlayerState.Error`.
 
-Pass `managesAudioSession = false` when the app owns its session — in particular when it also
-records, where the category has to be `PlayAndRecord` and switching it under the recorder's feet
-breaks it:
+While a recorder of the suite holds the input, a play leaves the category at `PlayAndRecord`, so it
+cannot take the input away from the recording. When the last hold of the process is given back, the
+category, mode and options found before the first one are restored.
+
+**Music of other apps (8.0.0).** Activating the session stops the audio of other apps. Once the last holder of the suite
+lets go, the session is deactivated with `notifyOthersOnDeactivation` and they are told that they may go on. Do not
+deactivate the session yourself while the library manages it: the app cannot see the other holders, and deactivating
+under a recording stops it. What decides it:
+
+| Situation | Other apps are told to go on |
+|---|---|
+| A player alone, `resumeOtherApps = true` (default) | when it is unloaded or released |
+| A player alone, `resumeOtherApps = false` | no |
+| A recording, then playback with a player still loaded | when that player is unloaded or released |
+| A recording alone | when it ends |
+| Any holder that asked for others to stay stopped (`resumeOtherApps = false`, `OtherAppsAudio.STOP`) | no, unless another holder paused or lowered them and wants them back, as a recording with `PAUSE` (its default) or `DUCK` does |
+| A video player alone | as an audio player alone |
+| Only holders that mix with others (`OtherAppsAudio.MIX`) | never deactivated |
+
+**In the background** the last player to let go leaves the session active, and other apps are told when the app comes
+back to the foreground (a recording, and a holder that paused or ducked them, let go at once). That is when this app
+is next opened, which can be long after playback ended, and the other app may start playing at that moment. iOS lets an
+app activate a session in the background only if it is the Now Playing app, so this keeps a playlist that unloads between
+items going. For the same reason a `play()` from the background of a source that was only prepared can be refused unless
+the app is the Now Playing app (`MPNowPlayingInfoCenter` and remote commands). An app extension counts as in the
+foreground.
+
+A pause, the end of a track and an `Error` during playback keep the hold: call `unload()` when the music of others should return. A `prepare` that
+replaces a loaded source keeps the hold, so nothing is heard between two tracks. Deactivating also stops audio the app
+plays on its own outside the suite. Such an app passes `managesAudioSession = false` to its players and recorder:
+`resumeOtherApps = false` only keeps the player from asking, and a recording with `PAUSE` or `DUCK` still does.
+Whether the other app really resumes is up to that app.
+
+Activating a session is synchronous and can take about a second on a Bluetooth hands-free route. A `play()` does it on
+the main thread, and waits there while a recorder of the suite is activating one. Deactivating, on the `unload()` or
+`release()` that lets the last hold go, runs on the main thread too.
+
+The coordinator sees only the suite's own modules. An app that runs its own `AVAudioEngine`,
+recorder or other audio next to a player passes `managesAudioSession = false` and owns the session,
+otherwise a play still switches the category under it:
 
 ```kotlin
 val player: AudioPlayer = createAudioPlayer(managesAudioSession = false)
@@ -256,7 +293,7 @@ abandoned load of a stalled stream does not keep its `AVPlayer` and item alive u
 A `release()` that lands while a load is in flight ends that `load` at once with an `IllegalStateException`, also while the
 main thread is busy and also after the load's main-thread work finished but before its caller resumed: `load` never returns
 normally for a source `release()` already freed (a `release()` after that check is ordered after the load, like any later call).
-A `load` released or cancelled before the main thread starts its work does not switch or activate the audio session.
+A `load` never switches or activates the audio session.
 A cancelled `load` returns to its caller at once, even while the main thread is busy: the main-thread work runs as its own
 coroutine and its cleanup happens when the main queue next turns (a load cancelled before that never creates a session).
 Notifications are attributed to the load they belong to: no completion and no failure is reported for a source until `load` has
@@ -285,13 +322,13 @@ inherits engines that are already hardened). Pick one; see [`02-getting-started.
 | Buffering source | `STALLED` | VLC buffering events |
 | Failure after load | `MediaException` from the engine | `VlcAudioPlayerException.Playback` |
 | Speed range (`supportedSpeedRange`) | `0f..8f` | `0.03125f..32f` (libVLC 3 rate limits) |
-| Pitch at speed other than 1 | not documented by OpenJFX and not measured by this library | kept (scaletempo) |
+| Pitch at speed other than 1 | not documented by OpenJFX | kept (scaletempo) |
 | `AudioSource.Asset` | classpath, then `assetDirectories`; a jar entry plays through a `jar:` URL | classpath, then `assetDirectories`; a jar entry is copied to a temporary file |
 | Cleartext `http://` | allowed | allowed |
 | Callback thread | JavaFX application thread | VLC event thread |
 | JVM exit | `JavaFX-KeepAlive` keeps the JVM alive | daemon threads |
 | Output device | the default device when playback starts; no API | the default device; selection is out of scope |
-| Device change or loss | engine behaviour, not observed by this library; known OpenJFX history: JDK-8264737 (Windows default-device change) | engine behaviour |
+| Device change or loss | engine behaviour; known OpenJFX history: JDK-8264737 (Windows default-device change) | engine behaviour |
 | Interruptions, media keys, now playing | none | none |
 | Load deadline | the common 30 s; the engine's own ready timer is disabled | the common 30 s; the engine's parse has no timer |
 
@@ -349,6 +386,48 @@ video engine's [notes](../kmptoolkit-video-player-vlcj/05-platform-notes.md) hav
 
 **Errors.** `VlcAudioPlayerException.Unavailable` (libVLC not found or the wrong architecture) and `.Playback` (VLC
 could not open or play the source, without detail; VLC's own log has it).
+
+## Live playback
+
+`createLiveAudioPlayer` needs no runtime permission and no engine artifact. What differs per platform:
+
+**Android** (`AudioTrack`, float PCM). `start` requests audio focus and fails with `SessionRefused` when the system
+does not grant it; `pause` gives the focus back, except during an interruption, so that its end is still heard. A loss
+of focus pauses the player and is reported as an interruption; the end of a passing loss is only reported
+(`InterruptionEnded`, `resumed = false`). With `VOICE_COMMUNICATION` the player holds `MODE_IN_COMMUNICATION` while it
+is started (not while paused, interrupted or only open), through the owner the suite shares with the recorder; the app
+has to declare `MODIFY_AUDIO_SETTINGS` for the mode to change. The audio focus is taken for good with `MEDIA` and for a
+while (`AUDIOFOCUS_GAIN_TRANSIENT`) with `VOICE_COMMUNICATION`, so that music under a conversation comes back. When the
+system asks the player to duck (below API 26, and for speech) it plays at a fifth of its volume until the focus is
+back. A format the device cannot build a track for is `UnsupportedFormat`. `LivePlaybackConfig.otherApps` picks what
+is asked for: `STOP`, `PAUSE` and `DUCK` the matching focus gain, `MIX` none.
+
+While started, a `VOICE_COMMUNICATION` player also asks for `builtInOutput` (the call mode would otherwise play from the
+earpiece): with a classic Bluetooth headset its call link is requested instead. A recording's wish wins over the
+player's.
+
+**iOS** (a player node on the suite's shared `AVAudioEngine`, which is what lets voice processing cancel its echo next
+to a capture). With `managesAudioSession = true` (the default) the player holds the shared session for playback while
+its output is open, so it does not take the input from a running recording; with `false` the app's own category has
+to allow playback. A `VOICE_COMMUNICATION` player alone stays in `Playback` and never opens the microphone: voice
+processing is switched on for it only while a recorder is attached to the engine. The system's end of an interruption
+resumes nothing. The player keeps queued, beyond 60 ms, as much audio as the output takes to be heard (Bluetooth a few
+hundred milliseconds, AirPlay seconds), measured at start and on a route change; `flush` drops it.
+`LivePlaybackConfig.otherApps` becomes options of that hold: `DUCK` is `duckOthers`, `MIX` is `mixWithOthers`,
+and `null`, `STOP` and `PAUSE` leave the session non-mixable, which stops the audio of other apps.
+Other audio gets its turn back (the session is deactivated) with `null`, `DUCK` and `PAUSE`, never with `STOP`, only
+when the player is released and no other holder of the suite is left, not on `pause`. The session is shared: a mix or duck asked by any holder applies to all of them. With an app-owned
+session (`managesAudioSession = false`) only `null` is taken. A call interrupts a `MIX` player too.
+`builtInOutput = EARPIECE` puts the session into `PlayAndRecord` (no microphone is opened) without the
+loudspeaker default.
+
+**Desktop** (`DesktopAudioBackend`). `AUTO` uses the native host where there is one (macOS, Windows, and Linux with
+PulseAudio or PipeWire, all on JDK 22+) and Java Sound otherwise; `NATIVE` fails at `start` with `OutputUnavailable`
+when there is none. Java Sound does not pair the output with an echo canceller, reports neither route changes nor
+interruptions, and tells no latency of the system mixer and device, so there `drain` can end that much early. A device
+that does not open in the requested rate and channel count is `UnsupportedFormat`.
+
+
 
 ## The load deadline, everywhere
 

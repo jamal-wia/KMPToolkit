@@ -20,7 +20,7 @@ class EmojiAssetR9S14AdversarialTest {
     private val name: String = "😀 emoji.mp4"
 
     private fun loadAndPlay(loader: ClassLoader): String? {
-        val engine = JavaFxVideoEngine(classLoader = loader, readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(classLoader = loader, readyTimeoutMs = 15_000L)
         return try {
             runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset("media/$name")) } }
             engine.start()
@@ -32,7 +32,7 @@ class EmojiAssetR9S14AdversarialTest {
 
     @Test
     fun `an asset with a name outside the basic multilingual plane plays from a jar and from a directory`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val root: File = Files.createTempDirectory("r9-s14").toFile()
         try {
             val bytes: ByteArray = TestClip.copyToTempFile().readBytes()

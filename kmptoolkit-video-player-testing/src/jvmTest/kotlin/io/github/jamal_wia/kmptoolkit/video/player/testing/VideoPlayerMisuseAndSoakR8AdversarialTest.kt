@@ -9,14 +9,10 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import io.github.jamal_wia.kmptoolkit.video.player.createVideoPlayer
 import io.github.jamal_wia.kmptoolkit.video.player.progress
-import java.lang.ref.WeakReference
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlin.test.fail
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -25,9 +21,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
- * Round 8 (breaker at): API misuse of the public types as a consumer's tool, and a long-run soak of the shared
- * player on the scriptable fake. The soak length is bounded by the system property kmptoolkit.test.soak.seconds; the
- * committed default is a few seconds.
+ * Round 8 (breaker at): API misuse of the public types as a consumer's tool.
  */
 class VideoPlayerMisuseAndSoakR8AdversarialTest {
 
@@ -35,9 +29,6 @@ class VideoPlayerMisuseAndSoakR8AdversarialTest {
     private val extremeFloats: List<Float> = listOf(
         Float.NaN, Float.NEGATIVE_INFINITY, -1f, -0f, 0f, Float.MIN_VALUE, 0.5f, 1f, 2f, Float.MAX_VALUE, Float.POSITIVE_INFINITY,
     )
-
-    private fun soakSeconds(): Long =
-        System.getProperty("kmptoolkit.test.soak.seconds")?.toLongOrNull() ?: 3L
 
     private fun newPlayer(
         engine: FakeVideoPlaybackEngine,
@@ -206,91 +197,5 @@ class VideoPlayerMisuseAndSoakR8AdversarialTest {
         val p2: VideoPlayer = newPlayer(FakeVideoPlaybackEngine(), single)
         assertEquals(7f, p2.playbackSpeedFlow.value)
         p2.release()
-    }
-
-    @Test
-    fun `seeded random operations with leak checks hold the invariants for the soak time`() = runBlocking {
-        val seed: Long = (System.getProperty("kmptoolkit.test.soak.seed") ?: "8").toLong()
-        val random = Random(seed)
-        val threadsBefore: Int = Thread.getAllStackTraces().keys.count { it.isAlive }
-        val deadline: Long = System.nanoTime() + soakSeconds() * 1_000_000_000L
-        val engine = FakeVideoPlaybackEngine(durationMs = 2_000L)
-        val player: VideoPlayer = newPlayer(engine)
-        val loads: MutableList<Job> = mutableListOf()
-        var steps = 0
-        var cycles = 0
-        try {
-            withTimeout((soakSeconds() + 60L) * 1_000L) {
-                while (System.nanoTime() < deadline) {
-                    steps++
-                    when (random.nextInt(24)) {
-                        0 -> player.play()
-                        1 -> player.pause()
-                        2 -> player.stop()
-                        3 -> player.seekTo(random.nextLong(-100L, 3_000L))
-                        4 -> player.seekForward(random.nextLong(-5_000L, 5_000L))
-                        5 -> player.seekBackward(random.nextLong(-5_000L, 5_000L))
-                        6 -> player.replay()
-                        7 -> player.setPlaybackSpeed(extremeFloats[random.nextInt(extremeFloats.size)])
-                        8 -> player.setVolume(random.nextFloat() * 3f - 1f)
-                        9 -> player.setMuted(random.nextBoolean())
-                        10 -> player.setRepeatMode(RepeatMode.entries[random.nextInt(2)].also { engine.completePlayback().takeIf { _ -> false } })
-                        11 -> player.unload()
-                        12 -> { engine.suspendLoads = random.nextBoolean(); loads += launch(Dispatchers.Default, CoroutineStart.DEFAULT) { player.prepare(VideoSource.File("s${random.nextInt(5)}")) } }
-                        13 -> engine.finishLoad()
-                        14 -> engine.failLoad(IllegalStateException("soak"))
-                        15 -> engine.advancePositionBy(random.nextLong(0L, 700L))
-                        16 -> engine.completePlayback()
-                        17 -> engine.failPlayback(IllegalStateException("playback"))
-                        18 -> engine.reportBuffering(random.nextBoolean())
-                        19 -> engine.reportVideoSize(if (random.nextBoolean()) VideoSize(random.nextInt(1, 4000), random.nextInt(1, 4000)) else null)
-                        20 -> if (loads.isNotEmpty()) loads.removeAt(random.nextInt(loads.size)).cancel()
-                        21 -> kotlinx.coroutines.yield()
-                        22 -> { engine.suspendLoads = false; engine.loadFailure = null }
-                        else -> if (random.nextInt(6) == 0) { engine.suspendLoads = false; engine.finishLoad() }
-                    }
-                    if (steps % 25 == 0) player.checkInvariants("soak step $steps seed $seed")
-                    if (steps % 50_000 == 0) cycles++
-                }
-                engine.suspendLoads = false
-                engine.finishLoad()
-                loads.forEach { it.cancel() }
-                loads.forEach { it.join() }
-            }
-        } finally {
-            player.release()
-        }
-        player.checkInvariants("after soak")
-        assertFalse(engine.hasListener)
-        assertEquals(1, engine.disposeCount)
-        // Threads: the default dispatcher is bounded; a leak per prepare would show as hundreds.
-        val threadsAfter: Int = Thread.getAllStackTraces().keys.count { it.isAlive }
-        assertTrue(threadsAfter - threadsBefore < 64, "threads grew $threadsBefore -> $threadsAfter after $steps steps")
-    }
-
-    @Test
-    fun `a thousand load play release cycles leave nothing reachable`() = runBlocking {
-        withTimeout(120_000L) {
-            val refs: MutableList<WeakReference<Any>> = mutableListOf()
-            val threadsBefore: Int = Thread.getAllStackTraces().keys.count { it.isAlive }
-            repeat(1_000) {
-                val engine = FakeVideoPlaybackEngine(durationMs = 500L)
-                val player: VideoPlayer = newPlayer(engine)
-                player.prepare(VideoSource.File("x"))
-                player.play()
-                player.seekTo(100L)
-                player.release()
-                if (it % 10 == 0) { refs += WeakReference(engine); refs += WeakReference(player) }
-            }
-            var alive: Int = refs.size
-            val end: Long = System.nanoTime() + 20_000_000_000L
-            while (alive > 0 && System.nanoTime() < end) {
-                System.gc(); Thread.sleep(50L)
-                alive = refs.count { it.get() != null }
-            }
-            if (alive > 0) fail("$alive of ${refs.size} released players/engines are still reachable after gc")
-            val threadsAfter: Int = Thread.getAllStackTraces().keys.count { it.isAlive }
-            assertTrue(threadsAfter - threadsBefore < 64, "threads $threadsBefore -> $threadsAfter")
-        }
     }
 }

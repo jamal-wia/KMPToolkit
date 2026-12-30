@@ -87,7 +87,7 @@ user for access to protected folders (Desktop, Documents, removable volumes) the
 | Failure detail | Platform exception | `VlcPlaybackException` without detail; VLC's log (`-vvv`) has it |
 | Assets | App bundle | Classpath resources; copied to a temporary file when packed in a jar |
 | Cleartext `http://` | Blocked by default | Allowed — desktop has no such policy |
-| Cancelling a load | Returns at once | Returns at once, except while the libvlc instance is being created (first `prepare` of an engine): it waits for that. Disposing the engine would otherwise block on the creation; a fix is planned as a follow-up |
+| Cancelling a load | Returns at once | Returns at once; an abandoned creation of the libvlc instance finishes on its own thread and the instance is kept for the next load |
 
 ## Threading
 
@@ -125,21 +125,10 @@ A seek that is already inside libvlc when the source's end is reported is not lo
 for the running end-of-media callback and then ignores the seek on the ended input. The engine keeps the
 seek's target as a pending seek, like a seek made after the end; the player drops the stale completion and
 starts the engine again, which replays the media, and the target is applied when libvlc reports Playing.
-Known limit: a completion that the player reads after the seek has finished is accepted, so the player
-reads `Completed` and the seek is lost (a window of nanoseconds; `play()` replays from the start).
 
-**Known issue: a seek or stop still waiting on the task thread at the end.** A seek or `stop()` made while earlier work of
-the player waits on VLCJ's task thread (for example the engine's reaction to libvlc reporting Playing after `play()`) is
-queued behind it. If the source's end is reported before the call has left that queue, the end wins: the player reads
-`VideoPlayerState.Completed` although the call was accepted, and `play()` then replays from the start; a new seek works.
-The window lasts as long as the task thread is busy, usually well under a millisecond. A fix is planned for a later
-release.
-
-**Known issue: a seek as a looping source wraps.** With `RepeatMode.One`, a seek made at the moment the source reaches its
-end and restarts can be lost: libvlc ignores it on the ended input and playback restarts from the start, so the progress
-bar, which showed the seek's target, goes back to the start. No completion is reported, and a new seek works. The window
-is the time libvlc spends reporting the end, so it shows up mostly with short looping clips. A fix is planned for a later
-release.
+A seek or `stop()` that still waits on VLCJ's task thread when the source's end is reported wins over that end: no
+completion is reported, and a source that was playing goes on from the target. A seek made as a looping source wraps is
+applied again once the replay has begun.
 
 ## Rendering
 

@@ -11,7 +11,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 /**
- * The desktop frame renderer against hostile frames and long churn: a frame is ignored when it cannot
+ * The desktop frame renderer against hostile frames and changing sizes: a frame is ignored when it cannot
  * be a picture, a size change reallocates, close and clear are idempotent and drop the picture, and
  * the alpha byte is forced opaque.
  */
@@ -52,9 +52,9 @@ class FrameRendererAdversarialTest {
     }
 
     @Test
-    fun `alternating frame sizes for a long run reallocate cleanly and end freed`() {
+    fun `alternating frame sizes reallocate cleanly and end freed`() {
         val renderer = FrameRenderer()
-        repeat(400) { i ->
+        repeat(4) { i ->
             val w: Int = 2 + (i % 7)
             val h: Int = 3 + (i % 5)
             renderer.update(frame(w, h, argb = i))

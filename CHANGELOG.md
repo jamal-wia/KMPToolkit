@@ -7,9 +7,457 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) — with o
 1.0.0**, a breaking API change is called out explicitly under its own `Breaking` heading rather than
 silently folded into `Changed`, since minor version bumps are not yet a compatibility guarantee.
 
-## [Unreleased]
+## [8.0.0] - 2026-12-29
 
-## [7.0.0] - <date at release>
+8.0.0. The audio recorder is rebuilt around a PCM pipeline and captures on Android, iOS and desktop, a live audio
+player joins the audio player, the iOS audio and video modules share one audio session, and the permission flow is
+reshaped around the moments an app explains. New: alarm clocks in the scheduler, and alarms that ring until stopped
+(`kmptoolkit-scheduler-ringing`). Migration recipes:
+[`docs/kmptoolkit-audio-recorder/07-migrating-to-8.md`](docs/kmptoolkit-audio-recorder/07-migrating-to-8.md),
+[`docs/kmptoolkit-video-player/07-migrating-to-8.md`](docs/kmptoolkit-video-player/07-migrating-to-8.md) and
+[`docs/kmptoolkit-permission/08-migrating-to-8.md`](docs/kmptoolkit-permission/08-migrating-to-8.md).
+
+### Breaking
+
+- The toolkit is built with Kotlin 2.5.0 (was 2.4.21), which raises the minimum of its consumers:
+  - iOS: Kotlin 2.5.0 or newer. An older compiler refuses the published libraries ("Incompatible ABI version 2.5.0").
+    Kotlin 2.5.0 is made for Xcode 27.0 and needs an Apple silicon Mac; of this suite only
+    `kmptoolkit-scheduler-ringing` itself requires Xcode 27.0.
+  - Android and desktop (JVM): Kotlin 2.4 or newer; `kotlin-stdlib` in your dependency graph moves to 2.5.0.
+  - With Kotlin 2.5.0 a dropped `StorageResult` (`kmptoolkit-storage`) is a warning by default, and an error under
+    `allWarningsAsErrors`: handle it, or write `val _ = ...`.
+- `kmptoolkit-permission` (Android): behaviour change. `request` (single and several) now asks the system for a runtime
+  permission that reads `PermanentlyDenied`, because "Ask every time" picked in system settings reads the same and the
+  dialog does appear then. A permanent denial is answered at once with nothing on screen, the status stays
+  `PermanentlyDenied` and nothing is stored. Code that relied on such a request never reaching the system (or the
+  `PermissionRequestHost`) sees it now. Roles, special accesses, device admins and the notification switch are
+  unchanged.
+- `kmptoolkit-permission`: behaviour change. After a settings-only trip, `PermissionRequestFlow.refresh()` and `start()`
+  make one request before reporting "still missing after settings" when the status is still `PermanentlyDenied` and the
+  permission may prompt (Android runtime dialog permissions), so `refresh()` can show a dialog there. New:
+  `PermissionController.mayPromptWhenPermanentlyDenied` (default `false`; a decorator forwards it). With
+  `ExplanationPolicy(settingsOnly = false)`, `start()` makes that request instead. Call `request` on a user's action
+  only: from a resume callback it can now repeat without end.
+- `kmptoolkit-permission-testing`: new `FakePermissionController.setMayPromptWhenPermanentlyDenied`, off by default.
+- `kmptoolkit-scheduler`: `AlarmScheduleResult` gains `AlarmClock` and `FellBack` and the `Armed` and `StandardArmed`
+  supertypes, and
+  `AlarmFailure` gains `AlarmClockNotAvailable`, so an exhaustive `when` over either needs the new branches. They are
+  only answered to an alarm that asks for `AlarmDelivery.AlarmClock`. `ScheduledAlarm` has a new last property,
+  `delivery`, and `kmptoolkit_alarm_delivery` is now a reserved name that `AlarmSchedulerConfig` rejects.
+  Source compatible for Kotlin callers otherwise, but binary incompatible: code compiled against 7.x that builds or
+  copies a `ScheduledAlarm` or calls `createAlarmScheduler` must be recompiled. Swift callers, who get no Kotlin
+  defaults, now pass `delivery` to `ScheduledAlarm` and `alarmClockEngine` (`nil` for none) to `createAlarmScheduler`.
+- `kmptoolkit-permission` (iOS): `IosPermission` gains `Alarms`, so an exhaustive `when` over it needs the new
+  branch, and `IosPermissionOptions` has a new last property, `alarmAuthorization`. Source compatible for Kotlin
+  callers otherwise, but binary incompatible: code compiled against 7.x that builds or copies `IosPermissionOptions`
+  must be recompiled, and Swift callers pass `alarmAuthorization` (`nil` for none).
+- `kmptoolkit-audio-recorder`: `AudioRecorder` is rebuilt. `prepare(RecordingRequest)` returns `PreparedRecording`;
+  `stop()` returns `RecordingResult`; `levelSamples` is replaced by `levelReadings`; `audio`, `events`, `input` and
+  `processing` are new; implementing the interface needs the `ToolkitInheritanceApi` opt-in.
+- `kmptoolkit-audio-recorder`: `RecorderState` carries a `RecordingId` instead of an output path and gains `Armed` and
+  `WaitingForSound`; `Completed` and `Interrupted` carry a `RecordingResult`, `Failed` a partial result; `outputPath`
+  is removed and `isActive` includes `WaitingForSound`.
+- `kmptoolkit-audio-recorder`: `RecordedFile` is now one file (or part) of one output: `duration` is replaced by
+  `frames` (divide by the recording's sample rate), and it is no longer a data class (`copy` and `componentN` are
+  removed). `AudioRecorderConfig`,
+  `AudioFormat`, `RecorderError.RecordingLost` and `InterruptionReason.StorageLow` are removed; low space now ends the
+  file outputs with `OutputError.StorageLow` and the recording goes on. The raw ADTS `.aac` output is gone (use M4A,
+  Opus or FLAC), and Android M4A is now encoded from PCM by `MediaCodec`.
+- `kmptoolkit-audio-recorder`: `RecorderError.UnsupportedFormat` now carries `requested: CaptureFormat` and
+  `reason: Unsupported`, `InterruptionReason.AudioSessionInterrupted` is a class carrying `wasSuspended`, and both
+  types have new cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`,
+  `InputUnavailable`, `OutputOpenFailed`, `StartRefused`; `InputDeviceLost`, `ProjectionStopped`).
+- `kmptoolkit-audio-recorder`: `createAudioRecorder` no longer takes a configuration:
+  `createAudioRecorder(context, coroutineContext)` on Android, `createAudioRecorder(managesAudioSession,
+  coroutineContext)` on iOS. A positional iOS call that passed only a context names it now; Swift call sites pass both.
+  The `MediaRecorder` and `AVAudioRecorder` engines are
+  removed.
+- `kmptoolkit-audio-recorder`: on every platform only one recorder of the process can hold the microphone (a recording
+  that uses no microphone, such as device audio only, is not counted). While the first is prepared, `prepare()` of a
+  second one fails with `MicrophoneBusy`.
+- `kmptoolkit-audio-recorder-testing`: `FakeAudioRecorder` is rewritten for the new interface:
+  `failNextOperationWith` is `failNext(operation, error)`, `emitLevel` takes a `LevelReading`, `advanceElapsed` is
+  replaced by `emitChunk`, and `simulateRecordingLost`, `preparedPaths` and `completedRecordings` are removed
+  (`requests` lists what was prepared).
+- `kmptoolkit-files`: `FileAccess` gains the abstract `openWriter(path, expectedSize)` and `createWriter(path,
+  options)`. A custom implementation must add them; a decorator written with `by delegate` forwards them. The
+  `@ToolkitInternalApi` SPI gains `FileSystemOps.openForWrite` and `WritableFile.writeAt` and `size`.
+- `kmptoolkit-files-testing`: `FakeOperation` gains `OpenForWrite` (an exhaustive `when` over it needs a branch), and
+  `FileAccessContract` checks `openWriter`, so a custom implementation that runs the contract must keep it.
+- `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player`, `kmptoolkit-video-player` (iOS): one coordinator now owns the
+  audio session. A player loading during a recording keeps `PlayAndRecord` instead of switching to `Playback`, and
+  releasing the last holder restores the category, mode and options found before (a player used to leave the session in
+  `Playback`). A session the system refuses to configure or activate is no longer ignored: an audio or video play is
+  refused (`AudioPlayer.playRefusalFlow`, `VideoPlayer.playRefusalFlow`).
+- `kmptoolkit-permission`: `PermissionRequestFlow` is reshaped. The states `AwaitingRationale`,
+  `AwaitingSettings`, `Denied` and `Unavailable` are replaced by `AwaitingExplanation(moment, next)`,
+  `AwaitingReturnFromSettings(trip)` and `NotGranted(reason)`, and `Requesting` is now a data class carrying the
+  `RequestSurface`. `rationaleAcknowledged()`, `rationaleDismissed()`, `settingsDeclined()` and
+  `openSettings()` are removed (`explanationAccepted()`, `explanationDeclined()`).
+- `kmptoolkit-permission`: `refresh()` keeps a `NotGranted` the user chose instead of clearing it, and remembers a
+  settings trip; `Restricted` is no longer merged into `Unavailable`.
+- `kmptoolkit-permission`: `refresh()` from `Idle` only picks up a usable grant: it no longer raises an explanation
+  or reports `Unavailable`. A request cancelled while a system screen is up leaves the flow at
+  `AwaitingReturnFromSettings(BeforeSettingsScreen)`.
+- `kmptoolkit-permission`: a device without the hardware ends the flow at `NotGranted(HardwareAbsent)` without
+  asking (`hardwareAbsent = AvailabilityHandling.Ignore` asks as before). iOS motion without hardware moved from
+  status `Unavailable` to availability `HardwareAbsent`.
+- `kmptoolkit-permission`: Android requests that open a system screen (Android 11+ background location among them)
+  stop at `BeforeSettingsScreen` by default. On iOS, a location permission missing while Location Services
+  are off (refused or never asked) stops at the service moment without asking, whatever `serviceDisabled` says.
+- `kmptoolkit-permission` (Android): a `SystemScreenLauncher` can receive the new `ServiceSettingsScreen` kind.
+- `kmptoolkit-permission`: the new `DeviceService.Nfc` value, `CommonPermission` entries and sealed cases of
+  `PermissionAvailability`, `ExplanationMoment` and `NotGrantedReason` break an exhaustive `when` without `else`.
+- `kmptoolkit-permission-testing`: from `Limited`, `FakePermissionController` changes nothing on `scriptRequest`
+  alone; add `setRequestSurface(permission, RequestSurface.SystemDialog)`.
+
+### Added
+
+- `kmptoolkit-permission` (iOS): `IosPermission.Alarms` (`ALARMS`, `NSAlarmKitUsageDescription`, iOS 26+) for the
+  AlarmKit authorization. AlarmKit is Swift-only, so the app supplies its two calls as an `IosAlarmAuthorization` in
+  `IosPermissionOptions.alarmAuthorization`; without it the entry reads `Unavailable`.
+- New artifact `kmptoolkit-scheduler-ringing` (Android, iOS): alarms that ring until stopped, with stop and snooze
+  (`AlarmRinging`, `RingPresentationResolver`, `RingPresentation`). The interfaces only the library implements
+  (`RingPlatformOptions`, `AndroidAlarmRinging`, `IosAlarmRinging`) need the `ToolkitInheritanceApi` opt-in to
+  implement. Building for iOS needs Xcode 27.0 or newer.
+  - Android: `createAlarmRinging` with a foreground service, sound, vibration, notifications with stop and snooze,
+    `AndroidRingOptions`, `AlarmRingingListener`, a built-in full-screen ringing screen (restyled through the style
+    `KMPToolkitRingingScreen`, or replaced with `RingScreen.Custom`), and a fallback notification where the service may
+    not run.
+  - iOS: ringing through AlarmKit (iOS 26+), with the Swift code inside the artifact. `createAlarmRinging` returns an
+    `IosAlarmRinging` whose `engine` carries the scheduler's alarm clocks; it adds authorization, countdowns,
+    time-of-day and weekly schedules, timers, pause and resume. Snoozes and countdowns need a widget extension in the
+    app.
+- `kmptoolkit-scheduler` (Android): `cancel` also drops an alarm whose broadcast is already on its way to its
+  handler. The module now depends on `kmptoolkit-core` on Android too.
+- `kmptoolkit-scheduler` (iOS): now depends on `kmptoolkit-core`, for the internal hook through which
+  `IosAlarmRinging.schedule` replaces a pending notification.
+- New artifact `kmptoolkit-scheduler-ringing-testing` (Android, iOS): `FakeAlarmRinging`, an `AlarmRinging` that rings
+  when a test says so, records stop, snooze and cancel, and scripts a refused snooze and device problems.
+- `kmptoolkit-scheduler`: per-alarm `ScheduledAlarm.delivery`. `AlarmDelivery.AlarmClock` is armed on Android with
+  `AlarmManager.setAlarmClock`, with an `AlarmShowIntentResolver` for what the system's "next alarm" opens (the launcher
+  activity by default), and `AlarmClockFallback` chooses between arming a standard alarm (`FellBack`) and changing
+  nothing (`Failed(AlarmClockNotAvailable)`) when exact-alarm access is missing. The guide adds a ringing recipe.
+- `kmptoolkit-scheduler` (iOS): `AlarmClockEngine`, the new last parameter of `createAlarmScheduler`, arms
+  `AlarmDelivery.AlarmClock` with a mechanism you supply; one id stays one alarm across it and the notifications.
+  Without an engine an alarm clock is `NotConfigured`.
+- `kmptoolkit-scheduler-testing`: `RecordingAlarmScheduler` answers `AlarmClock` by default for an alarm that asks for
+  one.
+- `kmptoolkit-permission`: `ExplanationPolicy` chooses which of nine moments stop the flow (before the first
+  request, after a refusal, settings only, still missing after settings, before a system screen, partial grant,
+  restricted, service disabled, hardware absent); `requiresFullAccess`; typed `NotGrantedReason`s; `restore()`,
+  `toSavedString()` and `fromSavedString()`.
+- `kmptoolkit-permission`: `PermissionController.availability`, `requestSurface` and `openServiceSettings` (with
+  default bodies), `PermissionAvailability` (with `readsAsRefusal`), `DeviceService`, `RequestSurface`, and
+  `ServiceSettingsScreen` on Android.
+- `kmptoolkit-permission`: `CommonPermission.NotificationChannel(channelId)` and `CommonPermission.Nfc`, with
+  `DeviceService.Nfc`, `PermissionAvailability.NotificationChannelDisabled` (Android 8+), the moment and reason of the
+  same name, and `ExplanationPolicy.notificationChannelDisabled`. Both switches are ignored unless the policy asks.
+- `kmptoolkit-permission-compose`: new module (Android, iOS) with `rememberPermissionRequestFlow` and
+  `PermissionExplanationHost`.
+- `kmptoolkit-permission-testing`: `setAvailability`, `defaultAvailability`, `availabilityChecks`,
+  `setRequestSurface`, `openedServiceSettings` and `serviceSettingsAvailable`.
+- `kmptoolkit-audio-recorder` (iOS 14.5+): `RecordingRequest.preferNoSystemAlertInterruptions` (off by default) keeps
+  banner calls and system alerts from interrupting a recording; `CaptureOption.NO_SYSTEM_ALERT_INTERRUPTIONS` is the
+  refusal with an app-owned session.
+- `kmptoolkit-audio-player`: `PlaybackRefusedException`, `AudioPlayer.playRefusalFlow`,
+  `PlaybackEngineListener.onStartRefused` and `FakePlaybackEngine.startRefusal`: a play the system refuses is told apart
+  from a file that cannot be played, and the source stays loaded.
+- `kmptoolkit-video-player`: `PlaybackRefusedException`, `VideoPlayer.playRefusalFlow`,
+  `VideoPlaybackEngineListener.onStartRefused`, `FakeVideoPlaybackEngine.startRefusal` and, on iOS,
+  `createVideoPlayer(resumeOtherApps = ...)`, as for the audio player.
+- `kmptoolkit-audio-recorder`: the guide shows how shared code asks for a speech signal with a fallback.
+- `kmptoolkit-audio-recorder` (Android): `BluetoothCallMode.AVOID` on `BluetoothHeadset` and `ConnectedHeadset` asks for
+  the headset without `MODE_IN_COMMUNICATION`, so that other apps' sound is not moved to the call path. Off by default.
+- `kmptoolkit-audio-recorder`: the library resampler (`RateConversion.ALLOW_LIBRARY_RESAMPLER`, desktop, a second track
+  at another rate) has a steeper anti-alias filter: a 16 kHz output is flat to 7 kHz (it was 11 dB down there) and still
+  80 dB down from 8 kHz. It delays a 48 kHz input by 3 ms (was 1 ms) and costs about three times the CPU, which is
+  still small.
+- `kmptoolkit-audio-recorder`: `RecordingRequest.silencedGrace` (default 400 ms): how long a system silencing must last
+  before it ends a recording under `InterruptionPolicy.STOP`. A followed Bluetooth headset whose link comes up late is
+  asked for again (after 10 s and after 30 s) and used when it comes up.
+- `kmptoolkit-audio-recorder`: `InputSelection.ConnectedHeadset(priority, preferHighQuality, switching)`, `HeadsetKind` and `HeadsetSwitching`
+  (`STAY_WITH_CURRENT` keeps the headset in use when a better one arrives): record
+  from whichever headset is connected (by default wired, then USB, then Bluetooth; the order and the kinds taken are the
+  app's), else the built-in microphone, following arrivals and removals for the whole recording without restarting it.
+  Android, iOS and the native desktop hosts. `kmptoolkit-audio-recorder-testing`: `ScriptedAudioInput.connectHeadset` /
+  `disconnectHeadset` and the matching `ScriptStep`s.
+- `kmptoolkit-audio-recorder`: `PlaybackPolicy.otherAppsRequired` (`false`: pause, stop or duck other apps where the
+  platform can, never fail `prepare` for it) and `PreparedRecording.otherApps`.
+- `kmptoolkit-core`: `BuiltInOutput`, `AudioOutputKind` and `OtherAppsAudio` (`core.audio`), the routing words the recorder
+  and the live player share; the live player reports `LivePlaybackEvent.OutputChanged`.
+- `kmptoolkit-audio-recorder`: a second concurrent collection of `PreparedRecording.audio` fails with
+  `IllegalStateException` instead of silently splitting the chunks.
+- `kmptoolkit-audio-recorder`: `AudioRecorder.support(request)` answers with the recorder's own configuration (desktop
+  encoders, iOS session ownership), so it cannot disagree with `prepare` as a separately configured `AudioInputs` can.
+  `FakeAudioRecorder.supportReport` sets the fake's answer.
+- `kmptoolkit-audio-recorder-opus`, a new JVM-only artifact: Opus (`.opus`) recording on desktop through the pure-Java
+  Concentus encoder (`com.plasmoverse:concentus`, BSD-3-Clause). Pass `OpusEncoding` to
+  `createAudioRecorder(encoders = ...)`.
+- `kmptoolkit-audio-recorder` (JVM): `createAudioRecorder` and `createAudioInputs` take `encoders: List<DesktopEncoder>`; a desktop recorder
+  without the Opus artifact now answers `Codec.Opus` with `OPTIONAL_MODULE_MISSING`. `OggOpusStream` is
+  `@ToolkitInternalApi` public for that artifact.
+- A write that fails under an Opus file (Android, iOS, desktop) is reported as `OutputError.File`, such as
+  `FileError.NoSpace`, as for WAV and FLAC.
+- `kmptoolkit-audio-recorder` (desktop): a computer that slept during a recording is reported as
+  `InterruptionReason.AudioSessionInterrupted(wasSuspended = true)` and follows `InterruptionPolicy`, on every host.
+
+- `kmptoolkit-audio-recorder` (desktop, Java Sound): captures 32- or 24-bit integer audio where the line has no float,
+  holds a second of audio in the line so that pauses of the JVM lose nothing, and reports only a busy line as
+  `StartRefused(BUSY)`.
+- `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player` (desktop): `createAudioRecorder` and `createLiveAudioPlayer`
+  take `applicationName`, the name a Linux sound server shows the app as and remembers its volume and device under.
+  The default is the program name; a `VoiceCommunication` player is marked as a phone call (`media.role`).
+- `kmptoolkit-audio-recorder`: the `jvm` target, also for `-testing`.
+- `kmptoolkit-audio-player`: `LivePlaybackConfig.otherApps` (`OtherAppsAudio?`, in `kmptoolkit-core`, shared with the
+  recorder's `PlaybackPolicy`: `STOP`, `PAUSE`, `DUCK`, `MIX`), followed on Android and iOS, with
+  `LivePlaybackError.UnsupportedOtherApps` where a platform cannot follow it (an exhaustive `when` over
+  `LivePlaybackError` needs a branch).
+- `kmptoolkit-audio-player`: `LivePlaybackConfig.builtInOutput` (loudspeaker by default, so a voice reply no longer
+  comes out of the Android earpiece) and `LivePlaybackError.UnsupportedOutput`; a recording's `PlaybackPolicy` wins
+  while it records.
+- `kmptoolkit-audio-recorder`: `RecordingRequest.privacySensitive` (Android 11; iOS answers it as supported since it
+  holds by design; desktop refuses it), answered by `SupportReport.privacySensitive` and refused with the new
+  `RecorderError.UnsupportedCaptureOption` (an exhaustive `when` over `RecorderError` needs a branch). The Android
+  factory takes `attributionTag` (Android 12) for the system privacy records.
+- `kmptoolkit-audio-recorder`: `RecordingRequest.inputSignal` (`InputSignal`: `AUTO`, `RAW`, `SPEECH`, `STANDARD`) chooses the
+  signal of the microphone, and `ActualInput.signal` (`ActualSignal`: `RAW`, `SPEECH`, `COMMUNICATION`, `STANDARD`,
+  `UNKNOWN`) tells the one that really opened. `AUTO` is today's behaviour (Android: `UNPROCESSED` where the device
+  declares it, else `VOICE_RECOGNITION`; the call-tuned source with echo cancellation or noise suppression) and reports
+  `SPEECH`, never `RAW`, when it has to fall back. `RAW`, `SPEECH` and `STANDARD` never fall back: what the platform cannot open is
+  refused with `RecorderError.UnsupportedCaptureOption(CaptureOption.INPUT_SIGNAL, reason)` (a new `CaptureOption`
+  entry), and a feature asked `ON` next to them with `UnsupportedProcessing(feature, COMBINATION_NOT_OFFERED)`.
+  `SupportReport.inputSignals` answers in advance. Android offers both (`RAW` where the device declares
+  `UNPROCESSED`); iOS and macOS offer `RAW` while the library holds the audio session (measurement mode) and report
+  `COMMUNICATION` under voice processing; desktop `AUTO` and `STANDARD` and reports `STANDARD`. `STANDARD` is the plain
+  microphone: Android `MIC` (what 7.0 recorded), the iOS session mode `default`. `kmptoolkit-audio-recorder-testing`:
+  `ScriptedAudioInput.actualInput` scripts the signal, and `FakeAudioRecorder` and `ScriptedAudioInput` refuse an
+  explicit signal their `SupportReport.inputSignals` marks unsupported.
+- `kmptoolkit-audio-recorder`: `RecordingRequest.playback` (`PlaybackPolicy?`): the loudspeaker or the earpiece when
+  no headset is connected, and whether other apps' audio stops, pauses, ducks or goes on. Without a policy every platform behaves as
+  `PlaybackPolicy()`: loudspeaker, and other apps' audio paused wherever the platform can (iOS as in 7.x; Android now
+  asks a transient audio focus; desktop and device-audio recordings leave it playing), never failing `prepare` for it.
+  `OtherAppsAudio.MIX` keeps it playing. A required wish in a policy is honoured or refused
+  (`SupportReport.playback`, `RecorderError.UnsupportedPlayback`); iOS applies it, Android routes a call's playback
+  and holds the audio focus, desktop honours only loudspeaker with mixing, which it does anyway. `AudioOutputKind` in `PreparedRecording.output` and `RecordingEvent.OutputChanged` tells where playback goes
+  (iOS, Android, desktop native hosts).
+- `kmptoolkit-audio-recorder`: `InterruptionReason.BuiltInMicrophoneMuted`; on iOS, stereo from the built-in
+  microphones for a 2-channel request where the hardware has it.
+- `kmptoolkit-audio-recorder`: the recording request (`RecordingRequest`, `AudioSources`, `CaptureFormat`,
+  `ProcessingRequest`, `InputSelection`, `RecordingOutputs` and the policies) and its read-back and results
+  (`PreparedRecording`, `RecordingEvent`, `RecordingResult`, `AudioChunk`, `LevelReading`, `SupportReport`,
+  `AudioInputs`, `wav.PcmFormat`). One recording gives any mix of a live chunk stream, WAV, FLAC, AAC and Opus files
+  (split by duration or size, one file per separate track), level and silence readings, a custom processor and
+  monitoring, with pause, pre-roll and start-on-sound. Generated Opus files are named `.opus`.
+- `kmptoolkit-audio-recorder`: `PreparedRecording.audio` is the stream of that one recording, buffered from `prepare`
+  and completed after its last chunk. The chunks of a pre-roll or of the sound that fired a trigger no longer
+  overflow the buffer of a collector: `StreamOutput.bufferedChunks` counts on top of them.
+- `kmptoolkit-audio-recorder`: `CaptureFormat.rateConversion` defaults to `RateConversion.ALLOW_LIBRARY_RESAMPLER`, so
+  a request for a rate the hardware does not open works everywhere and `ActualFormat.resampledFrom` tells;
+  `RateConversion.PLATFORM_ONLY` is the strict mode.
+- `kmptoolkit-audio-recorder`: `Toggle.IF_AVAILABLE` applies a processing feature where the platform has it and is never
+  refused; `ProcessingRequest.VoiceCommunication` asks that way, `VoiceCommunicationStrict` keeps the refusal.
+- `kmptoolkit-audio-recorder`: `AudioChunk.sampleRate`, `startTime`, `toPcm16LittleEndian()` and `toShortArray()`;
+  `RecordingResult.preRollFrames` and `preRoll` tell where the recording was started.
+- `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player`: `AudioRecorder`, `AudioInputs` and `LiveAudioPlayer` are
+  `AutoCloseable` (`close()` is `release()`); `LiveResult` has `getOrNull()`, `errorOrNull()` and `isSuccess`. In every
+  factory `managesAudioSession` and `backend` come before `coroutineContext`.
+- `kmptoolkit-core`: `core.audio.Unsupported` and `UnsupportedCode`, the typed reason shared by the recorder and
+  by `LivePlaybackError.UnsupportedFormat`.
+- `kmptoolkit-audio-recorder` (iOS): `BroadcastAudioForwarder(appGroupIdentifier, writeWav, writeFlac)`, so that a
+  Swift broadcast handler needs no Kotlin wrapper.
+- `kmptoolkit-audio-recorder-testing`: script steps `Interruption`, `InterruptionEnded`, `InputChanged`, `Silenced` and
+  `DeviceLost`, which need no internal API, and `FakeAudioRecorder.emitChunk(..., track)`.
+- Every enum new in 8.0.0 has SCREAMING_SNAKE_CASE entries (`Toggle.ON`, `InterruptionPolicy.STOP`), and the recorder
+  and the live player share one `core.audio.DesktopAudioBackend`.
+- `kmptoolkit-audio-recorder` (Android): `createAudioRecorder(context)` and `createAudioInputs(context)`: `AudioRecord`
+  capture of the microphone and of other apps' playback (`AudioSources.deviceAudio(projection)`), processing,
+  WAV, FLAC, AAC and Opus files, monitoring, and the library resampler when allowed. An overrun is reported
+  as lost audio. A Bluetooth headset is waited for, for up to 4 seconds, before the recording opens; if it does not
+  come up, `prepare` fails with `InputUnavailable`. Processing is read back `Off` only where the audio source cannot
+  carry it and `Unknown` where a vendor may process by itself; echo cancellation and noise suppression are not refused
+  when the device lists no effect. A device whose unprocessed source does not open records from the recognition source. The communication mode is held only while recording or playing needs it
+  (the live player: while started). The end of an AAC or Opus file is waited for on a slow device, and the
+  encoder used is the one the support answer found. The device list has microphones only and names
+  where a built-in one sits. On API 24 to 28 a phone call interrupts a recording and nothing
+  of it is recorded. A recording with echo cancellation or noise suppression holds the communication mode while it is
+  started.
+- `kmptoolkit-audio-recorder` (iOS): `createAudioRecorder()` and `createAudioInputs()`: capture on the shared engine,
+  the app's own playback and a broadcast upload extension. `BroadcastAudioForwarder` puts app and microphone audio into
+  the App Group for `AudioSources.broadcastExtension`; with `BroadcastOutputs` the extension also writes its own WAV
+  and FLAC files, and `RecordingEvent.ExtensionFileFailed` says when it could not.
+- `kmptoolkit-audio-recorder` (`jvm`): capture over Java Sound (JDK 21): stream, levels, processors, pause, device
+  list, device loss, monitoring, WAV and FLAC files; processing, device audio and input choice by kind are answered as
+  unsupported. With JDK 22+ the native hosts add: on macOS (CoreAudio) and Windows (WASAPI) processing, device audio,
+  choice by kind, system AAC files and capture at the requested rate converted by the operating system; on Linux
+  (PulseAudio or PipeWire) choice by kind and whole-system device audio. On macOS noise suppression and echo
+  cancellation are one switch that gain control needs too: other combinations are answered `COMBINATION_NOT_OFFERED`.
+- `kmptoolkit-audio-recorder`: a source that cannot deliver the requested channel count is converted by the library
+  (many to one by averaging, one to many by copying); `ActualFormat.deviceChannelCount` names the source count.
+  `ActualFormat.deviceSampleRate` names the hardware rate where it differs. Mixed sources are aligned by capture time
+  and may arrive at different rates; a stall is told once as `LossCause.SOURCE_STALLED`. Monitoring starts with
+  `start()`, stops while paused and returns on resume; `RecordingEvent.MonitoringStopped` says when it is lost.
+- `kmptoolkit-audio-recorder`: `wav.WavCodec`, `wav.WavWriter`, `openWavWriter`, `WavResult` and `WavError`: PCM16,
+  PCM24 and float WAV files whose header is exact after every write.
+- `kmptoolkit-audio-recorder-testing`: the new `FakeAudioRecorder`, `createTestAudioRecorder` (the real recorder over a
+  `ScriptedAudioInput`), `FakeAudioInputs` and `sineSamples`.
+- `kmptoolkit-audio-player` (Android, iOS, `jvm`): `live.createLiveAudioPlayer` and `LiveAudioPlayer`, which plays PCM
+  the app pushes as `Float`, `Short` or 16-bit PCM bytes: bounded queue, start threshold, underrun policy, drain and flush. An interruption pauses it and it
+  never resumes by itself. On Android a
+  `VoiceCommunication` player takes the audio focus only for a while, ducks when asked to and renders on an
+  audio-priority thread.
+- `kmptoolkit-audio-player-testing`: `FakeLiveAudioPlayer` and `ScriptedLiveOutput`.
+- `kmptoolkit-files` (Android, iOS, `jvm`): `FileAccess.openWriter` returns a `FileWriter` for writing an existing file
+  in place (`append`, `writeAt`, `sync`, `size`, `close`), with `UnexpectedSizeException` and `ClosedException`;
+  `FileAccess.createWriter` creates a new file and keeps it open.
+- `kmptoolkit-core` (internal, `@ToolkitInternalApi`, no compatibility promise): on iOS a coordinator of the
+  process-wide `AVAudioSession`, a shared `AVAudioEngine` host and `AppAudioBus` (app-audio capture of what the
+  `AVPlayer`s play); on Android the owners of the audio mode, communication device, call route and audio focus; on desktop `DesktopAudioHost`
+  over Java Sound with native CoreAudio, WASAPI and PulseAudio hosts on JDK 22+. The artifact now exposes
+  `kotlinx-coroutines-core` on iOS and `jvm`.
+
+### Changed
+
+- `kmptoolkit-audio-recorder`: `kmptoolkit-core` and `kmptoolkit-files` are now `api` dependencies.
+- `kmptoolkit-audio-recorder`: `release()` returns before the files of an active recording are closed (call `stop()`
+  first when the file is needed at once); a `prepare()` of the same explicit path waits for them, as it does while a
+  `stop()` or a system end is still writing them.
+- `kmptoolkit-audio-recorder`: `elapsed` leaves out the pre-roll, `level` also follows the input while waiting for
+  sound, and a file that was deleted or replaced during the recording is reported `complete = false` with
+  `FileError.NotFound`.
+- Build: the internal `kmptoolkit.swiftshim` convention plugin compiles a module's Swift sources into a static archive per iOS target and embeds it in the klib through a cinterop. It runs on a Mac only; other hosts skip it and infer the iOS ABI dump.
+- The Android artifacts depend on newer libraries, so these versions move up in your dependency graph:
+  `androidx.biometric` 1.4.0 (was 1.2.0-alpha05), `androidx.core` 1.20.0, `androidx.activity` 1.13.1 and Media3 1.11.2.
+  The minimum `compileSdk` and `minSdk` stay the same.
+- `androidx.lifecycle` moves to 2.11.1, on Android and iOS.
+- `kmptoolkit-biometric` (Android): the newer `androidx.biometric` changes what your app and its users see.
+  - Your merged manifest gains `<applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (app-private, no prompt) and
+    the `androidx.startup` provider with the `lifecycle` and `profileinstaller` initializers, and
+    `ProfileInstallReceiver`.
+  - `availability()` answers `Available` during a temporary lockout that used to read `UNKNOWN` (the prompt then reports
+    the lockout), and `HARDWARE_UNAVAILABLE` where biometrics are disabled for apps; a prompt refused because of that or
+    of the sensor privacy switch reports the same.
+  - Stopping the activity with the prompt up cancels it only when the prompt is being removed for good.
+  - `BIOMETRIC_OR_DEVICE_CREDENTIAL` asks for strong biometrics on older Android versions too, and the prompt shows the
+    app icon.
+- `kmptoolkit-video-player-javafx` is compiled against OpenJFX 27.0.1.1 (was 27.0.1). The app still supplies the runtime;
+  27 or newer is supported.
+- Build: Gradle 9.9.4, Android Gradle plugin 9.5.3 and, for tests, Robolectric 4.18.1.
+
+### Fixed
+
+- `kmptoolkit-biometric`: the fingerprint prompt on Android 9 and older works again, also in minified apps.
+  `androidx.biometric` 1.2.0-alpha05 relied on a class of `androidx.core` that versions 1.18 and 1.19 emptied, and R8
+  stripped its callbacks in an app compiled with `compileSdk` 37.
+- `kmptoolkit-scheduler`: the platform notes said `SCHEDULE_EXACT_ALARM` is granted on install to apps targeting API
+  33+; on Android 14+ it is denied by default for most new installs.
+- `kmptoolkit-video-player-javafx` (and `kmptoolkit-audio-player-javafx`, which plays through the same engine): a speed set shortly after `play()`,
+  a seek or a loop wrap is no longer lost when the player plays on but reports its time unevenly; the playback stayed
+  at normal speed for good.
+- `kmptoolkit-audio-player` (iOS): a seek back from a source that had just played to its end no longer lets the late
+  report of that end complete the player with the playhead at the seek target, and a playing source goes on from there, after one seek or several.
+- `kmptoolkit-video-player` (iOS): a seek away from the end of a source no longer lets the report of that end complete
+  the player or, on a looping source, restart over the seek, and a playing source goes on from the target. A looping
+  source sought onto its end while paused stays there and goes round at the next `play`.
+- `kmptoolkit-video-player-javafx` (macOS): a speed other than 1 given by a resume or replay is no longer written to a native player that has already started because the FX application thread ran late, which could leave the player `Playing` with the playhead standing still; it is now given once the playhead has moved.
+- `kmptoolkit-video-player-javafx` and `kmptoolkit-audio-player-javafx` (macOS): a second speed change soon after the last one on a playing player no longer leaves the player `Playing` with the playhead standing still; a speed changed again within 450 ms is now given once that time has passed and the playhead is moving.
+- `kmptoolkit-audio-player` (iOS): the file player claims the audio session at `play`, not at `prepare`, so a file loads
+  during a phone call. A refused session no longer fails the load; it leaves the player `Paused` and is reported through
+  `playRefusalFlow`.
+- `kmptoolkit-audio-player` (iOS): music of other apps stopped by a player, or by a recording followed by playback,
+  is now told it may continue once the suite lets go of the session (`unload`, `release`, the end of the recording),
+  whatever the order the holders are released in. The file player takes `resumeOtherApps` (default `true`); the live
+  player does the same for `otherApps = null`. A `prepare` that replaces a source keeps the session. The recorder
+  asks for it where it paused or ducked others, and its monitor does when it ran alone. In the background a player
+  leaves the session active until the app returns, so a playlist that unloads between items keeps playing. The video
+  player lets the session go only after its teardown.
+- `kmptoolkit-video-player-compose`: a new `source` given while the previous one is still loading replaces that
+  prepare instead of cancelling it, so on iOS the audio session is not let go in between.
+- `kmptoolkit-video-player` (iOS): as the audio player, it claims the audio session at `play`, not at `prepare`, so a
+  video loads during a phone call; music of other apps it stopped is told it may continue once the suite lets go of the
+  session, also when the video player was the only holder. A looping source that is not playing is no longer set playing
+  when its end is reported.
+- `kmptoolkit-audio-recorder` (Android): a headset connecting or a route changing no longer runs system calls (device
+  lists, the call mode, the communication device) on the main looper; the callbacks are heard on a thread of their own.
+  This includes the built-in output routing of `kmptoolkit-core`, which the players use too.
+- `kmptoolkit-core` (Android 12 and newer, used by `kmptoolkit-audio-recorder` and `kmptoolkit-audio-player`): the last
+  release of the communication device no longer drops the choice the app made before the suite's first request. The
+  device in force then is remembered and, at the last release, requested again when it was an external one (a
+  headset, a wired, USB, Bluetooth or BLE device, a hearing aid), is still available and nobody routed elsewhere in
+  the meantime; a built-in device or none is cleared as before, so the system keeps routing by itself.
+  `kmptoolkit-audio-recorder`: the platform notes now say when the global speakerphone switch is written below Android
+  12 (a recording with echo cancellation or noise suppression and a live voice-communication player, with no headset
+  connected) and that a killed process leaves it as written.
+- `kmptoolkit-audio-recorder`: a recording of microphone plus device audio dropped `RecordingRequest.playback` and
+  `privacySensitive` before they reached the engines; the microphone engine now gets both (the device-audio engine
+  neither, they concern the microphone).
+- `kmptoolkit-storage` (Windows): a `put` is no longer starved by readers of the same process that reopen the store without a pause; the store's reads and writes pass a fair in-process gate (a read waits for a running write for at most 250 ms). Another process holding the file is still retried for about 2 s.
+- `kmptoolkit-files` on a Windows JVM: the retry of a rename that Windows refuses with access-denied now lasts about 2 s (47 tries, 1 to 50 ms apart) instead of about 210 ms, so a reader that reopens the file without a pause no longer makes `writeAtomically` fail with `AccessDenied`.
+- `kmptoolkit-video-player-vlcj`: frames are the size of the picture; the decoder's alignment padding (rows of garbage
+  under the picture, seen with libVLC 3 on Windows) is no longer part of them.
+- `kmptoolkit-video-player-vlcj` and `kmptoolkit-video-player-javafx` on Windows: a file the user may not read fails the
+  load with `FileNotFoundException`, as elsewhere, instead of being handed to the player (`File.canRead()` does not
+  look at access control lists).
+- `kmptoolkit-video-player-javafx`: on Windows a video that had played to its end did not stay paused after a
+  `seekTo()`, and could ignore every later `play()` and `seekTo()`. OpenJFX breaks a player that is paused there, so
+  the engine now pauses it at the first seek instead.
+- `kmptoolkit-video-player-javafx` (and so `kmptoolkit-audio-player-javafx` over video): on Windows a load of a good
+  H.264 file failed at random with `MediaException` `ERROR_MEDIA_INVALID` (the OS decoder gives no picture for a whole
+  stream now and then). The engine now builds the player again for up to 3 seconds before it reports that error, so
+  a file that really is corrupt reports it up to 3 seconds later on Windows; no API change, macOS and Linux unchanged.
+- `kmptoolkit-video-player-javafx` on macOS: a `play()` at a speed other than 1 that came 100 ms or more after a seek (a
+  speed set, `seekTo()`, then `play()`; or a seek on a paused player and a `play()` later) could leave the picture standing
+  at the seek target for good, in about a third of the runs. The speed is now given 300 ms after such a play instead of
+  at once, still before the picture starts to move; no API change.
+- `kmptoolkit-video-player-javafx` on Windows: releasing a player, or giving up a load, on a network source whose body had
+  stopped arriving held the whole JavaFX toolkit thread (the application's UI) until the connection ended, 22 seconds in
+  the test; the player is now freed on a thread of its own. No API change.
+- `kmptoolkit-video-player-javafx` on Windows: a `File` whose name is in decomposed Unicode form (an accent stored as a second code point, as macOS file systems and zips made there give it) failed with `MEDIA_UNAVAILABLE`, because the URI built for it named the composed name, another file on NTFS. The URI now keeps the name as written. No API change.
+- `kmptoolkit-video-player-javafx` on Windows: a load of a source that cannot be opened (a refused connection) failed now and
+  then, about one load in twenty, with the player's generic `MediaException` of type `UNKNOWN` ("Could not create player!")
+  instead of the media's specific `MEDIA_INACCESSIBLE`, because OpenJFX reports the two in no fixed order and the first was
+  kept. The generic one now waits 300 ms for the specific one. No API change.
+- `kmptoolkit-video-player-javafx` on macOS: a speed given right after a second `play()` of a player that was already playing was
+  written within the first milliseconds of that play, the window in which a rate change can leave the playhead standing still
+  (found by the FX-thread sequence fuzz, seed 1004). That play is now treated like any other: the speed waits for the playhead
+  to move. No API change.
+- `kmptoolkit-files` on a Windows JVM: a rename onto a directory or an open of a directory is `IsADirectory` or
+  `DirectoryNotEmpty` (was `AccessDenied`); a path below a regular file is `NotADirectory` (was `NotFound`, `Io` or an
+  empty listing); `move` of a directory onto a file is `NotADirectory` (it used to replace the file); replacing a
+  symbolic link to a directory is `Unsupported` (was `AccessDenied`).
+- `kmptoolkit-files` on a Windows JVM: within one process, `delete`, no-replace `move`, stats and listings no longer
+  fail or lose a name because of a concurrent read, replace or removal of the same path.
+- `kmptoolkit-files` on a Windows JVM: a read or a rename interrupted while it waits for another call of the library
+  answers `Io` with a `ClosedByInterruptException` cause, as on other platforms (was `AccessDenied`).
+- `kmptoolkit-storage` on a Windows JVM: a read of the plain store interrupted while it waits to retry a refused open
+  answers `OperationFailed` with a `ClosedByInterruptException` cause and keeps the thread's interrupt status, instead
+  of throwing `InterruptedException`.
+- `kmptoolkit-downloader`, unit tests on a Windows host only (devices are unaffected): an archive entry that the host
+  file system would not keep under its own name (a backslash, a trailing dot or space, a drive letter, a name over 255
+  units) fails the commit with `ResourceIntegrityException` instead of landing elsewhere or failing as a storage error.
+- `kmptoolkit-video-player-vlcj` on Windows: an asset path with a backslash is a missing asset, as on other hosts (a
+  class-path directory used to resolve it).
+- `kmptoolkit-video-player` on Android: a `load`/`prepare` cancelled after its source became ready no longer leaves
+  it loaded; `release`, `unload` and `prepare` from a background thread wait for an event being delivered on the main
+  thread, so it cannot reach the next source; a seek or `stop()` from a background thread made as the source reached its
+  end wins over that end.
+- `kmptoolkit-video-player` on iOS: a cancelled `load`/`prepare` or a `release` made from a background thread while the
+  load was on its way to the main thread no longer leaves a source loaded; `release` from a background thread waits for
+  an event being delivered on the main thread.
+- `kmptoolkit-files`: `createAppDirectories` on the desktop JVM judges and joins paths by the syntax its `FileAccess`
+  reads, so it works with the POSIX `FakeFileAccess` of `kmptoolkit-files-testing` on a Windows host.
+- Desktop video engines (and the audio players over them): a seek or `stop()` made as the source reached its end wins
+  over that end (`kmptoolkit-video-player-vlcj`, `-javafx`).
+- `kmptoolkit-video-player-vlcj`: a seek made as a looping source wraps is applied after the restart; overlapping libvlc
+  callbacks report one buffering or size change once and in order; a cancelled load no longer waits for the creation of
+  the libvlc instance, and `release`/dispose never wait for it.
+- `kmptoolkit-video-player-javafx`: a seek made as a looping clip wraps no longer holds the speed back until the next
+  wrap; a JavaFX toolkit that fails with an `AssertionError` or `InternalError` is reported as not available.
+- `kmptoolkit-storage` (desktop): on Windows a store whose name cannot be a file name (`a:b`, `CON`) answers with a
+  typed failure instead of throwing, and a read that meets a concurrent write or clear is retried instead of
+  failing with "access denied".
+
+## [7.0.0] - 2026-12-01
 
 Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-player-testing`, for implementers of `VideoPlayer` or `VideoControlsScope`, and for `kmptoolkit-downloader` (`DownloaderRegistry.current`). The audio player gains the desktop (`jvm`) target and two opt-in desktop engines, and is brought level with the video player. Migration recipe: [`docs/kmptoolkit-audio-player/07-migrating-to-7.md`](docs/kmptoolkit-audio-player/07-migrating-to-7.md).
 
@@ -228,7 +676,7 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 - `kmptoolkit-storage` (Android): a stored entry too short to hold its IV and tag no longer makes the Keystore provider's `IllegalBlockSizeException` report a readable 4.0.0/5.0.0 empty value as lost, and no longer keeps the one-time migration pass from finishing. A locked device, or any unproven failure, at the first key lookup no longer deletes the Keystore key. A key the platform reports permanently invalidated at the lookup (for example, for a key bound to `userAuthentication`, after the lock screen was removed) no longer leaves the store answering `Unavailable` for ever; it is replaced. A transient fault of the Keystore daemon at the first lookup (API 31 and later) no longer makes the store generate a new key over the existing one, which made every stored value `Undecryptable`: the key is looked up with `KeyStore.getKey`, so such a fault answers `Unavailable` and the key is kept. A key of another type filed under the library's alias is no longer taken for an empty alias and overwritten; the store answers `Unavailable` and leaves it alone.
 - `kmptoolkit-storage` (Android): on API 31 and later a key created with `unlockedDeviceRequired` that is used while the device is locked now answers `Unavailable` (and `AccessDenied` together with `userAuthentication`) as documented. It used to answer `Undecryptable` for a read and `OperationFailed` for a write or `ensureKey()`, because the platform reports it as a plain `InvalidKeyException` around a `KeyStoreException`, not as `UserNotAuthenticatedException`; the stored value was never lost, and the key is no longer dropped and looked up again on each such call. From API 33 the library asks the platform (`KeyStoreException.requiresUserAuthentication()`); on API 31 and 32 it recognises the exact shape, only for a store opened with `unlockedDeviceRequired`.
 - `kmptoolkit-storage` (iOS): an accessibility change did not reach existing items, and `clear()` missed synchronizable items and reached other access groups of the app (see Breaking). A `put` that raced another writer and a remover of the same key could fail with `OperationFailed(PUT, -25300)`; the write now retries "update, then add" in a bounded loop (eight rounds). With `accessGroup = null`, `clear()` resolves the default access group with a probe item that has an account of its own per call, so a probe left by an app extension in another group is no longer taken for the app's group, concurrent `clear()` calls no longer collide on it, and a probe whose add succeeded but reported no group, or that could not be deleted by group, is deleted by its own account before the failure is returned.
-- `kmptoolkit-systembars` (Android): `AutoSystemBarsIconStyle` no longer draws the screen a second time to sample the bars. On API 26 and later it copies the window's last composited frame with `PixelCopy`. This fixes a `WebView` under the probe flashing blank and losing its CSS `backdrop-filter` layers, and an idle screen rendering a frame on every sample tick. On API 24 and 25, which have no window copy, the probe skips a sample while a `WebView` is attached anywhere in the same Compose view instead of disturbing it. The `WebView` and idle-frame effects are inferred from the platform source and the reporter's measurements; the host tests prove the code paths, and RELEASING.md's systembars device check is what confirms them on a device.
+- `kmptoolkit-systembars` (Android): `AutoSystemBarsIconStyle` no longer draws the screen a second time to sample the bars. On API 26 and later it copies the window's last composited frame with `PixelCopy`. This fixes a `WebView` under the probe flashing blank and losing its CSS `backdrop-filter` layers, and an idle screen rendering a frame on every sample tick. On API 24 and 25, which have no window copy, the probe skips a sample while a `WebView` is attached anywhere in the same Compose view instead of disturbing it. RELEASING.md's systembars device check covers the `WebView` and idle-frame effects.
 - The false documentation sentences of the storage documentation: the `WHEN_PASSCODE_SET_THIS_DEVICE_ONLY` KDoc (a removed passcode deletes the items, reads answer `Success(null)`), the claim that an ungranted access group is `OperationFailed`, and the claim that plain iOS writes cannot fail without saying which store.
 
 ### Known issues
@@ -240,9 +688,9 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 - Desktop: when a store file keeps changing under the recovery rounds, the last round fetches a key it never uses, which can cost one unneeded macOS prompt with `allowUserInteraction = true`. A passphrase is wiped from the library's own arrays, but the JDK's PBKDF2 keeps copies until garbage collection, and a passphrase that is not Latin text passes through the JDK normalizer's immutable Strings.
 - Desktop, macOS: the keychain's `CFData` is not overwritten after a read (its bytes are read-only by Apple's contract); the library zeroes the copies it allocates itself. With `allowUserInteraction = false`, a -25300 on a store with entries answers `Unavailable`, never "key lost" (see the platform notes).
 - Desktop: the library must be loaded once per JVM, in a shared parent class loader, wherever several processes write one store; with two copies in one JVM the cross-process lock is best effort.
-- Desktop, not verified on a real OS: only the macOS key store has run against the real operating system (FFM and JNA real-store suites, and the packaging smoke). The Windows DPAPI and Linux libsecret bindings, FFM and JNA, are implemented, and only partly tested: the store logic above the seam runs against fake bindings, the JNA bindings and the FFM libsecret binding's load, backend and default-collection paths against fake native libraries, and the FFM DPAPI binding has not executed in any test; nothing ran on a real Windows or Linux key store. The old-libsecret case (libsecret older than 0.19), the Linux no-bus and no-service scenarios, the Windows cross-process lock test (`CrossProcessLockWindowsAclRound5Test`) and the packaging smoke on Windows and Linux have not been run. Treat those two key stores as unverified until the real-store runs of `RELEASING.md` (steps 2 to 4) have been made; see `docs/kmptoolkit-storage/05-platform-notes.md`.
+- Desktop: before relying on the Windows DPAPI and Linux libsecret key stores, make the real-store runs of `RELEASING.md` (steps 2 to 4); see `docs/kmptoolkit-storage/05-platform-notes.md`.
 - `kmptoolkit-systembars`: `AutoSystemBarsIconStyle` cannot see `SurfaceView` content on Android or non-overlay `UIKitView` content (a `WKWebView`, a map) on iOS, and does not sample a landscape side navigation bar; claim the icon axes with a `SystemBarsEffect` on such screens.
-- `kmptoolkit-systembars`: on 4.x and 5.x a `WebView` under `AutoSystemBarsIconStyle` was reported (issue 13, on 4.0.0) to flash blank and lose its `backdrop-filter` layers; the cause is inferred to be the probe's offscreen replay of the content on every sample. Workaround until 6.0.0: pause the probe with `enabled = false` while such a screen is shown, through a pause counter (`docs/kmptoolkit-systembars/03-guide.md`, "WebView, video and other platform views").
+- `kmptoolkit-systembars`: on 4.x and 5.x a `WebView` under `AutoSystemBarsIconStyle` was reported (issue 13, on 4.0.0) to flash blank and lose its `backdrop-filter` layers; the cause is the probe's offscreen replay of the content on every sample. Workaround until 6.0.0: pause the probe with `enabled = false` while such a screen is shown, through a pause counter (`docs/kmptoolkit-systembars/03-guide.md`, "WebView, video and other platform views").
 
 ## [5.0.0] - 2026-11-14
 

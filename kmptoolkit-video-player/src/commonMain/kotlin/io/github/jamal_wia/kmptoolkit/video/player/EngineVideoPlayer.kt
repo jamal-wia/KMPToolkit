@@ -179,6 +179,9 @@ internal class EngineVideoPlayer(
     private val _isBufferingFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
     override val isBufferingFlow: StateFlow<Boolean> = _isBufferingFlow.asStateFlow()
 
+    private val _playRefusalFlow: MutableStateFlow<PlaybackRefusedException?> = MutableStateFlow(null)
+    override val playRefusalFlow: StateFlow<PlaybackRefusedException?> = _playRefusalFlow.asStateFlow()
+
     private val _videoSizeFlow: MutableStateFlow<VideoSize?> = MutableStateFlow(null)
     override val videoSizeFlow: StateFlow<VideoSize?> = _videoSizeFlow.asStateFlow()
 
@@ -241,7 +244,7 @@ internal class EngineVideoPlayer(
                 // Free whatever the engine still holds (see "Dropped sources"); a new source begins either way.
                 if (engineHoldsSource) {
                     try {
-                        freeEngineSource()
+                        freeEngineSource(replacing = true)
                     } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
                         // An engine that cannot drop its source is broken, but prepare never throws on
                         // failure: it settles on Error (the epoch was bumped, so its reports are stale).
@@ -669,12 +672,46 @@ internal class EngineVideoPlayer(
         publish(_videoSizeFlow, size)
     }
 
+    override fun onStartRefused(refusal: PlaybackRefusedException) {
+        val stamp: Long = sourceEpoch.value
+        gate.submit { if (stamp == sourceEpoch.value) startRefusedLocked(refusal) }
+    }
+
+    /**
+     * Lock held. The engine did not start: the player that said `Playing` goes back to `Paused`, and the engine is
+     * paused too, so that a start queued behind the refused one does not leave it playing under a paused state.
+     */
+    private fun startRefusedLocked(refusal: PlaybackRefusedException) {
+        val current: VideoPlayerState = effectiveState()
+        if (released || current !is VideoPlayerState.Playing) return
+        val entry: Long = writes
+        stopPositionUpdates()
+        try {
+            establishing(VideoPlayerState.Paused(current.duration, _playbackPositionFlow.value)) {
+                engine.pause()
+                if (writes != entry) return
+                val position: Long = shownPosition(engine.positionMs(), current.duration)
+                val closing: VideoPlayerState =
+                    VideoPlayerState.Paused(duration = current.duration, currentPosition = position)
+                establishing(closing) {
+                    if (!publish(_playRefusalFlow, refusal)) return
+                    if (!publish(_playbackPositionFlow, position)) return
+                    publish(_stateFlow, closing)
+                }
+            }
+        } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
+            // A submitted action must not throw (StateMachineLock).
+            failedLocked(cause)
+        }
+    }
+
     // --- Transitions shared by several entry points. Lock held. ---
 
     private fun playLocked() {
         if (released) return
         val current: VideoPlayerState = effectiveState()
         if (!current.isPlayable || current is VideoPlayerState.Playing) return
+        if (!clearRefusal()) return
 
         val duration: Long = freshDuration(current.duration ?: 0L)
         // A seek onto the end of a completed source leaves Paused with the playhead at the end, which
@@ -789,6 +826,7 @@ internal class EngineVideoPlayer(
     private fun resetSourceFlows(): Boolean {
         preparingFailure = null
         preparingBuffering = false
+        if (!clearRefusal()) return false
         if (!publish(_playbackPositionFlow, 0L)) return false
         if (!publish(_bufferedPositionFlow, 0L)) return false
         if (!publish(_isBufferingFlow, false)) return false
@@ -808,6 +846,8 @@ internal class EngineVideoPlayer(
         preparingFailure = null
         preparingBuffering = false
         if (!whileHeld()) return
+        clearRefusal()
+        if (!whileHeld()) return
         publish(_playbackPositionFlow, 0L)
         if (!whileHeld()) return
         publish(_bufferedPositionFlow, 0L)
@@ -816,6 +856,9 @@ internal class EngineVideoPlayer(
         if (!whileHeld()) return
         publish(_videoSizeFlow, null)
     }
+
+    /** Lock held. A refusal describes one play, so the next one and the next source start without it. */
+    private fun clearRefusal(): Boolean = _playRefusalFlow.value == null || publish(_playRefusalFlow, null)
 
     /**
      * Runs the engine's load, returning its failure instead of throwing it. A cancellation of the load itself still
@@ -885,10 +928,14 @@ internal class EngineVideoPlayer(
 
     /**
      * Lock held. The only way the player frees the engine's source; every report made before this is stale.
+     *
+     * @param replacing true when a load into the same engine follows at once, so that what the engine keeps across
+     *   sources while it is in use (the audio session on iOS) is not let go in between.
      */
-    private fun freeEngineSource() {
+    private fun freeEngineSource(replacing: Boolean = false) {
         try {
-            engine.release()
+            val replacement: SourceReplacingEngine? = if (replacing) engine as? SourceReplacingEngine else null
+            if (replacement != null) replacement.releaseForReplacement() else engine.release()
         } finally {
             engineHoldsSource = false
             sourceEpoch.update { it + 1 }

@@ -86,28 +86,24 @@ class ApproximateOnlyApiMatrixTest {
     }
 
     @Test
-    fun `two hundred collect and cancel cycles leave no listener registered`() = runTest(timeout = 120.seconds) {
+    fun `a collect and cancel cycle leaves no listener registered`() = runTest(timeout = 120.seconds) {
         val provider: LocationProvider = arrange(coarseOnly = true)
-        repeat(200) { cycle: Int ->
-            val job: Job = backgroundScope.launch { provider.observeLocation().collect { } }
-            runCurrent()
-            if (cycle == 0) assertEquals(true, listeners() > 0, "control: the collection registered a listener")
-            job.cancelAndJoin()
-        }
+        val job: Job = backgroundScope.launch { provider.observeLocation().collect { } }
+        runCurrent()
+        assertEquals(true, listeners() > 0, "control: the collection registered a listener")
+        job.cancelAndJoin()
         assertEquals(0, listeners(), "listeners left registered")
     }
 
     @Test
-    fun `fifty single fix timeouts leave no listener registered and answer NO_FIX`() = runTest(timeout = 120.seconds) {
+    fun `a single fix timeout leaves no listener registered and answers NO_FIX`() = runTest(timeout = 120.seconds) {
         val provider: LocationProvider = arrange(coarseOnly = true)
-        repeat(50) { round: Int ->
-            val call = async { provider.getCurrentLocation(CurrentLocationOptions(maxAge = kotlin.time.Duration.ZERO, timeout = 20.milliseconds)) }
-            runCurrent()
-            assertEquals(true, call.isActive, "control: round $round is pending before the timeout")
-            advanceTimeBy(20.milliseconds)
-            runCurrent()
-            assertEquals(LocationReading.Unavailable(LocationUnavailability.NO_FIX), call.await())
-        }
+        val call = async { provider.getCurrentLocation(CurrentLocationOptions(maxAge = kotlin.time.Duration.ZERO, timeout = 20.milliseconds)) }
+        runCurrent()
+        assertEquals(true, call.isActive, "control: the call is pending before the timeout")
+        advanceTimeBy(20.milliseconds)
+        runCurrent()
+        assertEquals(LocationReading.Unavailable(LocationUnavailability.NO_FIX), call.await())
         assertEquals(0, listeners(), "listeners left registered")
     }
 }

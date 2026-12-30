@@ -10,7 +10,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.runner.RunWith
 
 /**
@@ -58,7 +57,7 @@ class AndroidDownloaderTreeWalkFilesTest {
         File(resource, "own.bin").writeBytes(ByteArray(10))
         outside.mkdirs()
         File(outside, "precious.bin").writeBytes(ByteArray(1_000))
-        assumeTrue("symbolic links are not available on this host", link(File(resource, "out"), outside))
+        assertTrue(link(File(resource, "out"), outside))
         assertTrue(link(File(resource, "loop"), resource))
 
         assertEquals(10L, storage.getResourceSize(unit), "a link counts zero and a cycle does not recurse")

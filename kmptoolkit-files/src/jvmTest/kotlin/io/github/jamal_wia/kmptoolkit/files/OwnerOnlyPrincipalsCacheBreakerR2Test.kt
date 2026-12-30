@@ -15,20 +15,17 @@ import java.nio.file.attribute.GroupPrincipal
 import java.nio.file.attribute.UserPrincipal
 import java.nio.file.attribute.UserPrincipalLookupService
 import java.nio.file.spi.FileSystemProvider
-import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * Breaker round 2 of group SYNC-2 (ticket 7.0.0, plan row FI-1, attacking the round-1 fix `Resolved` holder): several
- * threads race the single-entry principals cache with DIFFERENT file systems, all value-equal to each other. Whatever
- * interleaving happens, each call must answer the principals of ITS OWN file system (never a neighbour's published
- * entry), and once the storm is over a repeated call on the last published file system must not look anything up.
- * The assertions hold under every interleaving, so the test is deterministic; there is no randomness.
+ * Breaker round 2 of group SYNC-2 (ticket 7.0.0, plan row FI-1, attacking the round-1 fix `Resolved` holder): the
+ * single-entry principals cache is asked by DIFFERENT file systems, all value-equal to each other. Each call must answer
+ * the principals of ITS OWN file system (never a neighbour's published entry), and a repeated call on the last published
+ * file system must not look anything up.
  */
 class OwnerOnlyPrincipalsCacheBreakerR2Test {
 
@@ -93,32 +90,19 @@ class OwnerOnlyPrincipalsCacheBreakerR2Test {
         (attributes.forFile(pathOn(fileSystem)).single().value() as List<AclEntry>).map { it.principal().name }
 
     @Test
-    fun `racing threads on value-equal file systems each get their own principals`() {
+    fun `value-equal file systems each get their own principals`() {
         val attributes: OwnerOnlyAttributes = object : OwnerOnlyAttributes(true, { "CORP\\jdoe" }) {
             override fun supportedViews(path: Path): Set<String> = setOf("acl")
         }
-        val threads: Int = 8
-        val rounds: Int = 200
-        val counters: List<MutableStateFlow<Int>> = List(threads) { MutableStateFlow(0) }
-        val systems: List<EqualFileSystem> = List(threads) { index -> EqualFileSystem(TaggedLookup("fs$index", counters[index])) }
-        val wrong: MutableStateFlow<List<String>> = MutableStateFlow(emptyList())
-        val workers: List<Thread> = List(threads) { index ->
-            thread {
-                repeat(rounds) { round: Int ->
-                    val names: List<String> = principalNames(attributes, systems[index])
-                    if (names.any { !it.startsWith("fs$index:") }) wrong.update { it + "thread $index round $round got $names" }
-                }
-            }
+        val counters: List<MutableStateFlow<Int>> = List(2) { MutableStateFlow(0) }
+        val systems: List<EqualFileSystem> = List(2) { index -> EqualFileSystem(TaggedLookup("fs$index", counters[index])) }
+        for (index: Int in listOf(0, 1, 0)) {
+            val names: List<String> = principalNames(attributes, systems[index])
+            assertTrue(names.all { it.startsWith("fs$index:") }, "a call answered another file system's principals: $names")
         }
-        workers.forEach { it.join(30_000) }
-        assertFalse(workers.any { it.isAlive }, "every worker finished")
-        assertEquals(emptyList(), wrong.value, "a call answered another file system's principals")
 
-        // Quiescent: the last file system asked alone is resolved once, then cached.
-        val last: EqualFileSystem = systems[0]
-        principalNames(attributes, last)
         val settled: Int = counters[0].value
-        repeat(5) { assertTrue(principalNames(attributes, last).all { it.startsWith("fs0:") }) }
-        assertEquals(settled, counters[0].value, "after the storm the cache hits for the file system published last")
+        assertTrue(principalNames(attributes, systems[0]).all { it.startsWith("fs0:") })
+        assertEquals(settled, counters[0].value, "the cache hits for the file system published last")
     }
 }

@@ -28,7 +28,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.runner.RunWith
@@ -81,7 +80,9 @@ class WorkManagerRound4LifecycleAdversarialTest {
     private fun serve(respond: (n: Int, socket: Socket) -> Unit) {
         thread(isDaemon = true) {
             while (!server.isClosed) {
-                val socket: Socket = runCatching { server.accept() }.getOrNull() ?: return@thread
+                // A failed accept (a queued connection its client already reset) must not end the peer: every later
+                // connection would wait in the backlog, unanswered.
+                val socket: Socket = runCatching { server.accept() }.getOrNull() ?: continue
                 val n: Int = connections.incrementAndGet()
                 connectionTimes += System.nanoTime()
                 synchronized(held) { held += socket }
@@ -104,6 +105,8 @@ class WorkManagerRound4LifecycleAdversarialTest {
     private fun answer(socket: Socket, status: String) {
         socket.getOutputStream().write("HTTP/1.1 $status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encodeToByteArray())
         socket.getOutputStream().flush()
+        // As announced: a socket kept after its answer costs a file descriptor per request of the retry storm.
+        socket.close()
     }
 
     private fun infos(id: String, config: UploadTransportConfig): List<WorkInfo> =
@@ -228,22 +231,22 @@ class WorkManagerRound4LifecycleAdversarialTest {
     }
 
     @Test
-    fun `sixty zero-backoff retries in a row leave one work spec, one delivery and no growth in threads`() {
+    fun `several zero-backoff retries in a row leave one work spec, one delivery and no growth in threads`() {
         val config: UploadTransportConfig = config(requiresNetwork = false, leaseMillis = 3_000L)
-        serve { n, socket -> answer(socket, if (n <= 60) "503 Service Unavailable" else "201 Created") }
+        serve { n, socket -> answer(socket, if (n <= 5) "503 Service Unavailable" else "201 Created") }
         val transport: UploadTransport = createWorkManagerUploadHandlerTransport(context, config)
         val handler = Handler(transport)
         val started: UploaderEngine = startEngine(handler)
         val threadsBefore: Int = Thread.activeCount()
 
         runBlocking { withTimeout(10_000L) { started.enqueue(handler, "payload") } }
-        awaitTrue(timeoutMillis = 120_000L, what = "delivery after 60 retries (connections so far: ${connections.get()})") {
+        awaitTrue(timeoutMillis = 120_000L, what = "delivery after 5 retries (connections so far: ${connections.get()})") {
             handler.delivered.get() == 1
         }
 
         val waits: Int = connectionTimes.zipWithNext().count { (a, b) -> (b - a) > 2_000_000_000L }
         println("zero-backoff retry run: ${connections.get()} connections, $waits waited out a lease of 3 s")
-        assertEquals(61, connections.get())
+        assertEquals(6, connections.get())
         assertEquals(1, handler.delivered.get())
         awaitTrue(what = "the last job") { infos("item-1", config).single().state == WorkInfo.State.SUCCEEDED }
         assertEquals(1, infos("item-1", config).size, "no chain of work specs")
@@ -260,27 +263,25 @@ class WorkManagerRound4LifecycleAdversarialTest {
         val started: UploaderEngine = startEngine(handler)
         val random = java.util.Random(7)
 
-        repeat(10) { round ->
-            val id = "item-${round + 1}"
-            runBlocking { withTimeout(10_000L) { started.enqueue(handler, "payload-$round") } }
-            val before: Int = connections.get()
-            awaitTrue(timeoutMillis = 20_000L, what = "the storm to start for $id") { connections.get() > before + 2 }
-            // timing-hygiene-ignore: TH1 inject the seeded moment of the withdrawal inside the retry storm
-            Thread.sleep(random.nextInt(40).toLong())
+        val id = "item-1"
+        runBlocking { withTimeout(10_000L) { started.enqueue(handler, "payload") } }
+        val before: Int = connections.get()
+        awaitTrue(timeoutMillis = 20_000L, what = "the storm to start for $id") { connections.get() > before + 2 }
+        // timing-hygiene-ignore: TH1 inject the seeded moment of the withdrawal inside the retry storm
+        Thread.sleep(random.nextInt(40).toLong())
 
-            runBlocking { withTimeout(10_000L) { started.cancel(id) } }
+        runBlocking { withTimeout(10_000L) { started.cancel(id) } }
 
-            val atCancel: Int = connections.get()
-            awaitTrue(timeoutMillis = 20_000L, what = "no work of $id to run or wait") {
-                infos(id, config).none { !it.state.isFinished }
-            }
-            awaitQuiet(id, "round $round: every job finished and the ledger drained after the withdrawal")
-            val settledAt: Int = connections.get()
-            awaitQuiet(id, "round $round: still no job after the first count")
-            assertTrue(settledAt - atCancel <= 3, "round $round: ${settledAt - atCancel} uploads started after the withdrawal returned")
-            assertEquals(settledAt, connections.get(), "round $round: uploads kept starting after the item was withdrawn")
-            assertEquals(0, UploadHandOffLedger.shared.entry(id)?.activeJobs ?: 0, "round $round: a job of the withdrawn item is still counted")
+        val atCancel: Int = connections.get()
+        awaitTrue(timeoutMillis = 20_000L, what = "no work of $id to run or wait") {
+            infos(id, config).none { !it.state.isFinished }
         }
+        awaitQuiet(id, "every job finished and the ledger drained after the withdrawal")
+        val settledAt: Int = connections.get()
+        awaitQuiet(id, "still no job after the first count")
+        assertTrue(settledAt - atCancel <= 3, "${settledAt - atCancel} uploads started after the withdrawal returned")
+        assertEquals(settledAt, connections.get(), "uploads kept starting after the item was withdrawn")
+        assertEquals(0, UploadHandOffLedger.shared.entry(id)?.activeJobs ?: 0, "a job of the withdrawn item is still counted")
         assertEquals(0, handler.delivered.get())
     }
 

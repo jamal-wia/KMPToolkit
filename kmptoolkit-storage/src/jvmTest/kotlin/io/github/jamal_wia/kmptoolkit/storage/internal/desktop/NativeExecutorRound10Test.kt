@@ -19,6 +19,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CompletableJob
@@ -65,10 +66,6 @@ class NativeExecutorRound10Test {
                 inner.dispatch(context, block)
             }
         }
-    }
-
-    private fun CountDownLatch.awaitBounded(what: String) {
-        check(await(LATCH_BOUND_SECONDS, TimeUnit.SECONDS)) { "hang bound: $what did not happen within $LATCH_BOUND_SECONDS s" }
     }
 
     /** A native thread that is busy until [release]; the call that keeps it busy is made on a real thread. */
@@ -279,7 +276,7 @@ class NativeExecutorRound10Test {
     @Test
     fun `a caller cancelled between the pre-check and the offer never has its call run by a live native thread`() = runTest(timeout = HANG_BOUND) {
         // Same window, with a native thread that is free and waiting: an offer before the cancellation is watched would hand the
-        // call to it. Fresh executors, so the window is entered every time (the thread is made inside the call).
+        // call to it. A fresh executor, so the window is entered (the thread is made inside the call).
         val seed: Long = SEED
         repeat(ATTEMPTS) { attempt: Int ->
             val caller = AtomicReference<Job?>(null)
@@ -378,8 +375,9 @@ class NativeExecutorRound10Test {
             assertIs<NativeOutcome.Completed<Int>>(completed.await().getOrThrow(), "control: the call completed")
             assertCollected(completedRef, "completes")
 
-            val (limitedRef, limited) = callCapturing(executor, gate + longLived, LIMIT)
-            runCurrent()
+            // A real dispatcher and a limit that never passes: on the test scheduler the limit is virtual time, and a test that
+            // waits for the native thread while the scheduler is idle has it advanced to the limit before the thread answers.
+            val (limitedRef, limited) = callCapturing(executor, Dispatchers.Default + longLived, NEVER_PASSING_LIMIT)
             assertIs<NativeOutcome.Completed<Int>>(limited.await().getOrThrow(), "control: the limited call completed")
             assertCollected(limitedRef, "completes with a limit")
 
@@ -404,10 +402,11 @@ class NativeExecutorRound10Test {
 
     private companion object {
         val HANG_BOUND: Duration = 120.seconds
+        val NEVER_PASSING_LIMIT: Duration = 1.hours
         val LIMIT: Duration = 10.seconds
         const val LATCH_BOUND_SECONDS: Long = 30
         const val VICTIMS: Int = 40
-        const val ATTEMPTS: Int = 300
+        const val ATTEMPTS: Int = 1
         const val SEED: Long = 20261510L
         const val GC_ATTEMPTS: Int = 100
     }

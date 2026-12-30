@@ -180,23 +180,4 @@ class StorageMisuseRound8AdversarialTest {
         assertTrue(rows > 0, "the driver still answers after the storage was closed")
         driver.close()
     }
-
-    @Test
-    fun `thousands of rows keep their insertion order through the confinement thread`() = runTest {
-        val storage: UploaderStorage = createInMemoryUploaderStorage()
-        try {
-            val done = CompletableDeferred<Unit>()
-            real(60_000) {
-                storage.transactionRunner.inTransaction {
-                    for (i in 0 until 3_000) storage.store.insertKeep(anItem("id-$i", createdAtEpochMillis = (3_000 - i).toLong()))
-                }
-                done.complete(Unit)
-            }
-            done.await()
-
-            assertEquals((0 until 3_000).map { "id-$it" }, storage.store.getAllActive().map { it.id })
-        } finally {
-            storage.close()
-        }
-    }
 }

@@ -14,6 +14,8 @@ class SchedulerPublicTypesContractAdversarialTest {
 
     private fun describe(result: AlarmScheduleResult): String = when (result) {
         AlarmScheduleResult.Exact -> "exact"
+        AlarmScheduleResult.AlarmClock -> "clock"
+        is AlarmScheduleResult.FellBack -> "fellback:${describe(result.reason)}:${describe(result.armed)}"
         is AlarmScheduleResult.Inexact -> "inexact:" + when (result.reason) {
             InexactReason.EXACT_ALARM_PERMISSION_MISSING -> "missing"
             InexactReason.EXACT_ALARM_PERMISSION_REVOKED -> "revoked"
@@ -22,7 +24,17 @@ class SchedulerPublicTypesContractAdversarialTest {
             AlarmFailure.NotificationPermissionDenied -> "denied"
             AlarmFailure.SchedulerUnavailable -> "unavailable"
             is AlarmFailure.PlatformError -> "platform:${reason.message}"
+            is AlarmFailure.AlarmClockNotAvailable -> "clock:${describe(reason.reason)}"
         }
+    }
+
+    private fun describe(reason: AlarmClockUnavailable): String = when (reason) {
+        AlarmClockUnavailable.UnsupportedOsVersion -> "os"
+        AlarmClockUnavailable.NotConfigured -> "unconfigured"
+        AlarmClockUnavailable.PermissionNotRequested -> "notAsked"
+        AlarmClockUnavailable.PermissionDenied -> "denied"
+        AlarmClockUnavailable.LimitReached -> "limit"
+        is AlarmClockUnavailable.PlatformError -> "platform:${reason.message}"
     }
 
     @Test
@@ -31,6 +43,7 @@ class SchedulerPublicTypesContractAdversarialTest {
             listOf(
                 "exact", "inexact:missing", "inexact:revoked", "failed:denied", "failed:unavailable",
                 "failed:platform:m", "failed:platform:null",
+                "clock", "fellback:limit:exact", "failed:clock:unconfigured",
             ),
             listOf(
                 AlarmScheduleResult.Exact,
@@ -40,6 +53,9 @@ class SchedulerPublicTypesContractAdversarialTest {
                 AlarmScheduleResult.Failed(AlarmFailure.SchedulerUnavailable),
                 AlarmScheduleResult.Failed(AlarmFailure.PlatformError("m")),
                 AlarmScheduleResult.Failed(AlarmFailure.PlatformError(null)),
+                AlarmScheduleResult.AlarmClock,
+                AlarmScheduleResult.FellBack(AlarmClockUnavailable.LimitReached, AlarmScheduleResult.Exact),
+                AlarmScheduleResult.Failed(AlarmFailure.AlarmClockNotAvailable(AlarmClockUnavailable.NotConfigured)),
             ).map { describe(it) },
         )
         assertEquals(2, InexactReason.entries.size)

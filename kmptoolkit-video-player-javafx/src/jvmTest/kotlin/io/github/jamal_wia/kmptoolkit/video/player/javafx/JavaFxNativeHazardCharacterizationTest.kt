@@ -161,7 +161,7 @@ class JavaFxNativeHazardCharacterizationTest {
             "opt-in probes: run with -Pkmptoolkit.test.hazards=true",
             System.getProperty(HAZARDS_PROPERTY) == "true",
         )
-        assumeJavaFxMedia()
+        assumeRealVideo()
         FxThread.startToolkit()
         val clipUri: String = TestClip.copyToTempFile().toURI().toString()
 

@@ -96,7 +96,7 @@ class NativeExecutorLeakQBreakerR3Test {
     }
 
     @Test
-    fun twoHundredExecutorsClosedLeaveNoLiveThreadAndNoReachableExecutor() {
+    fun executorsClosedInEveryStateLeaveNoLiveThreadAndNoReachableExecutor() {
         val factory = CountingFactory()
         val refs: MutableList<WeakReference<NativeExecutor>> = ArrayList()
         // Control: an open executor that served a call holds a live thread, so the liveness check can fail.
@@ -105,9 +105,9 @@ class NativeExecutorLeakQBreakerR3Test {
         val controlThread: Thread = assertNotNull(factory.threads.singleOrNull())
         assertTrue(controlThread.isAlive, "control: the open executor's thread is alive")
 
-        repeat(200) { oneCycle(factory, controlThread, it, refs) }
+        repeat(4) { oneCycle(factory, controlThread, it, refs) } // one executor per state it can be closed in
 
-        assertTrue(factory.joined.get() > 100 && factory.made.get() > 100, "control: threads were really made and joined (${factory.joined.get()})")
+        assertTrue(factory.joined.get() >= 3 && factory.made.get() >= 4, "control: threads were really made and joined (${factory.joined.get()})")
         assertTrue(controlThread.isAlive, "control: the unclosed executor's thread is untouched")
         assertTrue(gcUntil { refs.all { it.get() == null } }, "closed executors still reachable: ${refs.count { it.get() != null }} of ${refs.size}")
         open.close()

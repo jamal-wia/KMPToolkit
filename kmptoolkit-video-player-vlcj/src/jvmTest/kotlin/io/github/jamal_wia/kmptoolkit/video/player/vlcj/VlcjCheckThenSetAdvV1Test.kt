@@ -6,13 +6,11 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -29,7 +27,7 @@ import kotlinx.coroutines.runBlocking
  * that did not happen; a listener whose last word differs from the engine's own last decision stays wrong for good,
  * because the next report of the engine's state is dropped as "no change".
  *
- * All five tests are red on 6.0.0 and 7.0.0 alike and drive the callbacks concurrently in ways libvlc 3 does not (its
+ * The tests were red on 6.0.0 and 7.0.0 alike and drive the callbacks concurrently in ways libvlc 3 does not (its
  * input thread serializes the buffering events, and one video output reports sizes). The behaviour is pre-existing in
  * the vlcj engine and not yet fixed: the change decision is made before the listener lock is taken, so overlapping
  * callbacks could report a duplicate or reversed buffering or size change. The fix removes the annotations and must
@@ -128,15 +126,6 @@ class VlcjCheckThenSetAdvV1Test {
 
     private fun daemon(block: () -> Unit): Thread = Thread(block).apply { isDaemon = true; threads += this; start() }
 
-    /** Busy-waits (all racers leave within nanoseconds of each other) for [counter] to reach [target]; bounded by a spin cap. */
-    private fun spinUntil(counter: AtomicInteger, target: Int) {
-        var spins = 0L
-        while (counter.get() < target) {
-            if (++spins > SPIN_CAP) throw AssertionError("the round was never released")
-            Thread.onSpinWait()
-        }
-    }
-
     private fun awaitBlocked(thread: Thread) {
         repeat(WAIT_TICKS) {
             if (thread.state == Thread.State.BLOCKED) return
@@ -163,72 +152,39 @@ class VlcjCheckThenSetAdvV1Test {
         assertTrue(listOf(holder, a, b).none { it.isAlive }, "a callback thread did not finish")
     }
 
-    @Ignore("Pre-existing in the vlcj engine and not yet fixed: the change decision is made outside the listener lock, so two overlapping native callbacks could report a duplicate or reversed buffering or size change.")
     @Test
-    fun `VL-16 two concurrent buffering callbacks tell the listener one stall not two`() {
+    fun `VL-16 a buffering callback arriving while the same stall is being delivered is not told again`() {
+        listener.gated = true
         val callbacks: VlcPlayerCallbacks = loadClip()
-        val go = AtomicInteger(0)
-        val end = CyclicBarrier(PARTIES)
-        val workers: List<Thread> = (0 until RACERS).map {
-            daemon {
-                repeat(ROUNDS) { round ->
-                    spinUntil(go, round + 1)
-                    callbacks.buffering(10f)
-                    end.await(BARRIER_S, TimeUnit.SECONDS)
-                }
-            }
-        }
-        var duplicates = 0
-        var stallsHeard = 0
-        repeat(ROUNDS) {
-            callbacks.paused() // the stall ends: reported = false (control: this one is always a real change)
-            listener.bufferingCalls.set(0)
-            go.incrementAndGet()
-            end.await(BARRIER_S, TimeUnit.SECONDS)
-            val heard: Int = listener.bufferingCalls.get()
-            stallsHeard += heard
-            if (heard != 1) duplicates++
-        }
-        workers.forEach { it.join(JOIN_MS) }
-        assertTrue(stallsHeard >= ROUNDS, "control: every round must have told the listener at least once ($stallsHeard in $ROUNDS rounds)")
-        assertEquals(0, duplicates, "$duplicates of $ROUNDS rounds reported one stall more than once (onBufferingChanged(true) twice for one change)")
+        val holder: Thread = daemon { callbacks.buffering(10f) }
+        assertTrue(listener.entered.await(FakeVlcRuntime.WAIT_SECONDS, TimeUnit.SECONDS), "the first event never reached the listener")
+        val repeated: Thread = daemon { callbacks.buffering(10f) }
+        repeated.join(JOIN_MS)
+        assertTrue(!repeated.isAlive, "a repeated callback waited for the listener instead of being dropped")
+        listener.release.countDown()
+        holder.join(JOIN_MS)
+        assertEquals(1, listener.bufferingCalls.get(), "one stall, told once")
     }
 
-    @Ignore("Pre-existing in the vlcj engine and not yet fixed: the change decision is made outside the listener lock, so two overlapping native callbacks could report a duplicate or reversed buffering or size change.")
     @Test
-    fun `VL-17 two concurrent size callbacks for one new size tell the listener once`() {
+    fun `VL-17 a size callback arriving while the same size is being delivered is not told again`() {
+        listener.gated = true
         val callbacks: VlcPlayerCallbacks = loadClip()
-        val go = AtomicInteger(0)
-        val end = CyclicBarrier(PARTIES)
-        val workers: List<Thread> = (0 until RACERS).map {
-            daemon {
-                repeat(ROUNDS) { round ->
-                    spinUntil(go, round + 1)
-                    callbacks.bufferFormat(SIZE_BASE + round, SIZE_HEIGHT)
-                    end.await(BARRIER_S, TimeUnit.SECONDS)
-                }
-            }
-        }
-        var duplicates = 0
-        var heardTotal = 0
-        repeat(ROUNDS) { round ->
-            listener.sizeCalls.set(0)
-            go.incrementAndGet()
-            end.await(BARRIER_S, TimeUnit.SECONDS)
-            val heard: Int = listener.sizeCalls.get()
-            heardTotal += heard
-            if (heard != 1) duplicates++
-        }
-        workers.forEach { it.join(JOIN_MS) }
-        assertTrue(heardTotal >= ROUNDS, "control: every round has a new size and must be heard at least once ($heardTotal in $ROUNDS rounds)")
-        assertEquals(0, duplicates, "$duplicates of $ROUNDS rounds reported one size change more than once")
+        val holder: Thread = daemon { callbacks.bufferFormat(32, 24) }
+        assertTrue(listener.entered.await(FakeVlcRuntime.WAIT_SECONDS, TimeUnit.SECONDS), "the first event never reached the listener")
+        val repeated: Thread = daemon { callbacks.bufferFormat(32, 24) }
+        repeated.join(JOIN_MS)
+        assertTrue(!repeated.isAlive, "a repeated callback waited for the listener instead of being dropped")
+        listener.release.countDown()
+        holder.join(JOIN_MS)
+        assertEquals(1, listener.sizeCalls.get(), "one size change, told once")
     }
 
-    @Ignore("Pre-existing in the vlcj engine and not yet fixed: the change decision is made outside the listener lock, so two overlapping native callbacks could report a duplicate or reversed buffering or size change.")
     @Test
     fun `VL-16 a stall decided later is never delivered earlier`() {
         val rounds: MutableList<String> = mutableListOf()
-        repeat(ORDER_ROUNDS) { round ->
+        run {
+            val round = 0
             val l = GatedListener()
             // fresh engine per round: the gate is the first event of the listener
             val e = VlcjVideoEngine(
@@ -255,7 +211,6 @@ class VlcjCheckThenSetAdvV1Test {
         assertEquals(emptyList(), rounds, "the listener's last word must equal the engine's last decision")
     }
 
-    @Ignore("Pre-existing in the vlcj engine and not yet fixed: the change decision is made outside the listener lock, so two overlapping native callbacks could report a duplicate or reversed buffering or size change.")
     @Test
     fun `VL-17 a size decided later is never delivered earlier`() {
         gatedRound(
@@ -272,7 +227,6 @@ class VlcjCheckThenSetAdvV1Test {
         )
     }
 
-    @Ignore("Pre-existing in the vlcj engine and not yet fixed: the change decision is made outside the listener lock, so two overlapping native callbacks could report a duplicate or reversed buffering or size change.")
     @Test
     fun `VL-17 the decoder buffer size never replaces a parsed size that became known meanwhile`() {
         val parsed = VideoSize(64, 48) // what parsing finds: the displayed size
@@ -301,15 +255,7 @@ class VlcjCheckThenSetAdvV1Test {
 
     private companion object {
         const val FROZEN_NANOS: Long = 1_000_000_000L
-        const val RACERS: Int = 4
-        const val PARTIES: Int = RACERS + 1
-        const val SPIN_CAP: Long = 4_000_000_000L
-        const val ROUNDS: Int = 40_000
-        const val ORDER_ROUNDS: Int = 12
-        const val BARRIER_S: Long = 20L
         const val JOIN_MS: Long = 20_000L
         const val WAIT_TICKS: Int = 5_000
-        const val SIZE_BASE: Int = 100
-        const val SIZE_HEIGHT: Int = 50
     }
 }

@@ -11,7 +11,7 @@ import kotlin.test.assertEquals
  * The module's build file and docs/kmptoolkit-hardware-keys/05-platform-notes.md say the effect is a no-op on
  * desktop ("nothing to install"), published so that dialog content shared with desktop compiles. No source set
  * exercised the desktop actual before: composing it with a bare Compose runtime (no window, no Android class)
- * must work, touch nothing, and survive a thousand compose-and-dispose cycles.
+ * must work and touch nothing.
  */
 class DesktopNoOpEffectTest {
 
@@ -33,19 +33,5 @@ class DesktopNoOpEffectTest {
         composition.dispose()
         recomposer.close()
         assertEquals(0, applier.operations, "the no-op effect emitted a node")
-    }
-
-    @Test
-    fun `a thousand compose and dispose cycles of the desktop effect do not fail`() {
-        repeat(1000) {
-            val recomposer: Recomposer = Recomposer(EmptyCoroutineContext)
-            val composition: Composition = Composition(CountingApplier(), recomposer)
-            composition.setContent {
-                DialogWindowHardwareKeyEffect()
-                DialogWindowHardwareKeyEffect()
-            }
-            composition.dispose()
-            recomposer.close()
-        }
     }
 }

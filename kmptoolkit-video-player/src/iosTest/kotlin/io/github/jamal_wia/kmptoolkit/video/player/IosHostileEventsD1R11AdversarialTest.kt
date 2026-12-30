@@ -3,8 +3,6 @@ package io.github.jamal_wia.kmptoolkit.video.player
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ref.WeakReference
-import kotlin.native.runtime.GC
-import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -33,7 +31,7 @@ import platform.Foundation.NSNotificationCenter
  *
  * Every body runs inside `runOnMainLoop` (hard 20 s bound, its own failure message).
  */
-@OptIn(ExperimentalForeignApi::class, ExperimentalNativeApi::class, NativeRuntimeApi::class, ToolkitInternalApi::class)
+@OptIn(ExperimentalForeignApi::class, ExperimentalNativeApi::class, ToolkitInternalApi::class)
 class IosHostileEventsD1R11AdversarialTest {
 
     private val movie: String by lazy { writeTestMovie("kmptoolkit-video-player-ios-r11-test") }
@@ -175,16 +173,8 @@ class IosHostileEventsD1R11AdversarialTest {
     fun `a released session leaves nothing that keeps the engine alive`() {
         val path: String = movie
         val weak: WeakReference<AvPlayerVideoEngine> = loadedAndReleasedEngineWeakly(path)
-        var collected = false
-        for (attempt: Int in 1..30) {
-            GC.collect()
-            pumpMainLoopUntil(0.05) { false }
-            if (weak.value == null) {
-                collected = true
-                break
-            }
-        }
-        assertTrue(collected, "the engine of a released session was still reachable after 30 collections: its notification observers outlive tearDown")
+        val collected: Boolean = collectGarbageUntil { weak.value == null }
+        assertTrue(collected, "the engine of a released session stayed reachable: its notification observers outlive tearDown")
         assertNull(weak.value)
     }
 }

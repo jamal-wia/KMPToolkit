@@ -32,6 +32,8 @@ import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
  * Test tasks get a short `java.io.tmpdir` on Windows when `-Pkmptoolkit.windowsTestTmpDir=<folder>`
  * is given — see [shortenWindowsTestTmpDir]; off by default. Every `-Pkmptoolkit.test.<knob>=<value>` Gradle
  * property reaches the test JVMs as a system property and is printed once per test task — see [forwardTestKnobs].
+ * Every test task replaces its worker JVM after 200 classes and ends one that runs out of memory or hangs — see
+ * [TestWorkerGuardConventionPlugin].
  *
  * Every module also gets `checkPathHygiene`, attached to `check`: a lexical scan of its sources for
  * file-separator and POSIX assumptions that break on Windows — see [registerPathHygieneCheck] and
@@ -54,12 +56,14 @@ class LibraryConventionPlugin : Plugin<Project> {
 
             shortenWindowsTestTmpDir()
             forwardTestKnobs()
+            pluginManager.apply(TestWorkerGuardConventionPlugin::class.java)
             registerPathHygieneCheck()
             registerTimingHygieneCheck()
             pluginManager.apply(SyncHygieneConventionPlugin::class.java)
 
             extensions.configure<KotlinMultiplatformExtension> {
                 explicitApi()
+                ignoreUnusedResultsInTests(this)
 
                 // The plugin creates exactly one Android target, named `android`, as it is applied;
                 // the module's own `kotlin { android { } }` block then only adds the namespace.

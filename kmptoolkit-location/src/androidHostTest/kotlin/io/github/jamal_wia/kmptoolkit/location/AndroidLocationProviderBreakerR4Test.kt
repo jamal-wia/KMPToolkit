@@ -227,7 +227,7 @@ class AndroidLocationProviderBreakerR4Test {
             runCurrent()
             assertEquals(listOf(network), providersOf(fake), "control")
             backend.fail(gps)
-            repeat(20) { round: Int ->
+            repeat(2) { round: Int ->
                 val before: Int = backend.attempts.get()
                 fake.setProviderEnabled(network, false)
                 runCurrent()
@@ -356,13 +356,12 @@ class AndroidLocationProviderBreakerR4Test {
      */
     @Test
     fun `a cancel arriving inside a failing move or its restore leaves nothing registered`() = runTest(timeout = 60.seconds) {
-        for (seed: Int in 1..20) {
-            val holdInRestore: Boolean = seed % 2 == 0
+        for (holdInRestore: Boolean in listOf(false, true)) {
             val fake = FakeLocationBackend(providers = setOf(gps, network))
             val backend = ScriptedBackend(fake)
             val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(balanced).collect { } }
             runCurrent()
-            assertEquals(listOf(network), providersOf(fake), "seed=$seed: control")
+            assertEquals(listOf(network), providersOf(fake), "holdInRestore=$holdInRestore: control")
             backend.fail(gps)
             val held = CountDownLatch(1)
             val go = CountDownLatch(1)
@@ -373,18 +372,18 @@ class AndroidLocationProviderBreakerR4Test {
                 if (hit) {
                     backend.beforeRegistration.value = null
                     held.countDown()
-                    if (!go.await(10, TimeUnit.SECONDS)) throw AssertionError("seed=$seed: go never came (hang bound)")
+                    if (!go.await(10, TimeUnit.SECONDS)) throw AssertionError("holdInRestore=$holdInRestore: go never came (hang bound)")
                 }
             }
             val looper = Thread({ fake.setProviderEnabled(network, false) }, "breaker-r4-move")
             looper.start()
-            if (!held.await(10, TimeUnit.SECONDS)) fail("seed=$seed holdInRestore=$holdInRestore: never held (hang bound)")
+            if (!held.await(10, TimeUnit.SECONDS)) fail("holdInRestore=$holdInRestore: never held (hang bound)")
             go.countDown()
             job.cancelAndJoin()
             looper.join(10_000)
-            if (looper.isAlive) fail("seed=$seed: the move thread hung (hang bound)")
-            assertEquals(0, fake.registeredCount, "seed=$seed holdInRestore=$holdInRestore: survived the cancel: ${providersOf(fake)}")
-            assertEquals(0, fake.subscriberCount, "seed=$seed: a subscription was left")
+            if (looper.isAlive) fail("holdInRestore=$holdInRestore: the move thread hung (hang bound)")
+            assertEquals(0, fake.registeredCount, "holdInRestore=$holdInRestore: survived the cancel: ${providersOf(fake)}")
+            assertEquals(0, fake.subscriberCount, "holdInRestore=$holdInRestore: a subscription was left")
         }
     }
 

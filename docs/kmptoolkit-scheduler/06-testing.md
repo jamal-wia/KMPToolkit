@@ -52,11 +52,14 @@ fun `a downgraded alarm is surfaced to the user`() = runTest {
 
 | Member | Meaning |
 |---|---|
-| `resultFor: (ScheduledAlarm) -> AlarmScheduleResult` | Decides what `schedule` returns. Assignable mid-test, so one instance can succeed for some alarms and fail for others. Defaults to `Exact`. |
+| `resultFor: (ScheduledAlarm) -> AlarmScheduleResult` | Decides what `schedule` returns. Assignable mid-test, so one instance can succeed for some alarms and fail for others. By default every alarm succeeds as asked: `AlarmClock` for `AlarmDelivery.AlarmClock`, `Exact` otherwise. |
 | `armed: List<ScheduledAlarm>` | Currently armed alarms, in the order their ids were first scheduled. |
 | `scheduleCalls: List<ScheduledAlarm>` | Every `schedule` call in order, including replacements and failures, each as it was at the call. |
 | `cancelledIds: List<String>` | Every id passed to `cancel` / `cancelAll`, including ids that were never armed. |
 | `clear()` | Drops recordings and armed alarms; leaves `resultFor` alone. |
+
+The alarm-clock answers are scripted the same way, for example
+`resultFor = { AlarmScheduleResult.FellBack(AlarmClockUnavailable.PermissionDenied, AlarmScheduleResult.Exact) }`.
 
 It mirrors the real schedulers where it matters: scheduling an id that is already armed **replaces**
 it, and an alarm whose result is `Failed` is **not** armed — it appears in `scheduleCalls` only.
@@ -108,7 +111,8 @@ For reference when judging whether a behavior is already guaranteed:
   the derived and configured intent scheme, the intent round trip, and receiver dispatch for a
   matching type, an unknown type, an unregistered process, and an unrelated intent.
 
-- **`iosTest`** — the 64-pending-request pre-check of the iOS scheduler against a fake notification
+- **`iosTest`** — the alarm-clock seam against a fake engine and center (every unavailable reason with both fallbacks,
+  one id never armed twice, cancellation and a concurrent cancel); the 64-pending-request pre-check of the iOS scheduler against a fake notification
   center: below the cap, a new request at the cap refused, re-scheduling a pending id at the cap
   accepted, a cancel freeing room, and concurrent requests (also across scheduler instances) at 63
   pending admitting exactly one; an exception from inside the critical section (a throwing

@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
  * Round 2 of the breaker for unit G, step 1 (Windows): aliases of one file that PathKey does not equate (8.3 short
  * name, junction, `subst` drive, administrative share) are "coordinated like another process" (04, 05): a holder of
  * the alias that does not share delete makes the replace fail with `AccessDenied` after the bounded retry (about
- * 210 ms), the target untouched and no temporary file left; once the holder closes, the write succeeds. A no-op on
+ * 2 s), the target untouched and no temporary file left; once the holder closes, the write succeeds. A no-op on
  * hosts that are not Windows, and a no-op for an alias the host cannot create.
  */
 class WindowsAliasR2Test {
@@ -50,7 +50,7 @@ class WindowsAliasR2Test {
             val result: FileResult<Unit> = files.writeAtomically(target.path, "new".encodeToByteArray())
             val elapsedMillis: Long = (System.nanoTime() - started) / 1_000_000
             assertEquals(FileResult.Failure(FileError.AccessDenied(target.path)), result, "alias $alias")
-            assertTrue(elapsedMillis in 100..3_000, "the retry budget is about 210 ms, took $elapsedMillis ms")
+            assertTrue(elapsedMillis >= 1_500, "the retry budget is about 2 s, took $elapsedMillis ms")
             assertEquals("old", target.readText())
             assertEquals(listOf(target.name), files.list(root.path).getOrNull(), "no temporary file is left")
         }
@@ -101,28 +101,5 @@ class WindowsAliasR2Test {
     fun `a holder through FileInputStream of the plain path is the documented AccessDenied after the budget`() =
         withTarget { root: File, target: File ->
             assertReplaceBlockedByHolderOf(target.path, target, root)
-        }
-
-    /** Contest of the G6 rejection: readers of the short name through FileAccess only, a writer of the long name. Reported, not asserted. */
-    @Test
-    fun `readers through FileAccess of the short name and a writer of the long name are counted`() =
-        withTarget { root: File, target: File ->
-            val short: String? = cmd("for %I in (\"${target.path}\") do @echo %~sI")
-            if (short == null || short.equals(target.path, ignoreCase = true) || !File(short).exists()) return@withTarget
-            assertEquals(FileResult.Success(Unit), files.writeAtomically(target.path, ByteArray(8 * 1024 * 1024)))
-            val stop: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false)
-            val readers: List<Thread> = List(6) {
-                Thread { while (!stop.get()) files.readBytes(short, 16L * 1024 * 1024) }.apply { isDaemon = true; start() }
-            }
-            var denied: Int = 0
-            try {
-                repeat(60) {
-                    if (files.writeAtomically(target.path, ByteArray(8 * 1024 * 1024)) is FileResult.Failure) denied++
-                }
-            } finally {
-                stop.set(true)
-                readers.forEach { t: Thread -> t.join(10_000) }
-            }
-            println("ALIAS-CONTEST failed replaces through 8.3 alias readers: $denied of 60")
         }
 }

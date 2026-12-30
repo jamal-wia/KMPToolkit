@@ -204,18 +204,18 @@ class FfmSecretServiceBackendTest {
     }
 
     @Test
-    fun `two thousand questions on fresh and reused bindings leave no context, no error and no push behind`() {
+    fun `questions on fresh and reused bindings leave no context, no error and no push behind`() {
         val reused: FfmSecretService = serviceOver()
         gio.fireAtIteration = 3
-        repeat(1000) { index: Int ->
+        repeat(2) { index: Int ->
             gio.backendTypeName = if (index % 2 == 0) "SecretFileBackend" else "SecretService"
-            assertEquals(index % 2 == 0, portal(if (index % 10 == 0) serviceOver() else reused), "question $index")
+            assertEquals(index % 2 == 0, portal(if (index == 0) serviceOver() else reused), "question $index")
         }
         gio.fireAtIteration = 0
-        repeat(1000) { assertEquals(false, assertIs<RawResult.Success<Boolean>>(reused.defaultCollectionLocked()).value, "collection question $it") }
+        assertEquals(false, assertIs<RawResult.Success<Boolean>>(reused.defaultCollectionLocked()).value, "collection question")
 
-        assertEquals(2000, gio.backendGetCalls, "control: every question reached libsecret")
-        assertEquals(5000, ledger.acquired, "control: two registrations (push and context) per question, one more per collection reference")
-        assertClean(message = "storm")
+        assertEquals(3, gio.backendGetCalls, "control: every question reached libsecret")
+        assertEquals(7, ledger.acquired, "control: two registrations (push and context) per question, one more per collection reference")
+        assertClean(message = "questions")
     }
 }

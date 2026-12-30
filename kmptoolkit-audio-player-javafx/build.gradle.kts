@@ -108,17 +108,14 @@ val testPackage: String = "io.github.jamal_wia.kmptoolkit.audio.player.javafx"
 
 val realMediaClasses: List<String> = listOf(
     "JavaFxAudioPlaybackRealMediaTest",
-    "JavaFxAudioChurnRealMediaTest",
+    "JavaFxAudioPrepareUnloadRealMediaTest",
     "JavaFxAudioLoadTimeoutRealMediaTest",
     "JavaFxAudioFakeVersusRealMediaTest",
     "JavaFxAudioRealMediaBreakerR1Test",
-    "JavaFxAudioSpeedResumeRealMediaAdvRm1Test",
     "JavaFxAudioEffectiveSpeedRealMediaAdvRm1Test",
     "JavaFxAudioEndOfTrackRealMediaAdvRm1Test",
     "JavaFxAudioLifecycleRealMediaAdvRm1Test",
     "JavaFxAudioProcessExitRealMediaAdvRm1Test",
-    "JavaFxAudioSpeedHoldRateRealMediaAdvRm1Test",
-    "JavaFxAudioMixedChurnRealMediaAdvRm1Test",
 ).map { "$testPackage.$it" }
 
 /**

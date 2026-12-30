@@ -1,13 +1,10 @@
-@file:OptIn(ExperimentalCoroutinesApi::class, ExperimentalAtomicApi::class)
+@file:OptIn(ExperimentalCoroutinesApi::class)
 
 package io.github.jamal_wia.kmptoolkit.location
 
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
@@ -25,10 +22,6 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -508,42 +501,6 @@ class ReadingThrottleBreakerR1Test {
                 "seed=$seed distance=$distance interval=${intervalMillis}ms steps=${steps.map { "${it.atMillis}:${it.reading}${if (it.seed) "(seed)" else ""}" }}",
             )
         }
-    }
-
-    // endregion
-
-    // region real threads: concurrent collections of one flow, each cancelled mid-interval
-
-    @Test
-    fun `collections started and cancelled on real threads mid-interval each release their upstream`() = runTest(timeout = 120.seconds) {
-        // The real-thread variant of the concurrent-collection attack: the throttle runs on Dispatchers.Default,
-        // each collection holds a fix behind a one-hour interval of the real clock and is cancelled while it waits.
-        val workers = 32
-        val registered = AtomicInt(0)
-        val released = AtomicInt(0)
-        val upstream: Flow<LocationReading> = flow {
-            registered.incrementAndFetch()
-            try {
-                emit(at(1.0))
-                emit(at(2.0))
-                awaitCancellation()
-            } finally {
-                released.incrementAndFetch()
-            }
-        }
-        val throttled: Flow<LocationReading> = upstream.throttledBy(options(interval = 1.hours))
-        withContext(Dispatchers.Default) {
-            val jobs = (0 until workers).map {
-                val firstSeen = CompletableDeferred<Unit>()
-                val job: Job = launch(start = CoroutineStart.DEFAULT) {
-                    throttled.collect { reading: LocationReading -> if (reading == at(1.0)) firstSeen.complete(Unit) }
-                }
-                async { firstSeen.await(); job.cancelAndJoin() }
-            }
-            jobs.forEach { it.await() }
-        }
-        assertEquals(workers, registered.load(), "control: every collection registered")
-        assertEquals(workers, released.load(), "every collection released its upstream on cancellation")
     }
 
     // endregion

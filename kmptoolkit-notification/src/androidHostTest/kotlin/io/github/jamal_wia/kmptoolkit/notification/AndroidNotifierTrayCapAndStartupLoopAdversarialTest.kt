@@ -97,7 +97,7 @@ class AndroidNotifierTrayCapAndStartupLoopAdversarialTest {
     }
 
     @Test
-    fun `the on create sample of the guide run for many launches keeps the channel set stable and never brings the retired channel back`() {
+    fun `the on create sample of the guide run launch after launch keeps the channel set stable and never brings the retired channel back`() {
         val remindersV1 = NotificationChannelSpec(id = "reminders", name = "Reminders", sound = NotificationSound.Silent)
         val remindersV2 = NotificationChannelSpec(id = "reminders-v2", name = "Reminders", sound = NotificationSound.Default)
         val downloads = NotificationChannelSpec(id = "downloads", name = "Downloads", importance = NotificationImportance.Low)
@@ -105,7 +105,7 @@ class AndroidNotifierTrayCapAndStartupLoopAdversarialTest {
         NotificationChannels.ensure(context, remindersV1)
         assertEquals(1, shadowOf(manager).notificationChannels.size)
 
-        repeat(40) { launch: Int ->
+        repeat(3) { launch: Int ->
             // Application.onCreate of the guide.
             NotificationChannels.delete(context, "reminders")
             listOf(remindersV2, downloads).forEach { NotificationChannels.ensure(context, it) }

@@ -80,7 +80,8 @@ internal class PictureModel(
         tick++
         val dueNanos: Long = pulseStartNanos + Math.round(tick * pulsePeriodNanos)
         // The half nanosecond keeps the host's truncation of the millisecond delay from losing one nanosecond.
-        val delayMs: Double = (dueNanos - player.host.nanoTime() + 0.5) / NANOS_PER_MILLI
+        // A pulse the FX thread was too busy for fires at once.
+        val delayMs: Double = ((dueNanos - player.host.nanoTime() + 0.5) / NANOS_PER_MILLI).coerceAtLeast(0.0)
         // Exact, not jittered: a pulse is the instant a jittered `after` is rounded to, and its grid is nominal.
         player.host.afterExact(delayMs) {
             if (forGeneration == generation) {

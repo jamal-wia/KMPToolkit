@@ -62,6 +62,7 @@ Nothing moves on its own — there is no wall clock inside.
 | `advancePositionTo(ms)` / `advancePositionBy(ms)` | Move the playhead, as playback would between polls. `advancePositionBy` stops at a known duration and saturates instead of wrapping around. |
 | `var bufferedPositionMs` | Set what the next poll reads as buffered. |
 | `completePlayback()` | Play to the end: `Completed` — or, when the player asked for looping, back to `0` with no completion, like a real engine. The playhead moves to `durationMs` when that is known; on an unknown length (`0`) it stays where it is, as on the real engines. |
+| `var startRefusal: PlaybackRefusedException?` | While set, `play()` does not start: the player ends `Paused` with it in `playRefusalFlow`. Set back to `null` to let the next one start. *Since 8.0.0.* |
 | `failPlayback(cause)` | Fail after a successful load — a stream that dies mid-video. |
 | `reportBuffering(isBuffering)` | Stall or resume. |
 | `reportVideoSize(size)` | Report or change the picture size (`null`: no picture). |
@@ -151,9 +152,9 @@ A component that borrows a long-lived player should `unload()` it instead; the f
 apart — an unload frees the engine (`releaseCount` goes up) but neither disposes it (`disposeCount`
 stays `0`) nor detaches the listener (`hasListener` stays `true`), and the next `prepare` works.
 
-## What is not covered by these tests
+## What the fake replaces
 
-The fake substitutes the platform, so nothing below it is exercised: Media3's and `AVPlayer`'s own
+The fake substitutes the platform, and everything below it: Media3's and `AVPlayer`'s own
 behavior, codecs, HLS parsing, asset resolution, cleartext policy, what the surface draws.
 
 `VideoPlayerStaleCompletionRestartTest` pins the other half of the stale-completion rule: a completion
@@ -171,4 +172,4 @@ A playback failure *after* a successful load is covered there too: a `FakeRender
 throws an `ExoPlaybackException` once told to, installed through `TestExoPlayerBuilder.setRenderers`,
 makes Media3's test player report a real `onPlayerError` on the looper (`Media3MidPlaybackFailureR8AdversarialTest`:
 one engine failure carrying the original `PlaybackException`, and the player ending in `Error` with it).
-What they cannot cover without a device: real decoding, and a real network stream and HLS end to end.
+Check real decoding, and a real network stream and HLS end to end, on a device.

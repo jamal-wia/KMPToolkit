@@ -71,6 +71,10 @@ dependencies {
         implementation(project(":kmptoolkit-systembars"))
     }
 
+    // The Audio Lab screen (and, through it, the recorder, the player and files), from the same source as the modules
+    // above: see sample/shared/build.gradle.kts.
+    implementation(project(":sample:shared"))
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

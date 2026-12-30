@@ -128,7 +128,8 @@ internal object VlcMediaResolver {
         if (path.isBlank()) throw FileNotFoundException("VideoSource.File path is blank")
         val file = File(path)
         if (!file.isFile) throw FileNotFoundException("No such file: $path")
-        if (!file.canRead()) throw FileNotFoundException("File is not readable: $path")
+        // Not File.canRead(): on Windows it ignores the access control list and says yes to a file nobody may open.
+        if (!Files.isReadable(file.toPath())) throw FileNotFoundException("File is not readable: $path")
         return ResolvedMedia(file.absolutePath, emptyList(), isLocal = true, temporaryFile = null)
     }
 
@@ -140,6 +141,12 @@ internal object VlcMediaResolver {
     private fun resolveAsset(path: String, classLoader: ClassLoader): ResolvedMedia {
         val resourcePath: String = path.trimStart('/')
         if (resourcePath.isBlank()) throw FileNotFoundException("VideoSource.Asset path is blank")
+        // Class-path names are separated by '/' only. A Windows class loader reading a directory would take a
+        // backslash as a separator too and resolve a name that no other host finds.
+        // path-hygiene-ignore: PH1 a host fact about class loaders: only a Windows one reads a backslash as a separator
+        if (File.separatorChar == '\\' && File.separatorChar in resourcePath) {
+            throw FileNotFoundException("No classpath resource: $resourcePath")
+        }
         val url: URL = classLoader.getResource(resourcePath)
             ?: throw FileNotFoundException("No classpath resource: $resourcePath")
         if (url.protocol == "file") {

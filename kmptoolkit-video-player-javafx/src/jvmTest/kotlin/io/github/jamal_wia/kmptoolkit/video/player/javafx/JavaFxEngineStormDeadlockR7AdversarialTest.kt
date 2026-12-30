@@ -33,8 +33,8 @@ class JavaFxEngineStormDeadlockR7AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
         previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        assumeJavaFxMedia()
         Thread.setDefaultUncaughtExceptionHandler { t, e -> uncaught += "${t.name}: $e" }
     }
 
@@ -140,7 +140,7 @@ class JavaFxEngineStormDeadlockR7AdversarialTest {
         assertEquals(emptyList(), stray, "exceptions that no listener of mine threw")
 
         // And the engine is still good for a plain load and play.
-        val fresh = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val fresh = realMediaEngine(readyTimeoutMs = 15_000L)
         val completed = AtomicBoolean(false)
         fresh.setListener(object : VideoPlaybackEngineListener {
             override fun onCompleted() { completed.set(true) }
@@ -149,7 +149,7 @@ class JavaFxEngineStormDeadlockR7AdversarialTest {
             override fun onVideoSizeChanged(size: VideoSize?) = Unit
         })
         try {
-            runBlocking { withTimeout(20_000L) { fresh.load(VideoSource.Asset(TestClip.ASSET)) } }
+            runBlocking { withTimeout(20_000L) { fresh.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
             fresh.setSpeed(4f)
             fresh.start()
             awaitTrue(timeoutMs = 10_000L, message = { "a fresh engine never completed after the storm" }) { completed.get() }

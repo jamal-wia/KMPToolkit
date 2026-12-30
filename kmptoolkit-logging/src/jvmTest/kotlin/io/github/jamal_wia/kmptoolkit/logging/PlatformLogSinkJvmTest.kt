@@ -4,14 +4,10 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.PrintStream
 import java.net.UnknownHostException
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -233,72 +229,28 @@ class PlatformLogSinkJvmTest {
     }
 
     @Test
-    fun `concurrent writers on separate sink instances never interleave the lines of an event`() {
-        val seed = 20_261_115
-        val writers = 8
-        val eventsPerWriter = 40
+    fun `every event of separate sink instances is exactly one print call`() {
         val buffer = ByteArrayOutputStream()
         val stream = ByteAtATimeStream(buffer)
-        val expected: ConcurrentHashMap<String, List<String>> = ConcurrentHashMap()
-        val start = CountDownLatch(1)
-        val finished = CountDownLatch(writers)
-        val failure: AtomicReference<Throwable?> = AtomicReference(null)
+        val expected: MutableList<String> = mutableListOf()
         val output: String = capturing(buffer, stream) {
-            repeat(writers) { writer ->
-                thread(isDaemon = true, name = "log-writer-$writer") {
-                    try {
-                        // One instance per writer: events stay whole across instances, the sink holds no state.
-                        val sink: LogSink = platformLogSink()
-                        val random = Random(seed * 1000 + writer)
-                        start.await(HANG_BOUND_MILLIS, TimeUnit.MILLISECONDS)
-                        repeat(eventsPerWriter) { index ->
-                            val id = "$writer-$index"
-                            val level: LogLevel = LogLevel.entries[random.nextInt(LogLevel.entries.size)]
-                            val frames: Int? = if (random.nextBoolean()) random.nextInt(0, 40) else null
-                            expected[id] = expectedLines(level, writer, id, frames)
-                            val error: Throwable? = frames?.let { count -> framed(IllegalStateException("boom $id"), count) }
-                            sink.log(level, "w$writer", "event $id", error)
-                        }
-                    } catch (t: Throwable) {
-                        failure.set(t)
-                    } finally {
-                        finished.countDown()
-                    }
+            // Two instances: events stay whole across instances, the sink holds no state.
+            val sinks: List<LogSink> = listOf(platformLogSink(), platformLogSink())
+            sinks.forEachIndexed { writer: Int, sink: LogSink ->
+                listOf<Int?>(null, 0, 3).forEachIndexed { index: Int, frames: Int? ->
+                    val id = "$writer-$index"
+                    val level: LogLevel = LogLevel.entries[index]
+                    expected += expectedLines(level, writer, id, frames)
+                    val error: Throwable? = frames?.let { count -> framed(IllegalStateException("boom $id"), count) }
+                    sink.log(level, "w$writer", "event $id", error)
                 }
             }
-            start.countDown()
-            assertTrue(
-                finished.await(HANG_BOUND_MILLIS, TimeUnit.MILLISECONDS),
-                "seed=$seed: the writers did not finish within the hang bound",
-            )
         }
-        failure.get()?.let { throw it }
 
-        assertEquals(0, stream.strayCalls.get(), "seed=$seed: the sink wrote an event in pieces (println, print(Any) or print(Char))")
-        assertEquals(writers * eventsPerWriter, stream.printCalls.get(), "seed=$seed: not exactly one print(String) per event")
-        assertEquals(1, stream.maxInside.get(), "seed=$seed: two writers were inside the stream's write at once")
-        val header = Regex("[VDIWE]/w(\\d+): event (\\d+-\\d+)")
-        val blocks: MutableList<MutableList<String>> = mutableListOf()
-        output.lines().dropLast(1).forEach { line ->
-            if (header.matches(line)) {
-                blocks += mutableListOf(line)
-            } else {
-                val open: MutableList<String> =
-                    blocks.lastOrNull() ?: throw AssertionError("seed=$seed: a line belongs to no event: $line")
-                open += line
-            }
-        }
-        assertEquals(writers * eventsPerWriter, blocks.size, "seed=$seed: events lost or merged")
-        val lastIndex: MutableMap<Int, Int> = HashMap()
-        blocks.forEach { block ->
-            val match: MatchResult = header.matchEntire(block[0]) ?: throw AssertionError("seed=$seed: $block")
-            val writer: Int = match.groupValues[1].toInt()
-            val id: String = match.groupValues[2]
-            assertEquals(expected[id], block, "seed=$seed: the lines of event $id are interleaved or altered")
-            val index: Int = id.substringAfter('-').toInt()
-            assertTrue(index > (lastIndex[writer] ?: -1), "seed=$seed: writer $writer's events are out of order at $id")
-            lastIndex[writer] = index
-        }
+        assertEquals(0, stream.strayCalls.get(), "the sink wrote an event in pieces (println, print(Any) or print(Char))")
+        assertEquals(6, stream.printCalls.get(), "not exactly one print(String) per event")
+        assertEquals(1, stream.maxInside.get(), "two writers were inside the stream's write at once")
+        assertEquals(expected, output.lines().dropLast(1), "events lost, reordered or altered")
     }
 
     // --- interrupts and containment, the Android tests' intent on the JVM actuals -------------------

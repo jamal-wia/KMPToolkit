@@ -22,8 +22,8 @@ private const val MILLIS_PER_SECOND: Long = 1000L
 
 /**
  * [FileSystemOps] for Android API 24-25, where java.nio.file does not exist: `android.system.Os` for everything
- * that needs a descriptor or an exact errno, `java.io.File` for the free-space query. A device check is an owner
- * item: `Os` is a stub under Robolectric (the spike of the T1 report), so no host test can run this class.
+ * that needs a descriptor or an exact errno, `java.io.File` for the free-space query. Check this class on an
+ * API 24-25 device: `Os` is a stub under Robolectric (the spike of the T1 report).
  */
 @OptIn(ToolkitInternalApi::class)
 internal class LegacyAndroidFileSystemOps : FileSystemOps {
@@ -70,6 +70,11 @@ internal class LegacyAndroidFileSystemOps : FileSystemOps {
     override fun createNew(path: String, protection: FileProtection, ownerOnly: Boolean): WritableFile {
         val descriptor: FileDescriptor =
             os(path) { Os.open(path, OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_WRONLY, FILE_MODE) }
+        return OsWritableFile(descriptor, path)
+    }
+
+    override fun openForWrite(path: String): WritableFile {
+        val descriptor: FileDescriptor = os(path) { Os.open(path, OsConstants.O_WRONLY, 0) }
         return OsWritableFile(descriptor, path)
     }
 
@@ -153,6 +158,15 @@ private class OsWritableFile(private val descriptor: FileDescriptor, private val
             done += os(path) { Os.write(descriptor, bytes, offset + done, length - done) }
         }
     }
+
+    override fun writeAt(position: Long, bytes: ByteArray, offset: Int, length: Int) {
+        var done: Int = 0
+        while (done < length) {
+            done += os(path) { Os.pwrite(descriptor, bytes, offset + done, length - done, position + done) }
+        }
+    }
+
+    override fun size(): Long = os(path) { Os.fstat(descriptor).st_size }
 
     override fun sync(full: Boolean) {
         os(path) { Os.fsync(descriptor) }

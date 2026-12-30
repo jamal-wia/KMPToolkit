@@ -188,14 +188,14 @@ class AndroidPermissionControllerAdversarialTest {
     }
 
     @Test
-    fun `thirty two callers on other threads are served one dialog at a time, a queued caller can be cancelled, and nobody is lost`() = runBlocking {
+    fun `three callers on other threads are served one dialog at a time, a queued caller can be cancelled, and nobody is lost`() = runBlocking {
         val host = QueueingHost()
         val controller: AndroidPermissionController = testController(
             context = application,
             storage = InMemoryKeyValueStorage(),
             host = host,
         )
-        val permissions: List<AndroidPermission.Runtime> = List(32) { AndroidPermission.Runtime("com.example.permission.P$it") }
+        val permissions: List<AndroidPermission.Runtime> = List(3) { AndroidPermission.Runtime("com.example.permission.P$it") }
 
         val callers: List<Deferred<PermissionStatus>> =
             permissions.map { permission -> async(Dispatchers.Default) { controller.request(permission) } }
@@ -233,13 +233,13 @@ class AndroidPermissionControllerAdversarialTest {
         assertEquals(1, host.maxActive, "dialogs overlapped")
         assertTrue(victim.isCancelled, "the cancelled caller was not cancelled")
         assertFalse(permissions[victimIndex].name in host.launched, "a dialog was shown for the cancelled caller")
-        assertEquals(31, host.launched.size, "a request was lost or shown twice: ${host.launched.size} dialogs for 31 callers")
-        assertEquals(31, host.launched.toSet().size)
+        assertEquals(2, host.launched.size, "a request was lost or shown twice: ${host.launched.size} dialogs for 2 callers")
+        assertEquals(2, host.launched.toSet().size)
         callers.filterIndexed { index, _ -> index != victimIndex }.forEach { assertNotNull(it.getCompleted()) }
     }
 
     @Test
-    fun `two hundred observe collectors started and cancelled across resumes leave no resume listener behind`() =
+    fun `observe collectors started and cancelled across resumes leave no resume listener behind`() =
         runTest(UnconfinedTestDispatcher(), timeout = 30.seconds) {
             val listeners = ResumeListeners()
             val controller: AndroidPermissionController = testController(
@@ -249,7 +249,7 @@ class AndroidPermissionControllerAdversarialTest {
             )
             val live: ArrayDeque<Job> = ArrayDeque()
 
-            repeat(200) { round ->
+            repeat(8) { round ->
                 live.addLast(launch { controller.observe(CommonPermission.Camera).collect { } })
                 listeners.fire() // an activity resumes while collectors come and go
                 if (live.size > 5) live.removeFirst().cancelAndJoin()

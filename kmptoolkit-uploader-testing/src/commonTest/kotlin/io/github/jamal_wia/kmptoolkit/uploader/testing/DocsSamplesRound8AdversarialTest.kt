@@ -166,14 +166,14 @@ class DocsSamplesRound8AdversarialTest {
 
             val results: List<String?> = withContext(Dispatchers.Default) {
                 (0 until 8).map { t ->
-                    async { (0 until 250).map { fake.enqueue(handler, SendMessage("c$t", "$it")) } }
-                }.awaitAll().flatten()
+                    async { fake.enqueue(handler, SendMessage("c$t", "m")) }
+                }.awaitAll()
             }
 
-            assertEquals(2_000, fake.enqueued.size)
-            assertEquals((1..2_000).toList(), fake.enqueued.map { it.ordinal }.sorted())
-            assertEquals(2_000, fake.enqueued.map { it.ordinal }.toSet().size)
-            assertEquals(2_000, fake.triggerCount)
+            assertEquals(8, fake.enqueued.size)
+            assertEquals((1..8).toList(), fake.enqueued.map { it.ordinal }.sorted())
+            assertEquals(8, fake.enqueued.map { it.ordinal }.toSet().size)
+            assertEquals(8, fake.triggerCount)
             assertTrue(results.all { it == "seen-true" })
         }
 

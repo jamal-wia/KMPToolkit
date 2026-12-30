@@ -46,7 +46,7 @@ class ApiReferenceIdsAndStatusDocsRound10Test {
         val real: Map<String, String> = CommonPermission.entries.associate { it::class.simpleName!! to it.id }
 
         assertEquals(real, documented)
-        assertEquals(15, CommonPermission.entries.size)
+        assertEquals(16, CommonPermission.entries.size)
         assertEquals(CommonPermission.entries.size, CommonPermission.entries.map { it.id }.toSet().size)
     }
 

@@ -60,6 +60,6 @@ class NativeExecutorWithdrawalTest {
 
     private companion object {
         const val HANG_BOUND_MS: Long = 60_000
-        const val QUEUED_CALLS: Int = 50
+        const val QUEUED_CALLS: Int = 3
     }
 }

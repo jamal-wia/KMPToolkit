@@ -2,10 +2,19 @@ package io.github.jamal_wia.kmptoolkit.permission
 
 import android.Manifest
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationChannelGroup
+import android.app.NotificationManager
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.nfc.NfcAdapter
+import io.github.jamal_wia.kmptoolkit.activity.SystemScreenKind
+import io.github.jamal_wia.kmptoolkit.activity.SystemScreenRequest
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.permission.FidelityScenarios.runAll
+import io.github.jamal_wia.kmptoolkit.permission.testing.FakePermissionController
 import io.github.jamal_wia.kmptoolkit.storage.testing.InMemoryKeyValueStorage
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,15 +23,36 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNfcAdapter
+import org.robolectric.util.ReflectionHelpers
 
 /** The real Android controller as a [FidelityWorld]: dialogs go through a host the test holds up and answers. */
-class AndroidWorld(private val app: Application) : FidelityWorld {
+class AndroidWorld(private val app: Application) : ChannelWorld {
+
+    override fun channelSwitches(channel: CommonPermission.NotificationChannel, channelOn: Boolean, groupOn: Boolean) {
+        val manager: NotificationManager = app.getSystemService(NotificationManager::class.java)
+        val group = NotificationChannelGroup("shop", "Shop")
+        ReflectionHelpers.callInstanceMethod<Any>(
+            group,
+            "setBlocked",
+            ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, !groupOn),
+        )
+        manager.createNotificationChannelGroup(group)
+        if (manager.getNotificationChannel(channel.channelId) == null) {
+            val created = NotificationChannel(channel.channelId, "Orders", NotificationManager.IMPORTANCE_DEFAULT)
+            created.group = "shop"
+            manager.createNotificationChannel(created)
+        }
+        // What the user's switch does: the app cannot change an existing channel by creating it again.
+        manager.getNotificationChannel(channel.channelId).importance =
+            if (channelOn) NotificationManager.IMPORTANCE_DEFAULT else NotificationManager.IMPORTANCE_NONE
+    }
 
     private val answers: MutableMap<String, Boolean> = mutableMapOf()
     private val pending: MutableList<Pair<List<String>, (Map<String, Boolean>) -> Unit>> = mutableListOf()
     private var holding: Boolean = false
     private var canOpen: Boolean = true
-    private val screens: MutableList<Any> = mutableListOf()
+    private val screens: MutableList<SystemScreenRequest> = mutableListOf()
     private val resumes: ResumeListeners = ResumeListeners()
     val host: RecordingHost = object : RecordingHost() {
         override fun launch(androidPermissions: List<String>, onResult: (Map<String, Boolean>) -> Unit): Boolean {
@@ -43,6 +73,16 @@ class AndroidWorld(private val app: Application) : FidelityWorld {
         isRevokedByPolicy = { revoked },
         declaredPermissions = { declared },
     )
+
+    init {
+        // Robolectric starts with no hardware at all.
+        cameraPresent(true)
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LOCATION, true)
+        locationService(true)
+        // NFC is the manifest's and the device's: declared, present and switched on.
+        shadowOf(app).grantPermissions(Manifest.permission.NFC)
+        nfcReaderPresent(true)
+    }
 
     override val supported: Set<PreState> = PreState.entries.toSet()
 
@@ -105,8 +145,31 @@ class AndroidWorld(private val app: Application) : FidelityWorld {
 
     override val settingsOpened: Int get() = screens.size
 
+    /** Which screens the controller asked for, oldest first. */
+    val screenKinds: List<SystemScreenKind> get() = screens.map { it.kind }
+
     override fun grantInSettings(permission: Permission) {
-        shadowOf(app).grantPermissions(string(permission))
+        if (permission is CommonPermission.NotificationChannel) {
+            shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (permission == CommonPermission.Location) {
+            shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        } else {
+            shadowOf(app).grantPermissions(string(permission))
+        }
+    }
+
+    override fun locationService(on: Boolean) {
+        shadowOf(app.getSystemService(LocationManager::class.java)).setLocationEnabled(on)
+    }
+
+    override fun cameraPresent(present: Boolean) {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, present)
+    }
+
+    override fun nfcReaderPresent(present: Boolean) {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_NFC, present)
+        ShadowNfcAdapter.setNfcHardwareExists(true)
+        shadowOf(NfcAdapter.getDefaultAdapter(app)).setEnabled(true)
     }
 
     override fun returnToApp() {
@@ -167,9 +230,101 @@ class FakeFidelityAndroidRound10Test {
                         assertEquals(real.take(3), fake.take(3), "$state fake")
                     } else {
                         assertEquals(fake.filterNot { it.startsWith("dialogsShown") }, real.filterNot { it.startsWith("dialogsShown") }, "$state")
-                        assertEquals("dialogsShown:0", real.last { it.startsWith("dialogsShown") }, "$state: a dialog for a state that shows none")
+                        // A permanent refusal is still launched, once per call: "Ask every time" reads the same.
+                        val launched: Int = if (state == PreState.PermanentlyDenied) 2 else 0
+                        assertEquals("dialogsShown:$launched", real.last { it.startsWith("dialogsShown") }, "$state: launches")
                     }
                 }
+            }
+        }
+    }
+
+    private fun denyAll() {
+        shadowOf(app).denyPermissions(
+            Manifest.permission.CAMERA,
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+    }
+
+    @Test
+    fun `availability, surfaces and service settings read the same on the real Android controller and on the fake`() {
+        runBlocking {
+            withTimeout(30_000) {
+                denyAll()
+                val fake: Map<String, List<String>> =
+                    FidelityScenarios.runDeviceScenarios { FakeDeviceWorld(FakeWorld { repeat(20) { yield() } }) }
+                val worlds: MutableList<AndroidWorld> = mutableListOf()
+                val real: Map<String, List<String>> = FidelityScenarios.runDeviceScenarios {
+                    denyAll()
+                    AndroidWorld(app).also { worlds += it }
+                }
+                assertTranscripts(fake, real, "Android")
+                assertEquals(
+                    setOf<SystemScreenKind>(ServiceSettingsScreen(DeviceService.Location)),
+                    worlds.flatMap { it.screenKinds }.toSet(),
+                    "the service scenarios must open the location switch, not another screen",
+                )
+                val refused = AndroidWorld(app)
+                denyAll()
+                refused.setUp(CommonPermission.Camera, PreState.DeniedWithRationale)
+                assertEquals(
+                    RequestSurface.SystemDialog,
+                    refused.controller.requestSurface(CommonPermission.Camera, refused.controller.check(CommonPermission.Camera)),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a switched off channel and group read the same on the real Android controller and on the fake`() {
+        runBlocking {
+            withTimeout(30_000) {
+                val fake: List<String> = FidelityScenarios.switchedChannel(
+                    FakeDeviceWorld(FakeWorld { repeat(20) { yield() } }),
+                )
+                val real: List<String> = FidelityScenarios.switchedChannel(AndroidWorld(app))
+                assertEquals(fake, real)
+            }
+        }
+    }
+
+    @Test
+    fun `a special access leaves the app for a system screen on the real Android controller and on the scripted fake`() {
+        runBlocking {
+            val special: Permission = AndroidPermission.Overlay
+            val real: PermissionController = AndroidWorld(app).controller
+            val fake = FakePermissionController()
+            fake.setStatus(special, real.check(special))
+            fake.setRequestSurface(special, RequestSurface.SystemScreen)
+
+            val expected: PermissionFlowState = PermissionFlowState.AwaitingExplanation(
+                ExplanationMoment.BeforeSettingsScreen,
+                ExplanationNext.SystemScreen,
+            )
+            assertEquals(expected, PermissionRequestFlow(special, real).start())
+            assertEquals(expected, PermissionRequestFlow(special, fake).start())
+        }
+    }
+
+    @Test
+    fun `an approximate location can be widened by a dialog on the real Android controller and on the scripted fake`() {
+        runBlocking {
+            denyAll()
+            shadowOf(app).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+            val real: PermissionController = AndroidWorld(app).controller
+            val fake = FakePermissionController()
+            fake.setStatus(CommonPermission.Location, PermissionStatus.Limited)
+            fake.setRequestSurface(CommonPermission.Location, RequestSurface.SystemDialog)
+            fake.scriptRequest(CommonPermission.Location, PermissionStatus.Granted)
+
+            for (controller: PermissionController in listOf(real, fake)) {
+                assertEquals(PermissionStatus.Limited, controller.check(CommonPermission.Location))
+                assertEquals(
+                    RequestSurface.SystemDialog,
+                    controller.requestSurface(CommonPermission.Location, PermissionStatus.Limited),
+                )
             }
         }
     }

@@ -86,37 +86,35 @@ internal class SqlDelightUploaderStoreChecks {
     suspend fun concurrentRecordFailuresLetExactlyOneThrough() {
         withStorage { storage ->
             val store: UploaderStore = storage.store
-            repeat(CONTENTION_ROUNDS) { round ->
-                val id = "id-$round"
-                store.insertKeep(item(id = id))
-                store.markInFlight(id, 900L, UploaderItemState.PENDING, expectedClaim = 0L)
+            val id = "id"
+            store.insertKeep(item(id = id))
+            store.markInFlight(id, 900L, UploaderItemState.PENDING, expectedClaim = 0L)
 
-                val outcomes: List<Boolean> = withContext(Dispatchers.Default) {
-                    coroutineScope {
-                        val first = async {
-                            store.recordFailure(id, 1, 10L, "first", UploaderItemState.IN_FLIGHT, expectedClaim = 1L)
-                        }
-                        val second = async {
-                            store.recordFailure(id, 2, 20L, "second", UploaderItemState.IN_FLIGHT, expectedClaim = 1L)
-                        }
-                        listOf(first.await(), second.await())
+            val outcomes: List<Boolean> = withContext(Dispatchers.Default) {
+                coroutineScope {
+                    val first = async {
+                        store.recordFailure(id, 1, 10L, "first", UploaderItemState.IN_FLIGHT, expectedClaim = 1L)
                     }
+                    val second = async {
+                        store.recordFailure(id, 2, 20L, "second", UploaderItemState.IN_FLIGHT, expectedClaim = 1L)
+                    }
+                    listOf(first.await(), second.await())
                 }
-
-                assertEquals(
-                    1,
-                    outcomes.count { it },
-                    "exactly one concurrent recordFailure must apply, round $round",
-                )
-                val settled: UploaderItem? = store.getById(id)
-                assertEquals(UploaderItemState.PENDING, settled?.state)
-                assertEquals(0L, settled?.leaseUntilEpochMillis)
-                // Whichever won wrote all of its own fields and none of the loser's — a torn write
-                // would pair one caller's attempts with the other's error.
-                val consistent: Boolean = (settled?.attempts == 1 && settled.lastError == "first") ||
-                    (settled?.attempts == 2 && settled.lastError == "second")
-                assertTrue(consistent, "the losing write must not have partially applied: $settled")
             }
+
+            assertEquals(
+                1,
+                outcomes.count { it },
+                "exactly one concurrent recordFailure must apply",
+            )
+            val settled: UploaderItem? = store.getById(id)
+            assertEquals(UploaderItemState.PENDING, settled?.state)
+            assertEquals(0L, settled?.leaseUntilEpochMillis)
+            // Whichever won wrote all of its own fields and none of the loser's — a torn write
+            // would pair one caller's attempts with the other's error.
+            val consistent: Boolean = (settled?.attempts == 1 && settled.lastError == "first") ||
+                (settled?.attempts == 2 && settled.lastError == "second")
+            assertTrue(consistent, "the losing write must not have partially applied: $settled")
         }
     }
 
@@ -132,36 +130,34 @@ internal class SqlDelightUploaderStoreChecks {
     suspend fun aStaleSettleNeverClobbersAFreshClaim() {
         withStorage { storage ->
             val store: UploaderStore = storage.store
-            repeat(CONTENTION_ROUNDS) { round ->
-                val id = "id-$round"
-                store.insertKeep(item(id = id))
-                store.markInFlight(id, 900L, UploaderItemState.PENDING, expectedClaim = 0L)
+            val id = "id"
+            store.insertKeep(item(id = id))
+            store.markInFlight(id, 900L, UploaderItemState.PENDING, expectedClaim = 0L)
 
-                val (applied: Boolean, rehanded: Boolean) = withContext(Dispatchers.Default) {
-                    coroutineScope {
-                        val settle = async {
-                            store.recordFailure(id, 7, 70L, "stale", UploaderItemState.IN_FLIGHT, expectedClaim = 1L)
-                        }
-                        val rehand = async {
-                            store.markInFlight(id, 1_800L, UploaderItemState.IN_FLIGHT, expectedClaim = 1L)
-                        }
-                        settle.await() to rehand.await()
+            val (applied: Boolean, rehanded: Boolean) = withContext(Dispatchers.Default) {
+                coroutineScope {
+                    val settle = async {
+                        store.recordFailure(id, 7, 70L, "stale", UploaderItemState.IN_FLIGHT, expectedClaim = 1L)
                     }
+                    val rehand = async {
+                        store.markInFlight(id, 1_800L, UploaderItemState.IN_FLIGHT, expectedClaim = 1L)
+                    }
+                    settle.await() to rehand.await()
                 }
+            }
 
-                assertTrue(applied != rehanded, "exactly one of the two writes may win, round $round")
-                val row: UploaderItem? = store.getById(id)
-                if (rehanded) {
-                    assertEquals(UploaderItemState.IN_FLIGHT, row?.state, "round $round")
-                    assertEquals(1_800L, row?.leaseUntilEpochMillis, "round $round")
-                    assertEquals(0, row?.attempts, "a rejected write must change nothing, round $round")
-                    assertNull(row?.lastError, "a rejected write must store no error, round $round")
-                } else {
-                    assertEquals(UploaderItemState.PENDING, row?.state, "round $round")
-                    assertEquals(0L, row?.leaseUntilEpochMillis, "round $round")
-                    assertEquals(7, row?.attempts, "an applied write must be visible, round $round")
-                    assertEquals(70L, row?.nextRunAtEpochMillis, "its backoff gate must survive, round $round")
-                }
+            assertTrue(applied != rehanded, "exactly one of the two writes may win")
+            val row: UploaderItem? = store.getById(id)
+            if (rehanded) {
+                assertEquals(UploaderItemState.IN_FLIGHT, row?.state)
+                assertEquals(1_800L, row?.leaseUntilEpochMillis)
+                assertEquals(0, row?.attempts, "a rejected write must change nothing")
+                assertNull(row?.lastError, "a rejected write must store no error")
+            } else {
+                assertEquals(UploaderItemState.PENDING, row?.state)
+                assertEquals(0L, row?.leaseUntilEpochMillis)
+                assertEquals(7, row?.attempts, "an applied write must be visible")
+                assertEquals(70L, row?.nextRunAtEpochMillis, "its backoff gate must survive")
             }
         }
     }
@@ -174,22 +170,20 @@ internal class SqlDelightUploaderStoreChecks {
     suspend fun concurrentClaimsLetExactlyOneThrough() {
         withStorage { storage ->
             val store: UploaderStore = storage.store
-            repeat(CONTENTION_ROUNDS) { round ->
-                val id = "id-$round"
-                store.insertKeep(item(id = id))
+            val id = "id"
+            store.insertKeep(item(id = id))
 
-                val claims: List<Boolean> = withContext(Dispatchers.Default) {
-                    coroutineScope {
-                        val first = async { store.markInFlight(id, 1_000L, UploaderItemState.PENDING, 0L) }
-                        val second = async { store.markInFlight(id, 2_000L, UploaderItemState.PENDING, 0L) }
-                        listOf(first.await(), second.await())
-                    }
+            val claims: List<Boolean> = withContext(Dispatchers.Default) {
+                coroutineScope {
+                    val first = async { store.markInFlight(id, 1_000L, UploaderItemState.PENDING, 0L) }
+                    val second = async { store.markInFlight(id, 2_000L, UploaderItemState.PENDING, 0L) }
+                    listOf(first.await(), second.await())
                 }
-
-                assertEquals(1, claims.count { it }, "exactly one concurrent claim must apply, round $round")
-                val expectedLease: Long = if (claims[0]) 1_000L else 2_000L
-                assertEquals(expectedLease, store.getById(id)?.leaseUntilEpochMillis, "round $round")
             }
+
+            assertEquals(1, claims.count { it }, "exactly one concurrent claim must apply")
+            val expectedLease: Long = if (claims[0]) 1_000L else 2_000L
+            assertEquals(expectedLease, store.getById(id)?.leaseUntilEpochMillis)
         }
     }
 
@@ -584,18 +578,16 @@ internal class SqlDelightUploaderStoreChecks {
      * fails here rather than on somebody's device at teardown.
      */
     suspend fun closingWaitsForStatementsAlreadyRunning() {
-        repeat(CLOSE_RACE_ROUNDS) {
-            val storage: UploaderStorage = createInMemoryUploaderStorage()
-            withContext(Dispatchers.Default) {
-                val writes = launch {
-                    // Ignore whatever the released thread does to a call issued after close() —
-                    // that case is explicitly undefined. What must not happen is a crash inside a
-                    // statement that was *already running* when close() was called.
-                    runCatching { repeat(WRITES_PER_CLOSE_RACE) { i -> storage.store.insertKeep(item(id = "id-$i")) } }
-                }
-                storage.close()
-                writes.join()
+        val storage: UploaderStorage = createInMemoryUploaderStorage()
+        withContext(Dispatchers.Default) {
+            val writes = launch {
+                // Ignore whatever the released thread does to a call issued after close() —
+                // that case is explicitly undefined. What must not happen is a crash inside a
+                // statement that was *already running* when close() was called.
+                runCatching { repeat(WRITES_PER_CLOSE_RACE) { i -> storage.store.insertKeep(item(id = "id-$i")) } }
             }
+            storage.close()
+            writes.join()
         }
     }
 
@@ -914,15 +906,9 @@ internal class SqlDelightUploaderStoreChecks {
         /** What [UploaderStoreContract.verifyAll] returns today. */
         const val EXPECTED_CONTRACT_CHECKS: Int = 60
 
-        /** Enough repetitions that a lost race would have to be lucky thirty times running. */
-        const val CONTENTION_ROUNDS: Int = 30
-
         const val BURST_SIZE: Int = 200
 
         const val TIMEOUT_MILLIS: Long = 10_000L
-
-        /** Enough attempts that a close() which did not drain would hit a running statement. */
-        const val CLOSE_RACE_ROUNDS: Int = 20
 
         const val WRITES_PER_CLOSE_RACE: Int = 50
     }

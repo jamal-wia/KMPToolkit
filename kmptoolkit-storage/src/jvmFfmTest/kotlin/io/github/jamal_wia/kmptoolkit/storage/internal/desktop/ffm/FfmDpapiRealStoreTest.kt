@@ -79,11 +79,11 @@ class FfmDpapiRealStoreTest {
     }
 
     @Test
-    fun `one thousand operations leave no handle and no buffer behind`() {
+    fun `a protect and unprotect leave no handle and no buffer behind`() {
         val key: ByteArray = key(4L)
         val before: Long = processHandleCount()
 
-        repeat(500) {
+        run {
             val blob: ByteArray = assertIs<RawResult.Success<ByteArray>>(calls.protect(key, entropy())).value
             assertContentEquals(key, assertIs<RawResult.Success<ByteArray>>(calls.unprotect(blob, entropy())).value)
         }

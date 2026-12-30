@@ -52,7 +52,7 @@ class JavaFxRepeatToggleAtEndD2Boss3Test {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     @AfterTest

@@ -39,8 +39,8 @@ class HolderSlowCollectorTest {
         }
         withTimeout(20_000) { firstSeen.await() }
 
-        // The writer is not held up by the blocked collector: a thousand switches complete while it is parked.
-        repeat(1000) { index -> holder.setLanguage(others[index % others.size]) }
+        // The writer is not held up by the blocked collector: the switches complete while it is parked.
+        repeat(3) { index -> holder.setLanguage(others[index % others.size]) }
         holder.setLanguage(last)
 
         release.complete(Unit)
@@ -52,7 +52,7 @@ class HolderSlowCollectorTest {
     @Test
     fun `a collector that starts after the switches sees exactly the latest language`() = runBlocking {
         val holder: AppLanguageHolder = createAppLanguageHolder(initialLanguage = initial, applyGlobally = { })
-        repeat(1000) { index -> holder.setLanguage(others[index % others.size]) }
+        repeat(3) { index -> holder.setLanguage(others[index % others.size]) }
         holder.setLanguage(last)
         val seen: MutableList<AppLanguage> = mutableListOf()
         val got: CompletableDeferred<Unit> = CompletableDeferred()

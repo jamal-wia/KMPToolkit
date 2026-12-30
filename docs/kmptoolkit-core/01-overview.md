@@ -5,7 +5,7 @@ promise to you. It exists so that two modules can share a piece of code without 
 publishing it as its own API. The one exception is the public opt-in marker `@ToolkitInheritanceApi`
 (below), which is a promise.
 
-It holds four things:
+It holds these things:
 
 - **`@ToolkitInheritanceApi`** — the public opt-in marker for interfaces only KMPToolkit implements
   (`AudioPlayer`, `VideoPlayer`, `VideoControlsScope`). One marker means one suite-wide meaning, and
@@ -21,6 +21,18 @@ It holds four things:
 - **`SharedIdleTimer`** (iOS only, with `IdleTimerHolder` and `IdleTimerHold`) is the one
   reference-counted holder of `UIApplication.idleTimerDisabled`. The system-bars wake lock and the
   video surface both keep the screen on through it.
+- **`SharedAudioSession` and `SharedAudioEngine`** (iOS only, package `...core.audio`) — the one
+  place that configures the process-wide `AVAudioSession` from what its holders need, and the one
+  `AVAudioEngine` the suite's audio shares. The recorder, the audio player and the video player use them.
+- **`EndOfPlaybackArbiter` and `EndOfPlaybackPort`** (iOS only) — the end-of-playback rule both `AVPlayer` engines,
+  of the audio player and the video player, apply to an end, a seek and a looping restart.
+- **`AppAudioBus`** (iOS only, same package) — how the audio of the suite's `AVPlayer`s, which does not
+  pass through that engine, reaches app-audio capture.
+- **The Android audio owners** (`AudioModeOwner` and `CommunicationDeviceOwner`, package `core.audio`): the only places the
+  suite changes the process-wide audio mode and communication device, reference counted; the last release withdraws the process's requests (and puts back an external communication device that was in force before the first one).
+- **The desktop audio host** (`DesktopAudioHost`, `jvm`, package `core.audio`): the one seam capture and playback open
+  their desktop streams through. It runs on Java Sound; on JDK 22+ a native host of the `ffm` compilation serves macOS
+  (CoreAudio), Windows (WASAPI) and Linux (PulseAudio).
 
 ## Why it exists
 
@@ -39,16 +51,21 @@ One holder that both modules depend on is the only place a shared count can live
 The marker moved here for the same reason: it was declared in `kmptoolkit-video-player`, so any
 other module wanting to mark something internal would have had to depend on a video player.
 
+The audio session is one per process too. A module that sets the category on its own takes it from
+whoever set it before: a player load could take the input from a running recording. The shared
+coordinator counts holds and computes the configuration from all of them. The shared engine exists
+for the same reason, and so that playback can be the echo reference of the capture.
+
 ## What it means for you
 
 - **Do not depend on it directly.** (To opt in to `@ToolkitInheritanceApi` on `AudioPlayer` or `VideoPlayer` you need
   no build change either: `kmptoolkit-audio-player` and `kmptoolkit-video-player` expose this artifact as an `api`
   dependency, so the import resolves.) It is pulled in
   transitively by the modules that use it:
-  `kmptoolkit-audio-player`, `kmptoolkit-video-player`, `kmptoolkit-location`, `kmptoolkit-files`, `kmptoolkit-permission` and the
+  `kmptoolkit-audio-player`, `kmptoolkit-audio-recorder`, `kmptoolkit-video-player`, `kmptoolkit-location`, `kmptoolkit-files`, `kmptoolkit-permission`, `kmptoolkit-scheduler`, `kmptoolkit-scheduler-ringing` and the
   `jvm` source set of `kmptoolkit-storage` expose it as an `api` dependency (their `@ToolkitInternalApi` and
   `@ToolkitInheritanceApi` declarations have to be resolvable from the modules that opt in), while
-  `kmptoolkit-audio-recorder`, `kmptoolkit-storage-jna` and `kmptoolkit-systembars` (on iOS) use it as an
+  `kmptoolkit-storage-jna` and `kmptoolkit-systembars` (on iOS) use it as an
   implementation detail.
 - **`@ToolkitInternalApi` means no compatibility promise.** Every `@ToolkitInternalApi` symbol in this
   artifact can change or disappear in any release, including a patch release, without a changelog `Breaking` heading. If
@@ -56,8 +73,8 @@ other module wanting to mark something internal would have had to depend on a vi
   implementation detail.
 - **It is on the BOM** like every other artifact, so a classpath cannot end up with two different
   releases of it.
-- **It publishes `jvm`** only because modules that publish `jvm` depend on it: `kmptoolkit-video-player`,
-  `kmptoolkit-audio-player`, `kmptoolkit-location` and `kmptoolkit-files` (on every target), the `jvm` source set of `kmptoolkit-storage`
+- **It publishes `jvm`** (with `kotlinx-coroutines-core` as an `api` dependency there) because modules that publish `jvm` depend on it: `kmptoolkit-video-player`,
+  `kmptoolkit-audio-player`, `kmptoolkit-audio-recorder`, `kmptoolkit-location` and `kmptoolkit-files` (on every target), the `jvm` source set of `kmptoolkit-storage`
   and `kmptoolkit-storage-jna` — a module cannot depend on one that lacks a target of its own. See
   `01-architecture.md` § "Desktop targets".
 

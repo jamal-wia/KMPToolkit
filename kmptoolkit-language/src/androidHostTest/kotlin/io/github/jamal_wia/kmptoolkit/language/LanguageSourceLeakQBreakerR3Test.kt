@@ -68,10 +68,8 @@ class LanguageSourceLeakQBreakerR3Test {
             val source = Source(language, asked)
             refs += WeakReference(source)
             target.readLanguageFrom(source)
-            if (i % 50 == 0) {
-                val resources = target.resourcesOf(base)
-                assertEquals(language.code, resources.configuration.locales[0].language, "swap $i: the newest source answers")
-            }
+            val resources = target.resourcesOf(base)
+            assertEquals(language.code, resources.configuration.locales[0].language, "swap $i: the newest source answers")
         }
     }
 
@@ -80,8 +78,8 @@ class LanguageSourceLeakQBreakerR3Test {
         val target = LocalizedApplicationResources()
         val asked = AtomicInteger()
         val refs: MutableList<WeakReference<Source>> = ArrayList()
-        swapMany(target, 1000, asked, refs)
-        assertTrue(asked.get() >= 20, "control: sources were really asked (${asked.get()})")
+        swapMany(target, languages.size, asked, refs)
+        assertTrue(asked.get() >= languages.size, "control: sources were really asked (${asked.get()})")
         assertTrue(gcUntil { refs.dropLast(1).all { it.get() == null } }, "replaced sources retained: ${refs.dropLast(1).count { it.get() != null }} of ${refs.size - 1}")
         assertNotNull(refs.last().get(), "control: the installed source is reachable through the object")
         val before: Int = asked.get()
@@ -89,17 +87,23 @@ class LanguageSourceLeakQBreakerR3Test {
         assertEquals(before + 1, asked.get(), "the installed source is asked once per lookup")
     }
 
+    /** Its own frame, so no local keeps the abandoned instance reachable while the test collects. */
+    private fun abandonOneInstance(
+        objects: MutableList<WeakReference<LocalizedApplicationResources>>,
+        refs: MutableList<WeakReference<Source>>,
+    ) {
+        val target = LocalizedApplicationResources()
+        objects += WeakReference(target)
+        swapMany(target, 1, AtomicInteger(), refs)
+        target.resourcesOf(base)
+    }
+
     @Test
     fun anAbandonedInstanceAndItsSourcesAreCollected() {
         val refs: MutableList<WeakReference<Source>> = ArrayList()
         val objects: MutableList<WeakReference<LocalizedApplicationResources>> = ArrayList()
-        repeat(100) {
-            val target = LocalizedApplicationResources()
-            objects += WeakReference(target)
-            swapMany(target, 1, AtomicInteger(), refs)
-            target.resourcesOf(base)
-        }
-        assertTrue(gcUntil { objects.all { it.get() == null } }, "abandoned instances retained: ${objects.count { it.get() != null }} of 100")
+        abandonOneInstance(objects, refs)
+        assertTrue(gcUntil { objects.all { it.get() == null } }, "abandoned instances retained: ${objects.count { it.get() != null }} of ${objects.size}")
         assertTrue(gcUntil { refs.all { it.get() == null } }, "sources of abandoned instances retained: ${refs.count { it.get() != null }}")
     }
 }

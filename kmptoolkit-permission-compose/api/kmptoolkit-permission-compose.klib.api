@@ -1,0 +1,25 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.github.jamal-wia:kmptoolkit-permission-compose>
+final class io.github.jamal_wia.kmptoolkit.permission.compose/PermissionExplanationRequest { // io.github.jamal_wia.kmptoolkit.permission.compose/PermissionExplanationRequest|null[0]
+    final val moment // io.github.jamal_wia.kmptoolkit.permission.compose/PermissionExplanationRequest.moment|{}moment[0]
+        final fun <get-moment>(): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment // io.github.jamal_wia.kmptoolkit.permission.compose/PermissionExplanationRequest.moment.<get-moment>|<get-moment>(){}[0]
+    final val next // io.github.jamal_wia.kmptoolkit.permission.compose/PermissionExplanationRequest.next|{}next[0]
+        final fun <get-next>(): io.github.jamal_wia.kmptoolkit.permission/ExplanationNext // io.github.jamal_wia.kmptoolkit.permission.compose/PermissionExplanationRequest.next.<get-next>|<get-next>(){}[0]
+    final val permission // io.github.jamal_wia.kmptoolkit.permission.compose/PermissionExplanationRequest.permission|{}permission[0]
+        final fun <get-permission>(): io.github.jamal_wia.kmptoolkit.permission/Permission // io.github.jamal_wia.kmptoolkit.permission.compose/PermissionExplanationRequest.permission.<get-permission>|<get-permission>(){}[0]
+
+    final fun accept() // io.github.jamal_wia.kmptoolkit.permission.compose/PermissionExplanationRequest.accept|accept(){}[0]
+    final fun decline() // io.github.jamal_wia.kmptoolkit.permission.compose/PermissionExplanationRequest.decline|decline(){}[0]
+}
+
+final val io.github.jamal_wia.kmptoolkit.permission.compose/io_github_jamal_wia_kmptoolkit_permission_compose_PermissionExplanationRequest$stableprop // io.github.jamal_wia.kmptoolkit.permission.compose/io_github_jamal_wia_kmptoolkit_permission_compose_PermissionExplanationRequest$stableprop|#static{}io_github_jamal_wia_kmptoolkit_permission_compose_PermissionExplanationRequest$stableprop[0]
+
+final fun io.github.jamal_wia.kmptoolkit.permission.compose/PermissionExplanationHost(io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow, kotlinx.coroutines/CoroutineScope?, kotlin/Function3<io.github.jamal_wia.kmptoolkit.permission.compose/PermissionExplanationRequest, androidx.compose.runtime/Composer, kotlin/Int, kotlin/Unit>, androidx.compose.runtime/Composer?, kotlin/Int, kotlin/Int) // io.github.jamal_wia.kmptoolkit.permission.compose/PermissionExplanationHost|PermissionExplanationHost(io.github.jamal_wia.kmptoolkit.permission.PermissionRequestFlow;kotlinx.coroutines.CoroutineScope?;kotlin.Function3<io.github.jamal_wia.kmptoolkit.permission.compose.PermissionExplanationRequest,androidx.compose.runtime.Composer,kotlin.Int,kotlin.Unit>;androidx.compose.runtime.Composer?;kotlin.Int;kotlin.Int){}[0]
+final fun io.github.jamal_wia.kmptoolkit.permission.compose/io_github_jamal_wia_kmptoolkit_permission_compose_PermissionExplanationRequest$stableprop_getter(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission.compose/io_github_jamal_wia_kmptoolkit_permission_compose_PermissionExplanationRequest$stableprop_getter|io_github_jamal_wia_kmptoolkit_permission_compose_PermissionExplanationRequest$stableprop_getter(){}[0]
+final fun io.github.jamal_wia.kmptoolkit.permission.compose/rememberPermissionRequestFlow(io.github.jamal_wia.kmptoolkit.permission/Permission, io.github.jamal_wia.kmptoolkit.permission/PermissionController, io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy?, kotlin/Boolean, kotlin/Boolean, androidx.compose.runtime/Composer?, kotlin/Int, kotlin/Int): io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow // io.github.jamal_wia.kmptoolkit.permission.compose/rememberPermissionRequestFlow|rememberPermissionRequestFlow(io.github.jamal_wia.kmptoolkit.permission.Permission;io.github.jamal_wia.kmptoolkit.permission.PermissionController;io.github.jamal_wia.kmptoolkit.permission.ExplanationPolicy?;kotlin.Boolean;kotlin.Boolean;androidx.compose.runtime.Composer?;kotlin.Int;kotlin.Int){}[0]

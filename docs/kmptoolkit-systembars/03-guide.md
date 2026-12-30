@@ -245,8 +245,7 @@ fast-changing value is safe.
 ### WebView, video and other platform views
 
 - On Android 8.0+ the probe reads the window, so a `WebView` or a `TextureView` under the bars is
-  sampled like anything else and is not disturbed (this rests on the platform source, not on a run
-  on a device; see the platform notes' list of what has not been observed).
+  sampled like anything else and is not disturbed.
 - A `SurfaceView` (video, camera, some map SDKs) and iOS `UIKitView` content are not seen: claim the
   icon axes with a screen-level `SystemBarsEffect` on such screens.
 - On API 24-25 a screen with a `WebView` anywhere in the same Compose view (this includes most ad

@@ -20,7 +20,7 @@ import org.robolectric.RobolectricTestRunner
  * Group sto-android, step 4e: the platform may refuse an unauthenticated user at `doFinal` instead of at `Cipher.init`
  * (a `ProviderException` carrying the `UserNotAuthenticatedException`); the answer must be the same either way:
  * `AccessDenied` for a key bound to user authentication, `Unavailable` (a locked device) for one that is not, the key
- * kept, nothing written. Runs the production cipher over [LateAuthGcmProvider] (emulated, not observed on a device).
+ * kept, nothing written. Runs the production cipher over [LateAuthGcmProvider] (an emulation).
  */
 @RunWith(RobolectricTestRunner::class)
 class AndroidUserAuthenticationLateRefusalTest {

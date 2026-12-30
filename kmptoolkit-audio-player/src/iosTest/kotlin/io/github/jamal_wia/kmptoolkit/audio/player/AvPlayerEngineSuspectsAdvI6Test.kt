@@ -120,8 +120,11 @@ class AvPlayerEngineSuspectsAdvI6Test {
                 assertEquals(AVAudioSessionCategoryAmbient, session.category, "$way: a dead load changed the audio session")
             }
             val live = AvPlayerEngine(NSBundle.mainBundle, emptyList(), managesAudioSession = true)
-            runPumped { live.load(AudioSource.File(movie.path)) }
-            assertEquals(AVAudioSessionCategoryPlayback, session.category, "control: a load that lives does switch it")
+            runPumped {
+                live.load(AudioSource.File(movie.path))
+                live.start()
+                awaitCondition("the start switched the category") { session.category == AVAudioSessionCategoryPlayback }
+            }
             live.release()
         } finally {
             scope.cancel()

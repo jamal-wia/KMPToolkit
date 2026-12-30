@@ -146,7 +146,7 @@ class AndroidKeyLookupBreakerR2Test {
     }
 
     @Test
-    fun `a storm of first uses over two instances on such a key deletes it once, generates once and every write succeeds`() = runTest(timeout = 60.seconds) {
+    fun `first uses over two instances on such a key delete it once, generate once and every write succeeds`() = runTest(timeout = 60.seconds) {
         val seed = 2201
         val old: SecretKey = TestKeys.generate()
         val preferences: SharedPreferences = preferencesWithOldEntry("storm", old)

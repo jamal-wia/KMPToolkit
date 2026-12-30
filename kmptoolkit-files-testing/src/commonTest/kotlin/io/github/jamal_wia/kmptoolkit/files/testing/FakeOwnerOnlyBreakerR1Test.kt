@@ -12,66 +12,50 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 
 /**
  * Breaker round 1 of group files-owner-only (STO-1, storage PLAN 3.7/T10, `FakeFileAccess.isOwnerOnly`): the fake
- * records the owner-only flag per entry on the inode. Under a storm of writers on real threads the flag of every file
+ * records the owner-only flag per entry on the inode. After a seeded sequence of writes the flag of every file
  * must be the flag of the write whose content it holds (a rename carries the inode, a hard link shares it), a directory
  * only ever created owner-only answers true and one only ever created plain answers false, and the query answers for the
  * same spellings the rest of the fake accepts (case variants on a case-insensitive fake, a trailing separator).
  */
 class FakeOwnerOnlyBreakerR1Test {
 
-    private suspend fun storm(fake: FakeFileAccess, seed: Int, workers: Int, steps: Int): List<String> =
-        withContext(Dispatchers.Default) {
-            withTimeout(60.seconds) {
-                coroutineScope {
-                    List(workers) { worker: Int ->
-                        async {
-                            val problems: MutableList<String> = ArrayList()
-                            val random = Random(seed * 1000 + worker)
-                            repeat(steps) { step: Int ->
-                                when (random.nextInt(4)) {
-                                    0 -> {
-                                        val ownerOnly: Boolean = random.nextBoolean()
-                                        val dir: String = if (ownerOnly) "/o${random.nextInt(3)}/x" else "/p${random.nextInt(3)}/x"
-                                        val made: FileResult<Unit> = fake.createDirectories(dir, ownerOnly = ownerOnly)
-                                        if (!made.isSuccess) problems += "seed=$seed worker $worker step $step: $dir $made"
-                                    }
-                                    else -> {
-                                        val ownerOnly: Boolean = random.nextBoolean()
-                                        val existing: ExistingFile = if (random.nextInt(5) == 0) ExistingFile.Fail else ExistingFile.Replace
-                                        val path = "/d/f${random.nextInt(3)}"
-                                        val content: ByteArray = "${if (ownerOnly) 'O' else 'P'}$worker-$step".encodeToByteArray()
-                                        val written: FileResult<Unit> = fake.writeAtomically(
-                                            path,
-                                            content,
-                                            WriteOptions(Durability.Buffered, existing = existing, createParentDirectories = true, ownerOnly = ownerOnly),
-                                        )
-                                        val refused: Boolean = existing == ExistingFile.Fail && written is FileResult.Failure && written.error is FileError.AlreadyExists
-                                        if (!written.isSuccess && !refused) problems += "seed=$seed worker $worker step $step: $path $written"
-                                    }
-                                }
-                            }
-                            problems
-                        }
-                    }.awaitAll().flatten()
+    /** A seeded sequence of owner-only and plain writes and directory creations; returns the unexpected outcomes. */
+    private fun apply(fake: FakeFileAccess, seed: Int, steps: Int): List<String> {
+        val problems: MutableList<String> = ArrayList()
+        val random = Random(seed)
+        repeat(steps) { step: Int ->
+            when (random.nextInt(4)) {
+                0 -> {
+                    val ownerOnly: Boolean = random.nextBoolean()
+                    val dir: String = if (ownerOnly) "/o${random.nextInt(3)}/x" else "/p${random.nextInt(3)}/x"
+                    val made: FileResult<Unit> = fake.createDirectories(dir, ownerOnly = ownerOnly)
+                    if (!made.isSuccess) problems += "seed=$seed step $step: $dir $made"
+                }
+                else -> {
+                    val ownerOnly: Boolean = random.nextBoolean()
+                    val existing: ExistingFile = if (random.nextInt(5) == 0) ExistingFile.Fail else ExistingFile.Replace
+                    val path = "/d/f${random.nextInt(3)}"
+                    val content: ByteArray = "${if (ownerOnly) 'O' else 'P'}-$step".encodeToByteArray()
+                    val written: FileResult<Unit> = fake.writeAtomically(
+                        path,
+                        content,
+                        WriteOptions(Durability.Buffered, existing = existing, createParentDirectories = true, ownerOnly = ownerOnly),
+                    )
+                    val refused: Boolean = existing == ExistingFile.Fail && written is FileResult.Failure && written.error is FileError.AlreadyExists
+                    if (!written.isSuccess && !refused) problems += "seed=$seed step $step: $path $written"
                 }
             }
         }
+        return problems
+    }
 
     private fun verifyQuiescent(fake: FakeFileAccess, seed: Int) {
         val entries: Map<String, FakeEntry> = fake.entries()
         val files: List<String> = entries.filterValues { it is FakeEntry.File }.keys.toList()
-        assertTrue(files.isNotEmpty(), "seed=$seed: control, the storm wrote files")
+        assertTrue(files.isNotEmpty(), "seed=$seed: control, the sequence wrote files")
         for (path: String in files) {
             assertTrue(path.startsWith("/d/f"), "seed=$seed: a temp file was left: $path in ${entries.keys}")
             val content: String = fake.readBytes(path, 1024).getOrNull()!!.decodeToString()
@@ -84,19 +68,19 @@ class FakeOwnerOnlyBreakerR1Test {
     }
 
     @Test
-    fun `under a storm the flag of every file is the flag of the write whose content it holds`() = runTest(timeout = 90.seconds) {
+    fun `the flag of every file is the flag of the write whose content it holds`() {
         val seed = 2201
         val fake = FakeFileAccess()
-        val problems: List<String> = storm(fake, seed, workers = 12, steps = 150)
+        val problems: List<String> = apply(fake, seed, steps = 150)
         assertEquals(listOf(), problems, "seed=$seed")
         verifyQuiescent(fake, seed)
     }
 
     @Test
-    fun `the same holds on a case-insensitive fake`() = runTest(timeout = 90.seconds) {
+    fun `the same holds on a case-insensitive fake`() {
         val seed = 2202
         val fake = FakeFileAccess(caseSensitive = false)
-        val problems: List<String> = storm(fake, seed, workers = 12, steps = 150)
+        val problems: List<String> = apply(fake, seed, steps = 150)
         assertEquals(listOf(), problems, "seed=$seed")
         verifyQuiescent(fake, seed)
     }

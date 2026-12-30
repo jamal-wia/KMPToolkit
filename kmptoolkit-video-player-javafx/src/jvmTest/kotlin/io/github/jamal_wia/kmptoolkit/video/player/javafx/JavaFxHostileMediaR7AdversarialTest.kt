@@ -10,6 +10,7 @@ import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.random.Random
+import kotlin.test.assertFailsWith
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -116,6 +117,7 @@ class JavaFxHostileMediaR7AdversarialTest {
 
     @Test
     fun `a truncated clip and a clip with the wrong or no extension settle without hanging and play if Ready`() {
+        assumeRealVideo()
         val bytes: ByteArray = clipBytes()
         val cases: Map<String, ByteArray> = mapOf(
             "half.mp4" to bytes.copyOf(bytes.size / 2),
@@ -151,6 +153,7 @@ class JavaFxHostileMediaR7AdversarialTest {
 
     @Test
     fun `a symlink to the clip, a symlink chain, and a unicode and long name play to the end`() {
+        assumeRealVideo()
         val real = File(dir.toFile(), "real.mp4").apply { writeBytes(clipBytes()) }
         val links: List<File> = buildList {
             val direct: Path = Files.createSymbolicLink(File(dir.toFile(), "direct.mp4").toPath(), real.toPath())
@@ -166,8 +169,11 @@ class JavaFxHostileMediaR7AdversarialTest {
         }
         val problems: MutableList<String> = mutableListOf()
         for (file: File in links) {
-            val player: VideoPlayer = newPlayer()
-            val state: VideoPlayerState = settle(player, file)
+            // Valid clips: built again after the transient decoder error of Windows, like every real-media test.
+            val player: VideoPlayer = realMediaPlayer().also { players += it }
+            // The hang bound only: not [settle]'s, which is for a source that has to be refused quickly.
+            runBlocking { withTimeout(REAL_MEDIA_RETRY_BUDGET_MS + READY_TIMEOUT_MS * 5) { player.prepare(VideoSource.File(file.path)) } }
+            val state: VideoPlayerState = player.stateFlow.value
             if (state !is VideoPlayerState.Ready) {
                 problems += "${file.name}: $state"
             } else {
@@ -200,6 +206,7 @@ class JavaFxHostileMediaR7AdversarialTest {
 
     @Test
     fun `a clip deleted or replaced while it is loaded and then played ends in a sane state`() {
+        assumeRealVideo()
         val problems: MutableList<String> = mutableListOf()
         for (mode: String in listOf("delete", "replace-by-rename", "replace-by-garbage-rename")) {
             val file = File(dir.toFile(), "$mode.mp4").apply { writeBytes(clipBytes()) }
@@ -209,15 +216,26 @@ class JavaFxHostileMediaR7AdversarialTest {
                 problems += "$mode: $state"
                 continue
             }
+            // Windows refuses to delete or replace a file that is open: that refusal is the OS's answer to this hostile
+            // act there, and it is asserted. Anywhere else the act must happen, or the mode tests nothing.
+            val windows: Boolean = System.getProperty("os.name").startsWith("Windows")
+            fun replaceWith(other: File) {
+                val move = { Files.move(other.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+                if (windows) {
+                    assertFailsWith<java.nio.file.FileSystemException>("$mode: an open file was replaced") { move() }
+                } else {
+                    move()
+                }
+            }
             when (mode) {
-                "delete" -> file.delete()
+                "delete" -> assertEquals(!windows, file.delete(), "$mode: delete of the loaded file")
                 "replace-by-rename" -> {
                     val other = File(dir.toFile(), "other.tmp").apply { writeBytes(clipBytes()) }
-                    Files.move(other.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    replaceWith(other)
                 }
                 else -> {
                     val other = File(dir.toFile(), "garbage.tmp").apply { writeBytes(Random(3).nextBytes(8192)) }
-                    Files.move(other.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    replaceWith(other)
                 }
             }
             player.play()

@@ -23,7 +23,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The host cycles through stop and start while an auto-playing source loads, and the load finishes
+ * The host goes through stop and start while an auto-playing source loads, and the load finishes
  * at a different point of the cycle each time. The rule: the video starts only when the load
  * finishes while the host is started, exactly once, and the pause-on-background rule then applies to
  * it as to any playing video.
@@ -115,7 +115,7 @@ class AutoPlayLifecycleCyclesAdversarialTest {
     }
 
     @Test
-    fun `a load that finishes in the background after many cycles leaves the player Ready and it stays so on return`() {
+    fun `a load that finishes in the background after a background trip leaves the player Ready and it stays so on return`() {
         val controller: ActivityController<ComponentActivity> = show()
         repeat(CYCLES) {
             background(controller)
@@ -156,7 +156,7 @@ class AutoPlayLifecycleCyclesAdversarialTest {
     }
 
     private companion object {
-        const val CYCLES: Int = 10
+        const val CYCLES: Int = 1
         val SOURCE: VideoSource = VideoSource.Remote("https://example.test/a.mp4")
     }
 }

@@ -9,10 +9,9 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.random.Random
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlin.time.Duration
@@ -22,7 +21,8 @@ import kotlinx.coroutines.withTimeout
 /**
  * Adversarial round 5, unit B, character hostile-engine: a video engine that reports from its own thread WHILE HOLDING A
  * LOCK that its `setListener`, `start`, `pause`, `seekTo` and `release` also take, against a real player that is driven
- * from another thread (prepare, play, seek, pause, unload, release).
+ * from another thread. The inversion is forced once: the reporter holds the engine lock,
+ * `play()` is parked on it, and only then does the reporter report.
  *
  * Sentences checked: PlaybackEngine "The listener may be called from any thread, including from inside one of these calls
  * and while the engine holds a lock of its own"; PlaybackEngineListener "Its methods must return without waiting for
@@ -32,23 +32,21 @@ import kotlinx.coroutines.withTimeout
 class BridgeLockedReporterAdvB5Test {
 
     private class LockedVideo : VideoPlaybackEngine {
-        private val lock = Any()
+        // low-level-sync: native-callback - test engine modelling a native engine that holds a lock of its own while it reports
+        val lock: ReentrantLock = ReentrantLock()
         private val listener: AtomicReference<VideoPlaybackEngineListener?> = AtomicReference(null)
-        val reports: AtomicInteger = AtomicInteger()
 
-        // low-level-sync: native-callback - test engine modelling a native engine that holds a monitor of its own while it reports
-        private fun <T> locked(block: () -> T): T = synchronized(lock, block)
-
-        fun reportUnderLock(kind: Int) {
-            locked {
-                val l: VideoPlaybackEngineListener = listener.get() ?: return@locked
-                reports.incrementAndGet()
-                when (kind % 3) {
-                    0 -> l.onBufferingChanged(kind % 2 == 0)
-                    1 -> l.onCompleted()
-                    else -> l.onFailed(IllegalStateException("late failure $kind"))
-                }
+        private fun <T> locked(block: () -> T): T {
+            lock.lock()
+            try {
+                return block()
+            } finally {
+                lock.unlock()
             }
+        }
+
+        fun reportCompleted() {
+            listener.get()!!.onCompleted()
         }
 
         override fun setListener(listener: VideoPlaybackEngineListener?) = locked { this.listener.set(listener) }
@@ -68,49 +66,37 @@ class BridgeLockedReporterAdvB5Test {
 
     @Test
     fun `a reporter that holds the engine lock never deadlocks the player`() {
-        val seed = 5_005L
-        val random = Random(seed)
         val video = LockedVideo()
         val player: AudioPlayer = createAudioPlayer(
             engine = bridgeOver(video, mapFailure = { it }),
-            config = AudioPlayerConfig(loadTimeout = Duration.INFINITE, positionUpdateIntervalMs = 10L),
+            config = AudioPlayerConfig(loadTimeout = Duration.INFINITE),
         )
-        val stop = AtomicBoolean(false)
-        val reporter = Thread({
-            var n = 0
-            while (!stop.get()) video.reportUnderLock(n++)
-        }, "b5-reporter").also { it.isDaemon = true }
-        val finished = CountDownLatch(1)
-        val failure: AtomicReference<Throwable?> = AtomicReference(null)
-        val worker = Thread({
+        runBlocking { withTimeout(BOUND_MS) { player.prepare(AudioSource.Remote("https://example.test/locked.mp3")) } }
+
+        val held = CountDownLatch(1)
+        val caller: AtomicReference<Thread?> = AtomicReference(null)
+        val reporter: Thread = thread(isDaemon = true) {
+            video.lock.lock()
             try {
-                repeat(150) {
-                    runBlocking { withTimeout(HANG_BOUND_MS) { player.prepare(AudioSource.Remote("https://example.test/$it.mp3")) } }
-                    player.play()
-                    repeat(random.nextInt(3)) { player.seekTo(random.nextLong(0L, 4_000L)) }
-                    if (random.nextBoolean()) player.pause()
-                    if (random.nextInt(4) == 0) player.unload()
-                }
-            } catch (t: Throwable) {
-                failure.set(t)
+                held.countDown()
+                while (caller.get().let { it == null || !video.lock.hasQueuedThread(it) }) Thread.yield()
+                video.reportCompleted()
             } finally {
-                finished.countDown()
+                video.lock.unlock()
             }
-        }, "b5-worker").also { it.isDaemon = true }
-        reporter.start()
-        worker.start()
-        val done: Boolean = finished.await(60, TimeUnit.SECONDS)
-        val dump: String = if (done) "" else worker.stackTrace.joinToString("\n") { "  at $it" }
-        try {
-            assertTrue(done, "seed $seed: the worker did not finish in 60 s (deadlock?). worker state ${worker.state}\n$dump")
-            assertTrue(failure.get() == null, "seed $seed: the workload threw ${failure.get()}")
-            assertTrue(video.reports.get() > 50, "control: the reporter delivered only ${video.reports.get()} reports")
-            val released = CountDownLatch(1)
-            Thread({ player.release(); released.countDown() }, "b5-release").also { it.isDaemon = true }.start()
-            assertTrue(released.await(30, TimeUnit.SECONDS), "seed $seed: player.release() did not return while the reporter holds the lock")
-        } finally {
-            stop.set(true)
-            reporter.join(10_000L)
         }
+        assertTrue(held.await(BOUND_MS, TimeUnit.MILLISECONDS), "control: the reporter holds the engine lock")
+        val playing: Thread = thread(isDaemon = true, start = false) { player.play() }
+        caller.set(playing)
+        playing.start()
+
+        reporter.join(BOUND_MS)
+        playing.join(BOUND_MS)
+        assertTrue(!reporter.isAlive && !playing.isAlive, "deadlock between the engine lock and the player lock")
+        player.release()
+    }
+
+    private companion object {
+        const val BOUND_MS: Long = 30_000L
     }
 }

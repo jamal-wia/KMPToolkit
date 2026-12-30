@@ -51,15 +51,15 @@ class IosCheckNeverShowsUiRound10Test {
     @Test
     fun `every documented id of an iOS-visible entry is the literal the docs list`() {
         assertEquals(
-            listOf("TRACKING", "SPEECH_RECOGNITION", "REMINDERS", "FOCUS_STATUS"),
-            listOf(IosPermission.Tracking, IosPermission.SpeechRecognition, IosPermission.Reminders, IosPermission.FocusStatus).map { it.id },
+            listOf("TRACKING", "SPEECH_RECOGNITION", "REMINDERS", "FOCUS_STATUS", "ALARMS"),
+            listOf(IosPermission.Tracking, IosPermission.SpeechRecognition, IosPermission.Reminders, IosPermission.FocusStatus, IosPermission.Alarms).map { it.id },
         )
-        assertEquals(4, IosPermission.entries.size)
+        assertEquals(5, IosPermission.entries.size)
         assertEquals(
             listOf(
                 "NOTIFICATIONS", "MICROPHONE", "CAMERA", "LOCATION", "LOCATION_BACKGROUND", "MEDIA_AUDIO", "BLUETOOTH_CONNECT",
                 "BLUETOOTH_SCAN", "BLUETOOTH_ADVERTISE", "PHOTO_LIBRARY", "PHOTO_LIBRARY_ADD", "CONTACTS", "CALENDAR",
-                "CALENDAR_WRITE_ONLY", "MOTION_ACTIVITY",
+                "CALENDAR_WRITE_ONLY", "MOTION_ACTIVITY", "NFC",
             ),
             CommonPermission.entries.map { it.id },
         )

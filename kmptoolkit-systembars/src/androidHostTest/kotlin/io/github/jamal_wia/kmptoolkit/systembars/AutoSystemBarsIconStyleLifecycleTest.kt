@@ -51,7 +51,7 @@ import kotlin.test.assertEquals
  *   which re-runs the Compose root draw on every sample: the feedback loop (a sample causing the
  *   draw that makes the next tick non-redundant) recreated by the test double, not by the product.
  *
- * This class never exercised the shipped readback either: on Robolectric it took the software
+ * The shipped readback is not this class's subject: on Robolectric it took the software
  * layer snapshot, and the empty-layer early return booked every sample as a success. The loop's
  * handling of skipped, failed and cancelled reads is pinned with a scriptable fake in
  * `AutoSystemBarsIconStyleReaderContractTest`; the real window reader runs once end to end through

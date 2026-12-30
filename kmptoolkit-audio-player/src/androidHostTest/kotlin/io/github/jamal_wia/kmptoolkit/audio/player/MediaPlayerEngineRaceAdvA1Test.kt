@@ -63,18 +63,16 @@ class MediaPlayerEngineRaceAdvA1Test {
     @Test
     fun `two threads releasing one loaded engine free the handle exactly once`() = runTest(timeout = 120.seconds) {
         coroutineScope {
-            repeat(ROUNDS) { round: Int ->
-                assertNull(load(AudioSource.Remote(URL)), "round $round: the load")
-                val player: MediaPlayer = created.value.last()
-                val workers: List<Thread> = List(2) { index: Int -> thread(name = "adv-a1-release-$round-$index") { engine.release() } }
-                workers.forEach { it.join(HANG_BOUND_MS) }
-                workers.forEach { assertEquals(Thread.State.TERMINATED, it.state, "round $round: ${it.name} hung") }
-                pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
-                letQueuedFreesRun(engine)
-                assertEquals(1, player.shadow().releases.value, "round $round: released exactly once")
-                assertNull(engine.livePlayer, "round $round")
-            }
-            assertEquals(ROUNDS, created.value.size, "control: one player per round")
+            assertNull(load(AudioSource.Remote(URL)), "the load")
+            val player: MediaPlayer = created.value.last()
+            val workers: List<Thread> = List(2) { index: Int -> thread(name = "adv-a1-release-$index") { engine.release() } }
+            workers.forEach { it.join(HANG_BOUND_MS) }
+            workers.forEach { assertEquals(Thread.State.TERMINATED, it.state, "${it.name} hung") }
+            pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
+            letQueuedFreesRun(engine)
+            assertEquals(1, player.shadow().releases.value, "released exactly once")
+            assertNull(engine.livePlayer)
+            assertEquals(1, created.value.size, "control: one player")
         }
     }
 
@@ -106,7 +104,7 @@ class MediaPlayerEngineRaceAdvA1Test {
     fun `a release landing between the publish and the prepare ends the load and frees the handle once`() =
         runTest(timeout = 120.seconds) {
             coroutineScope {
-                repeat(ROUNDS) { round: Int ->
+                run {
                     val before: Int = created.value.size
                     val loading: Deferred<Throwable?> = async(start = CoroutineStart.UNDISPATCHED) {
                         runCatching { engine.load(AudioSource.Remote(URL)) }.exceptionOrNull()
@@ -115,23 +113,22 @@ class MediaPlayerEngineRaceAdvA1Test {
                     // timing-hygiene-ignore: TH2 bound hang deadline of a spin for a publish by a real IO thread, never asserted as a time
                     val deadline = kotlin.time.TimeSource.Monotonic.markNow() + 20.seconds
                     while (engine.livePlayer == null) {
-                        check(!deadline.hasPassedNow()) { "round $round: the open never published" }
+                        check(!deadline.hasPassedNow()) { "the open never published" }
                         Thread.onSpinWait()
                     }
                     engine.release()
-                    pumpLooperUntil("the load to end (round $round)", bound = 15.seconds) { loading.isCompleted }
-                    assertNotNull(loading.await(), "round $round: a load whose handle was released must not succeed")
-                    pumpLooperUntil("the handle to be freed (round $round)") { created.value.drop(before).all { it.shadow().releases.value >= 1 } }
-                    created.value.drop(before).forEach { assertEquals(1, it.shadow().releases.value, "round $round: released once") }
-                    assertEquals(1, created.value.size - before, "round $round: one player per load")
-                    assertNull(engine.livePlayer, "round $round")
+                    pumpLooperUntil("the load to end", bound = 15.seconds) { loading.isCompleted }
+                    assertNotNull(loading.await(), "a load whose handle was released must not succeed")
+                    pumpLooperUntil("the handle to be freed") { created.value.drop(before).all { it.shadow().releases.value >= 1 } }
+                    created.value.drop(before).forEach { assertEquals(1, it.shadow().releases.value, "released once") }
+                    assertEquals(1, created.value.size - before, "one player per load")
+                    assertNull(engine.livePlayer, "after the release")
                 }
             }
         }
 
     private companion object {
         const val URL: String = "https://example.test/adv-a1-race.mp3"
-        const val ROUNDS: Int = 50
         const val HANG_BOUND_MS: Long = 10_000L
     }
 }

@@ -96,16 +96,14 @@ class RecorderPresenter(controller: PermissionController) {
         // Anything else is already reflected in permissionState; render it.
     }
 
-    suspend fun onRationaleAccepted() {
-        if (microphone.rationaleAcknowledged() == PermissionFlowState.Granted) startRecording()
+    /** The continue button of your explanation. */
+    suspend fun onExplanationAccepted() {
+        if (microphone.explanationAccepted() == PermissionFlowState.Granted) startRecording()
     }
 
-    fun onRationaleDismissed() {
-        microphone.rationaleDismissed()
-    }
-
-    fun onOpenSettingsTapped() {
-        microphone.openSettings()
+    /** The cancel button of your explanation. */
+    fun onExplanationDeclined() {
+        microphone.explanationDeclined()
     }
 
     /** Call from your screen's resume: the user may have changed everything while away. */
@@ -115,8 +113,14 @@ class RecorderPresenter(controller: PermissionController) {
 }
 ```
 
-Your UI observes `permissionState` and renders its own dialog for `AwaitingRationale` and
-`AwaitingSettings`. The library never supplies the words.
+Your UI observes `permissionState` and renders its own dialog for `AwaitingExplanation`, worded by
+its `moment` and with its button labelled by its `next` (a system dialog, a system screen, Settings).
+Accepting does whatever `next` announced, so there is no separate "open settings" call; the user's
+return is picked up by `refresh()`. The library never supplies the words. Which moments stop the flow is
+set by an [`ExplanationPolicy`](03-guide.md#which-moments-stop-the-flow).
+
+With Compose, [`kmptoolkit-permission-compose`](../kmptoolkit-permission-compose/02-getting-started.md)
+does the `refresh()` on resume and the state saving for you.
 
 A screen that only needs to show whether a feature is available, without asking, collects the
 controller directly:

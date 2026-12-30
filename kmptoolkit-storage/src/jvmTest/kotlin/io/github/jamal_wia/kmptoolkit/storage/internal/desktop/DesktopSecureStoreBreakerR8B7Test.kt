@@ -11,10 +11,10 @@ import io.github.jamal_wia.kmptoolkit.storage.EncryptedKeyValueStorage
 import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -44,7 +44,7 @@ import org.junit.Assume
  *   collide with the store whose name it extends.
  * - B6-m1, the races around the second name: the store directory itself a link, the target deleted and the link re-pointed to a
  *   user's file before the read, the target re-created between the read and the check, and a store directory that is a dangling
- *   link (not run in round 6).
+ *   link.
  *
  * Fake binding only. The link tests skip off POSIX; the case tests skip on a volume that does not fold case.
  */
@@ -157,12 +157,13 @@ class DesktopSecureStoreBreakerR8B7Test {
      */
     @Test
     fun `every spelling without the exact suffix behind a link is refused before any native call and moves nothing`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 val targets: List<String> = listOf("t", "t.bin ", "t.ｂｉｎ", "t.bın", "t.biń", "t.bi")
                 for (chain: Boolean in listOf(false, true)) {
-                    for (name: String in targets) {
+                    // Windows drops a trailing space from a name, so there "t.bin " is the store name "t.bin" itself: that
+                    // answer is asserted by the next test.
+                    for (name: String in targets.filter { TestHost.isValidHostFileName(it) }) {
                         SecureTestRig(DesktopOs.MACOS).use { rig: SecureTestRig ->
                             val label = "target '${name.map { if (it.code < 128) it.toString() else "U+%04X".format(it.code) }.joinToString("")}'${if (chain) " via a chain" else ""}"
                             val elsewhere: File = File(rig.directory, "elsewhere").apply { mkdirs() }
@@ -193,6 +194,28 @@ class DesktopSecureStoreBreakerR8B7Test {
     }
 
     /**
+     * On Windows a link to "t.bin " is a link to "t.bin": the store behaves for one exactly as for the other. Elsewhere
+     * the two are different files and the refusal of "t.bin " is asserted above.
+     */
+    @Test
+    fun `behind a link a trailing space is the exact name where the host drops it`() {
+        if (TestHost.isValidHostFileName("t.bin ")) return
+        runBlocking {
+            withTimeout(HANG_BOUND) {
+                suspend fun behind(name: String): List<Any?> = SecureTestRig(DesktopOs.MACOS).use { rig: SecureTestRig ->
+                    val elsewhere: File = File(rig.directory, "elsewhere").apply { mkdirs() }
+                    val target = File(elsewhere, name)
+                    target.writeText("the user's file")
+                    Files.createSymbolicLink(rig.dataFile().toPath(), target.toPath())
+                    val put: StorageResult<Unit> = rig.store(options = noUi).put("a", "1")
+                    listOf(put, rig.fake.callNames.toList(), quarantined(rig.directory).size, elsewhere.list()?.sorted())
+                }
+                assertEquals(behind("t.bin"), behind("t.bin "), "a trailing space the host drops changed the answer")
+            }
+        }
+    }
+
+    /**
      * A link to a user's file whose name is another store's file name plus `.bin` (`<b>.bin.bin` next to store B's `<b>.bin`): the
      * name ends in the suffix, so it has an identity, the service `<b>.bin`, which differs from B's `<b>`. A's put quarantines the
      * user's file and creates A's store there; B (cold and warm) must still read its value and keep its item. Red on: a collision
@@ -200,7 +223,6 @@ class DesktopSecureStoreBreakerR8B7Test {
      */
     @Test
     fun `a doubled suffix behind a link has its own identity and never touches the store whose name it extends`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 for (os: DesktopOs in listOf(DesktopOs.MACOS, DesktopOs.LINUX)) {
@@ -274,7 +296,6 @@ class DesktopSecureStoreBreakerR8B7Test {
      */
     @Test
     fun `races around a link at the configured name never create at the far end and never touch a user's file`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 for (race: Int in 1..3) {
@@ -332,7 +353,6 @@ class DesktopSecureStoreBreakerR8B7Test {
      */
     @Test
     fun `a store directory that is a dangling link creates nothing at the far end`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 for (os: DesktopOs in listOf(DesktopOs.MACOS, DesktopOs.LINUX, DesktopOs.WINDOWS)) {

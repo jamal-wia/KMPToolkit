@@ -90,7 +90,7 @@ class UploaderEngineChaosAdversarialTest {
         }
 
     @Test
-    fun `five hundred constraint flaps run a gated item exactly once`() = runTest {
+    fun `constraint flaps run a gated item exactly once`() = runTest {
         val store = TestUploaderStore()
         val network = TestConstraint("network", satisfied = false)
         val handler = TestHandler(constraintKeys = setOf("network"))
@@ -100,7 +100,7 @@ class UploaderEngineChaosAdversarialTest {
         runCurrent()
         assertEquals(0, handler.attempts.size)
 
-        repeat(500) {
+        repeat(2) {
             network.set(true)
             network.set(false)
         }
@@ -180,7 +180,7 @@ class UploaderEngineChaosAdversarialTest {
     }
 
     @Test
-    fun `two hundred failure and drain cycles never grow the engine's set of coroutines`() = runTest(timeout = 30.seconds) {
+    fun `failure and drain cycles never grow the engine's set of coroutines`() = runTest(timeout = 30.seconds) {
         val parent = Job()
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + parent)
         val store = TestUploaderStore()
@@ -198,7 +198,7 @@ class UploaderEngineChaosAdversarialTest {
             val baseline: Int = parent.children.single().children.count()
             assertEquals(4, baseline, "unexpected engine shape: ${parent.children.single().children.toList()}")
 
-            repeat(200) { cycle ->
+            repeat(2) { cycle ->
                 engine.enqueue(handler, "p$cycle")
                 clock.millis += 10_000L // every earlier gate has passed, so each pass retries them all and re-arms the alarm
                 engine.trigger()

@@ -1,7 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.javafx
 
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioPlayer
-import io.github.jamal_wia.kmptoolkit.audio.player.PlayerState
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -63,11 +62,6 @@ internal object GeneratedMedia {
 
     private fun isSync(bytes: ByteArray, at: Int): Boolean =
         bytes[at] == 0xFF.toByte() && (bytes[at + 1].toInt() and 0xE0) == 0xE0
-}
-
-/** Waits (flow wait, hard bound) until the state matches [predicate]. */
-internal fun AudioPlayer.awaitState(predicate: (PlayerState) -> Boolean): PlayerState = runBlocking {
-    withTimeout(HANG_MS) { stateFlow.first(predicate) }
 }
 
 /**

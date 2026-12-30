@@ -97,7 +97,9 @@ public annotation class ToolkitInternalApi
 `kmptoolkit-core` is not a module you depend on: it is pulled in transitively by the modules that
 share something through it (today: the `StateMachineLock` the audio player, the video player and
 the audio recorder serialize their state machines with; the iOS idle-timer holder the system-bars
-wake lock and the video surface share; and the marker itself, which `kmptoolkit-files` exposes as an
+wake lock and the video surface share; the iOS audio-session coordinator and audio engine; the hook through which `kmptoolkit-scheduler-ringing` replaces a
+pending notification of `kmptoolkit-scheduler` on iOS and drops an alarm cancelled while it is being delivered on
+Android; and the marker itself, which `kmptoolkit-files` exposes as an
 `api` dependency for its internal SPI). Everything in it
 is `@ToolkitInternalApi`; see [`kmptoolkit-core/`](kmptoolkit-core/01-overview.md).
 
@@ -169,9 +171,9 @@ than hidden:
 
 ## Compose modules are opt-in artifacts
 
-Only five modules depend on Compose Multiplatform: `kmptoolkit-systembars`,
-`kmptoolkit-logging-overlay`, `kmptoolkit-language-compose`, `kmptoolkit-hardware-keys` and
-`kmptoolkit-video-player-compose`. Every other module is plain Kotlin
+Only six modules depend on Compose Multiplatform: `kmptoolkit-systembars`,
+`kmptoolkit-logging-overlay`, `kmptoolkit-language-compose`, `kmptoolkit-hardware-keys`,
+`kmptoolkit-video-player-compose` and `kmptoolkit-permission-compose`. Every other module is plain Kotlin
 with no UI framework dependency — adding, say, `kmptoolkit-uploader` to a non-Compose (or non-UI)
 target never pulls in Compose. A module whose core capability is useful outside Compose too splits
 into a plain-Kotlin base and a `-compose` companion (`kmptoolkit-language` /
@@ -239,15 +241,16 @@ The rules for a module that does this:
 
 ## Desktop targets
 
-Nineteen artifacts also publish `jvm`: `kmptoolkit-systembars`, `kmptoolkit-storage`,
+Twenty-one artifacts also publish `jvm`: `kmptoolkit-systembars`, `kmptoolkit-storage`,
 `kmptoolkit-files` and `kmptoolkit-location`, each with its `-testing` fixtures, `kmptoolkit-language`
 with `kmptoolkit-language-compose`, `kmptoolkit-hardware-keys`, `kmptoolkit-hijri`, `kmptoolkit-logging`,
 `kmptoolkit-video-player` with its `-testing` and `-compose` companions, `kmptoolkit-audio-player` with its
-`-testing` fixtures, and the internal support artifact `kmptoolkit-core`. Six more are **JVM-only** — the desktop
+`-testing` fixtures, `kmptoolkit-audio-recorder` with its `-testing` fixtures, and the internal support artifact
+`kmptoolkit-core`. Seven more are **JVM-only** — the desktop
 video engines `kmptoolkit-video-player-vlcj` and `kmptoolkit-video-player-javafx`, the desktop audio engines
 `kmptoolkit-audio-player-javafx` and `kmptoolkit-audio-player-vlcj` with their internal adapter
-`kmptoolkit-audio-player-video-bridge`, and the optional JDK 21 key-store bridge
-`kmptoolkit-storage-jna`, built with the `kmptoolkit.library.jvm` convention. Every other module stays Android + iOS,
+`kmptoolkit-audio-player-video-bridge`, the desktop Opus encoder `kmptoolkit-audio-recorder-opus`, and the optional
+JDK 21 key-store bridge `kmptoolkit-storage-jna`, built with the `kmptoolkit.library.jvm` convention. Every other module stays Android + iOS,
 and the exception is narrow and deliberate.
 
 All of them are compiled to one bytecode level, Java 21, so a desktop consumer needs JDK 21 or
@@ -341,6 +344,15 @@ in **shared** code:
   `kmptoolkit-audio-player-video-bridge`, so the audio player inherits engines that are already hardened and the
   suite keeps one native-player implementation per engine rather than two. The bridge is published only so the two
   engine artifacts resolve; its public symbols are `@ToolkitInternalApi`.
+- **Audio recorder and live playback.** A recording request, its chunk stream and its events are the types of shared
+  code (a speech recognizer, a call screen), and `LiveAudioPlayer` plays in the same place, so
+  `kmptoolkit-audio-recorder` and its `-testing` fixtures publish `jvm` like the player. The desktop half is real and
+  is built the way the secure store's native binding is: `kmptoolkit-core` owns one `DesktopAudioHost` seam that runs
+  on Java Sound on JDK 21, and on JDK 22+ loads the CoreAudio, WASAPI or PulseAudio host of its own `ffm` compilation
+  (`kmptoolkit.ffm`) by one class name behind the same runtime gate. The consumer adds no dependency and no native
+  library. Where a system or a runtime cannot do something, the answer is a typed unsupported, never a silent gap.
+  The one codec the desktop systems do not offer, Opus, is the separate JVM-only `kmptoolkit-audio-recorder-opus`: it
+  brings a third-party dependency (Concentus, BSD-3), which only an app that passes it to the recorder inherits.
 - **Core.** `kmptoolkit-core` is not a capability at all: it holds the cross-module internal API
   (`@ToolkitInternalApi`, `StateMachineLock`). It publishes `jvm` only because
   `kmptoolkit-video-player`, `kmptoolkit-audio-player`, `kmptoolkit-location`, `kmptoolkit-files`, the `jvm` source set of
@@ -393,25 +405,28 @@ survives on review attention. Every Android-touching module carries a `LibraryMa
 reads the merged manifest through a real `PackageManager` and asserts what is in it.
 
 One caveat, found the hard way in two modules: the merged **test** manifest is not the merged
-library manifest. AndroidX's test runner contributes `android.permission.REORDER_TASKS`, and AGP
-synthesises `<pkg>.test.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. Neither reaches a consumer.
-Subtract that named set and assert the remainder is empty — do not weaken the assertion to a
-handful of named-absence checks, which would pass for any permission nobody thought to list.
+library manifest. AndroidX's test runner contributes `android.permission.REORDER_TASKS`, which
+reaches no consumer. `<pkg>.test.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` comes from `androidx.core`'s
+manifest: it is in the set because of the test classpath or because the module itself depends on
+`androidx.core`, and in the second case a consumer gets it too, as an app-private signature
+permission. Subtract that named set and assert the remainder is empty — do not weaken the assertion
+to a handful of named-absence checks, which would pass for any permission nobody thought to list.
 
 ### When a dependency merges permissions anyway
 
 The invariant is that **KMPToolkit's own manifests declare nothing**. It cannot be that no
 permission ever reaches a consumer, because a third-party dependency has its own manifest:
-`kmptoolkit-biometric` depends on `androidx.biometric`, which merges `USE_BIOMETRIC`,
-`USE_FINGERPRINT` and `REORDER_TASKS` into every consumer, and stripping them breaks the prompt.
+`kmptoolkit-biometric` depends on `androidx.biometric`, which merges `USE_BIOMETRIC` and
+`USE_FINGERPRINT` into every consumer, and `androidx.core` behind it adds its app-private
+`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; stripping them breaks what declares them.
 
 Where that happens, the honest response is not to pretend otherwise:
 
-1. Pin the **exact** set in the module's `LibraryManifestTest`, so a dependency upgrade that adds a
-   fourth permission fails the build rather than arriving silently in someone's app.
+1. Pin the **exact** set in the module's `LibraryManifestTest`, so a dependency upgrade that adds another
+   permission fails the build rather than arriving silently in someone's app.
 2. Document the set, and why it cannot be removed, in the module's `05-platform-notes.md`.
 
-A consumer who reads "this library declares no permissions" and then finds three in their merged
+A consumer who reads "this library declares no permissions" and then finds some in their merged
 manifest has been misled, however technically true the claim was.
 
 ## Android manifests

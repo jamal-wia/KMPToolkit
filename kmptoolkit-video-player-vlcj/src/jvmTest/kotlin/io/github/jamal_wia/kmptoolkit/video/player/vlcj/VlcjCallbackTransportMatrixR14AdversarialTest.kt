@@ -12,7 +12,7 @@ import kotlinx.coroutines.runBlocking
 /**
  * D2 round 14, Q3: every libvlc event the engine handles, delivered on the event thread of the fake runtime after each
  * transport call, in a playing context and in an ended one (the events libvlc queued before the call and delivers after it).
- * The libvlc library cannot run on this machine (x86_64 library, arm64 JVM), so the fake runtime is the only tier.
+ * The fake runtime is the tier: it needs no libvlc.
  *
  * Invariants of a cell: no exception on either thread; no native call and no listener event after `release()`; at most
  * one completion per end of the source; no buffering state left on after the end or an error; the published position

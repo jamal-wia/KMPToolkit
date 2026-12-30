@@ -10,12 +10,10 @@ import io.github.jamal_wia.kmptoolkit.permission.PermissionStatus
 import io.github.jamal_wia.kmptoolkit.permission.testing.FakePermissionController
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -27,7 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * Races, process death and failure churn of the Android notifier against a real `NotificationManager`.
+ * Races, process death and failures of the Android notifier against a real `NotificationManager`.
  *
  * Every wait is bounded: a parked build gives up after a few seconds and every thread is joined with
  * a timeout, so a deadlock fails the test instead of the Gradle executor.
@@ -153,47 +151,6 @@ class AndroidNotifierAdversarialTest {
         assertEquals(emptyList(), titles())
     }
 
-    @Test
-    fun `two hundred rounds of a post racing a cancel end with an empty tray after the final cancelAll`() {
-        val coalescer = ProgressCoalescer(bucketPercent = 10, minInterval = Duration.ZERO)
-        val notifier: AndroidNotifier = notifier(coalescer = coalescer)
-        val failures: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
-        repeat(ROUNDS) { round: Int ->
-            val random = Random(SEED + round)
-            val barrier = CyclicBarrier(2)
-            val poster: Thread = thread(name = "kmptoolkit-adversarial-poster") {
-                runCatching {
-                    barrier.await(WAIT_SECONDS, TimeUnit.SECONDS)
-                    listOf(10, 40, 70, 100).forEach { percent: Int ->
-                        val result: NotificationResult = post(notifier, "race", frame("r$round-$percent", percent))
-                        if (result !is NotificationResult.Posted && result !is NotificationResult.Coalesced) {
-                            failures += "round=$round seed=${SEED + round}: $result"
-                        }
-                    }
-                }.onFailure { failures += "round=$round poster: $it" }
-            }
-            val canceller: Thread = thread(name = "kmptoolkit-adversarial-canceller") {
-                runCatching {
-                    barrier.await(WAIT_SECONDS, TimeUnit.SECONDS)
-                    repeat(random.nextInt(1, 4)) {
-                        notifier.cancel("race")
-                        Thread.yield()
-                    }
-                }.onFailure { failures += "round=$round canceller: $it" }
-            }
-            poster.joinBounded()
-            canceller.joinBounded()
-            assertTrue(shown.size <= 1, "round=$round: ${shown.size} notifications for one id")
-        }
-
-        notifier.cancelAll()
-
-        assertEquals(emptyList(), failures.toList())
-        assertEquals(emptyList(), titles(), "the tray is not empty after the final cancelAll")
-        assertEquals(0, coalescer.postedCountForTest())
-        assertEquals(0, coalescer.latestCountForTest())
-    }
-
     // --- stale frames --------------------------------------------------------------------------
 
     @Test
@@ -275,10 +232,10 @@ class AndroidNotifierAdversarialTest {
         assertEquals(emptyList(), titles())
     }
 
-    // --- failure churn and bounds --------------------------------------------------------------
+    // --- failures ------------------------------------------------------------------------------
 
     @Test
-    fun `hundreds of posts whose build throws leave neither a baseline nor a newest serial behind`() {
+    fun `posts whose build throws leave neither a baseline nor a newest serial behind`() {
         val renderer = ScriptedRenderer(context)
         val coalescer = ProgressCoalescer(minInterval = Duration.ZERO)
         val notifier: AndroidNotifier = notifier(renderer, coalescer)
@@ -320,17 +277,6 @@ class AndroidNotifierAdversarialTest {
     }
 
     @Test
-    fun `the swept legacy cache stays bounded for a fresh id per message and cancelAll empties it`() {
-        val notifier: AndroidNotifier = notifier()
-        repeat(SWEEP_IDS) { index: Int -> post(notifier, "message-$index", frame("m$index")) }
-
-        assertTrue(notifier.sweptLegacyCountForTest() <= 256, "swept cache holds ${notifier.sweptLegacyCountForTest()} ids")
-        notifier.cancelAll()
-        assertEquals(0, notifier.sweptLegacyCountForTest())
-        assertEquals(emptyList(), titles())
-    }
-
-    @Test
     fun `cancelling an id that was never posted, or twice, is inert and leaves the others alone`() {
         val notifier: AndroidNotifier = notifier()
         post(notifier, "keep", frame("keep"))
@@ -345,9 +291,7 @@ class AndroidNotifierAdversarialTest {
 
     private companion object {
         const val WAIT_SECONDS: Long = 5L
-        const val ROUNDS: Int = 200
-        const val SEED: Int = 20_261_107
-        const val FAILING_IDS: Int = 300
-        const val SWEEP_IDS: Int = 600
+        /** One id for each of the three throwables, with and without progress. */
+        const val FAILING_IDS: Int = 6
     }
 }

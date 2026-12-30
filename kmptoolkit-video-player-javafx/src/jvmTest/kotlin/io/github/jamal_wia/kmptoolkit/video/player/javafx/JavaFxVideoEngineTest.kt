@@ -44,7 +44,7 @@ class JavaFxVideoEngineTest {
     @BeforeTest
     fun setUp() {
         assumeJavaFxMedia()
-        engine = JavaFxVideoEngine()
+        engine = realMediaEngine()
         listener = RecordingListener()
         engine.setListener(listener)
     }
@@ -69,6 +69,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun loadingAnAssetReportsDurationAndPictureSize() {
+        assumeRealVideo()
         load()
 
         assertTrue(abs(engine.durationMs() - TestClip.DURATION_MS) <= 100L, "duration ${engine.durationMs()}")
@@ -80,6 +81,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun loadingAFileWorksLikeAnAsset() {
+        assumeRealVideo()
         load(VideoSource.File(TestClip.copyToTempFile().absolutePath))
         assertTrue(abs(engine.durationMs() - TestClip.DURATION_MS) <= 100L, "duration ${engine.durationMs()}")
     }
@@ -115,6 +117,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun framesHaveThePictureSizeAndItsContent() {
+        assumeRealVideo()
         load()
         engine.start()
 
@@ -132,6 +135,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun aFrameIsProducedWithoutPlaying() {
+        assumeRealVideo()
         load()
         // Loaded but never started: a surface should still show the first picture.
         awaitFrame { it.width == TestClip.WIDTH }
@@ -139,6 +143,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun playingAdvancesThePositionAndPauseHoldsIt() {
+        assumeRealVideo()
         load()
         engine.start()
         awaitTrue(message = { "position ${engine.positionMs()}" }) { engine.positionMs() >= 500L }
@@ -152,6 +157,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun seekMovesThePlayheadWhilePaused() {
+        assumeRealVideo()
         load()
         engine.seekTo(1_500L)
         awaitTrue(message = { "position ${engine.positionMs()}" }) { engine.positionMs() in 1_400L..1_700L }
@@ -161,6 +167,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun playingToTheEndCompletesOnce() {
+        assumeRealVideo()
         load()
         engine.seekTo(2_600L)
         engine.start()
@@ -171,6 +178,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun startAfterCompletionPlaysFromTheBeginning() {
+        assumeRealVideo()
         load()
         engine.seekTo(2_700L)
         engine.start()
@@ -182,14 +190,18 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun seekAfterCompletionStaysPaused() {
+        assumeRealVideo()
         load()
         engine.seekTo(2_600L)
         engine.start()
         awaitTrue(message = { "events ${listener.events}" }) { EngineEvent.Completed in listener.events }
 
         // JavaFX itself leaves its status at PLAYING here; on a backend that honours it, the seek
-        // below would resume playback. The engine must have paused it.
-        awaitTrue(message = { "status ${inspect().status}" }) { inspect().status == "PAUSED" }
+        // below would resume playback. The engine must have paused it - except on Windows, where a pause here breaks
+        // the player (FxHost.pauseAtEndWedges) and the engine pauses at the seek instead.
+        if (!JavaFxHost.pauseAtEndWedges) {
+            awaitTrue(message = { "status ${inspect().status}" }) { inspect().status == "PAUSED" }
+        }
 
         // The player reports Paused after this seek; the engine must not quietly play on from here.
         engine.seekTo(1_000L)
@@ -206,6 +218,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun loopingRestartsWithoutCompleting() {
+        assumeRealVideo()
         load()
         engine.setLooping(true)
         engine.seekTo(2_500L)
@@ -223,6 +236,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun settingsGivenBeforeLoadAreApplied() {
+        assumeRealVideo()
         engine.setLooping(true)
         engine.setVolume(0f)
         engine.setSpeed(2f)
@@ -253,6 +267,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun speedSetWhilePausedHoldsAfterResuming() {
+        assumeRealVideo()
         load()
         // Played from 2 s, so every playhead read before the seek back to 0 below is 2 s or more.
         // JavaFX seeks asynchronously, and its first reading after a seek can still show the old
@@ -275,6 +290,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun aPlayheadReadBeforeASeekLandsDoesNotReplaceItsTarget() {
+        assumeRealVideo()
         load()
         engine.start()
         awaitTrue(message = { "position ${engine.positionMs()}" }) { engine.positionMs() >= 500L }
@@ -310,6 +326,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun settingsChangedAfterLoadReachThePlayer() {
+        assumeRealVideo()
         load()
         engine.setVolume(0.25f)
         engine.setSpeed(0.5f)
@@ -324,6 +341,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun aCallOnTheFxThreadDoesNotOvertakeOneQueuedFromAnotherThreadBeforeIt() {
+        assumeRealVideo()
         load()
         // start() from another thread is queued on the FX thread; pause() right after it, made on
         // the FX thread itself (where engine callbacks arrive), must still land after it — or the
@@ -342,6 +360,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun settingsMadeOnTheFxThreadAfterOnesQueuedFromAnotherThreadWin() {
+        assumeRealVideo()
         load()
         onFxThread {
             thread {
@@ -374,6 +393,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun theFramePulseStopsOncePausedOnAPictureAndRestartsOnPlayAndSeek() {
+        assumeRealVideo()
         load()
         awaitFrame()
         awaitTrue(message = { "a settled picture needs no pulse: ${inspect().describe()}" }) {
@@ -392,6 +412,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun playingAgainAfterThePulseSettledKeepsProducingFrames() {
+        assumeRealVideo()
         load()
         awaitFrame()
         awaitTrue(message = { "settled: ${inspect().describe()}" }) { !inspect().pulsing }
@@ -408,6 +429,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun releaseIsIdempotentAndClearsEverything() {
+        assumeRealVideo()
         load()
         engine.start()
         awaitFrame()
@@ -427,6 +449,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun nothingReachesTheListenerOrTheFramesAfterRelease() {
+        assumeRealVideo()
         load()
         engine.seekTo(2_500L)
         engine.start()
@@ -442,6 +465,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun loadAfterReleaseWorks() {
+        assumeRealVideo()
         load()
         engine.release()
 
@@ -453,6 +477,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun loadingANewSourceReplacesTheOldOne() {
+        assumeRealVideo()
         load()
         engine.seekTo(2_500L)
         engine.start()
@@ -464,7 +489,7 @@ class JavaFxVideoEngineTest {
     @Test
     fun cancellingALoadLeavesNothingPlayable() = runBlocking {
         val job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
-            engine.load(VideoSource.Asset(TestClip.ASSET))
+            engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET))
         }
         job.cancelAndJoin()
         assertTrue(job.isCancelled)
@@ -475,14 +500,14 @@ class JavaFxVideoEngineTest {
         assertTrue(listener.events.isEmpty(), "${listener.events}")
 
         // And the engine is still usable.
-        withTimeout(LOAD_TIMEOUT_MS) { engine.load(VideoSource.Asset(TestClip.ASSET)) }
+        withTimeout(LOAD_TIMEOUT_MS) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) }
         assertTrue(engine.durationMs() > 0L)
     }
 
     @Test
     fun releaseDuringALoadFailsThatLoad() = runBlocking {
         val loading = async(Dispatchers.Default) {
-            runCatching { engine.load(VideoSource.Asset(TestClip.ASSET)) }
+            runCatching { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) }
         }
         engine.release()
         val result: Result<Unit> = withTimeout(LOAD_TIMEOUT_MS) { loading.await() }
@@ -500,6 +525,7 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun everyFrameOwnsItsPixels() {
+        assumeRealVideo()
         load()
         engine.start()
         // A consumer may hold any frame for as long as it likes (the flow is conflated): no two

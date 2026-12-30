@@ -32,7 +32,7 @@ class JavaFxManyPlayersAndRemoteFileR9AdversarialTest {
         val threadsBefore: Int = Thread.getAllStackTraces().size
         val workers: List<Thread> = (0 until count).map { i: Int ->
             Thread {
-                val player: VideoPlayer = createJavaFxVideoPlayer()
+                val player: VideoPlayer = realMediaPlayer()
                 players += player
                 try {
                     runBlocking { withTimeout(60_000L) { player.prepare(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
@@ -60,9 +60,9 @@ class JavaFxManyPlayersAndRemoteFileR9AdversarialTest {
         assertTrue(moving >= count * 2 / 3, "only $moving of $count players had moved")
         System.gc()
         Thread.sleep(500L)
-        val fresh: VideoPlayer = createJavaFxVideoPlayer()
+        val fresh: VideoPlayer = realMediaPlayer()
         try {
-            runBlocking { withTimeout(30_000L) { fresh.prepare(VideoSource.Asset(TestClip.ASSET)) } }
+            runBlocking { withTimeout(30_000L) { fresh.prepare(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
             fresh.setPlaybackSpeed(3f)
             fresh.play()
             awaitTrue(timeoutMs = 10_000L, message = { "the fresh player never completed: ${fresh.stateFlow.value}" }) { fresh.stateFlow.value is VideoPlayerState.Completed }
@@ -74,9 +74,9 @@ class JavaFxManyPlayersAndRemoteFileR9AdversarialTest {
 
     @Test
     fun `a Remote source that is a file url plays as the docs say it is passed to JavaFX as is`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val file: File = TestClip.copyToTempFile()
-        val player: VideoPlayer = createJavaFxVideoPlayer()
+        val player: VideoPlayer = realMediaPlayer()
         try {
             runBlocking { withTimeout(30_000L) { player.prepare(VideoSource.Remote(file.toURI().toString())) } }
             assertTrue(player.stateFlow.value is VideoPlayerState.Ready, "${player.stateFlow.value}")

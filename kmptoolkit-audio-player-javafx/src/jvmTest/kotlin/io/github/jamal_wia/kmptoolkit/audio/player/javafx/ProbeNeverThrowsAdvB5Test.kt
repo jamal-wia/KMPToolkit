@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.javafx
 
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -41,14 +40,12 @@ class ProbeNeverThrowsAdvB5Test {
         assertTrue(probe { })
     }
 
-    @Ignore("Known gap, to be fixed later: the video engine does not turn an Error that is not a linkage error into \"not available\"; the audio probes already guard against it, and the video engine is frozen for this release")
     @Test
     fun `a toolkit start that throws an assertion error is reported as not available and does not throw`() {
         val outcome: Result<Boolean> = runCatching { probe { throw AssertionError("toolkit assertion") } }
         assertEquals(Result.success(false), outcome, "the probe threw instead of answering false: $outcome")
     }
 
-    @Ignore("Known gap, to be fixed later: the video engine does not turn an Error that is not a linkage error into \"not available\"; the audio probes already guard against it, and the video engine is frozen for this release")
     @Test
     fun `a toolkit start that throws an internal error is reported as not available and does not throw`() {
         val outcome: Result<Boolean> = runCatching { probe { throw InternalError("toolkit internal error") } }

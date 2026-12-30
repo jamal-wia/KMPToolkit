@@ -337,6 +337,9 @@ the tag. What that means for an app updated in place:
 | `ChannelBlocked` | that channel, or its group, is muted (Android 8+) | offer a link to that channel's settings |
 | `Failed` | icon that does not resolve, framework refusal | log it; it is a bug, not a user state |
 
+To explain a muted channel before posting, use
+[`CommonPermission.NotificationChannel` in a permission flow](../kmptoolkit-permission/03-guide.md#notification-channels-and-nfc).
+
 None of these is a string to show a user, and none of them is thrown — the only exception `post`
 raises is for a blank `id`, above. Both are deliberate.
 

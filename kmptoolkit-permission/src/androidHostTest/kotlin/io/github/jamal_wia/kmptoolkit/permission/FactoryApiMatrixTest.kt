@@ -97,6 +97,8 @@ class FactoryApiMatrixTest {
             if (sdk < 29) put(CommonPermission.MotionActivity, PermissionStatus.Granted)
             if (sdk >= 29) put(CommonPermission.PhotoLibraryAdd, PermissionStatus.Granted)
             put(AndroidPermission.LocalNetwork, PermissionStatus.Granted)
+            // Install-time, and this manifest declares only the dialog strings.
+            put(CommonPermission.Nfc, PermissionStatus.Unavailable)
         }
         for (entry in catalog) {
             assertEquals(expected.getValue(entry), controller.check(entry), "$entry on API $sdk")

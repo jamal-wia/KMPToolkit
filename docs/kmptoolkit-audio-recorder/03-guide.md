@@ -1,400 +1,446 @@
 # kmptoolkit-audio-recorder — Guide
 
-Common scenarios, from a first recording to the edges that bite.
-
 ## The lifecycle
 
+The authoritative table is in the KDoc of `AudioRecorder`, repeated in [the API reference](04-api-reference.md#transition-table).
+
 ```
-                prepare
-   Idle ─────────────────────► Preparing ──► Ready ──start──► Recording ◄──resume── Paused
-     ▲                             │           │                 │  │                  │
-     │                             │ failure   │ cancel          │  └──────pause───────┘
-     │                             ▼           │                 │ stop
-     │                          Failed ────────┴──► Idle         ▼
-     │                             │                          Completed
-     └──────── cancel ─────────────┴──────── prepare ─────────────┘
-
-   the system ends a recording (Recording / Paused) ──► Interrupted   [file finalized]
-                                                   └──► Failed(RecordingLost)  [file not finalized]
-   the system ends a prepared recording (Ready) ──► Failed(RecordingLost)  [no file: it was empty]
-   Interrupted ── prepare ──► Ready      Interrupted ── stop ──► (same file, no change)
-   Interrupted ── cancel ──► Idle        Failed with a file ── cancel ──► Idle
-
-   release (from anywhere) ──► Released   [terminal]
+Idle -prepare-> Preparing -> Ready | Armed (pre-roll or trigger) -start-> Recording | WaitingForSound
+Recording <-pause/resume-> Paused        stop -> Completed        cancel -> Idle (files deleted)
+system ends it -> Interrupted(result, reason)        failure -> Failed(error, partial)
+release (from anywhere) -> Released
 ```
 
-The authoritative version is the table in `AudioRecorder`'s KDoc, repeated in
-[`04-api-reference.md`](04-api-reference.md#transition-table). Three rules are worth stating in
-prose because they are the ones people guess wrong:
+- `start` never resumes; from `Paused` call `resume`.
+- `cancel` deletes every file the recording created. `release` keeps the files of an active recording and deletes those
+  of one only prepared.
+- An illegal call returns `RecorderError.IllegalState` and changes nothing.
+- `Armed` and a trigger mean the microphone is on (and the privacy indicator with it) before anything is written.
 
-1. **`start` never resumes.** From `Paused` you call `resume`; `start` is refused. "Start" always
-   means "start from zero", so a mis-wired button cannot silently append to an old recording.
-2. **`cancel` is for abandoning, `release` is for disposing.** `cancel` deletes the partial file and
-   returns to `Idle`, ready to record again; from `Interrupted` that file is already finalized and
-   playable, and `cancel` deletes it all the same. `release` frees the native handle forever and **keeps**
-   the file — losing the screen is not a decision that the audio was unwanted. (Releasing from
-   `Ready` does delete: that file holds nothing, and nothing could clean it up later.)
-3. **An illegal call is inert.** It returns `RecorderError.IllegalState` and changes nothing: not
-   the state, not the file, not the native recorder. You can ignore the result of a redundant
-   `pause()` or `start()` without risk. (A `stop()` from `Interrupted` is not illegal: it returns
-   the file again.)
+## Recipes
 
-## Handling errors
-
-Every operation returns a `RecorderResult`. The interesting branch is `prepare`, which is where all
-the pre-flight checks live. The permission request in the sample is app-level code
-(`permissionController` is a `PermissionController` of `kmptoolkit-permission`, or any flow of your
-own); the recorder itself does not depend on that module:
+### Speech recognition: live stream and the same audio in a file
 
 ```kotlin
-when (val result = recorder.prepare()) {
-    is RecorderResult.Success -> recorder.start()
-    is RecorderResult.Failure -> when (val error = result.error) {
-        RecorderError.PermissionDenied ->
-            if (permissionController.request(CommonPermission.Microphone).isGranted) {
-                recorder.prepare()                                    // the grant came through: prepare again
-            }
-
-        is RecorderError.InsufficientStorage ->
-            showMessage(freeUpSpace(needed = error.requiredBytes))
-
-        is RecorderError.DirectoryNotWritable ->
-            reportBug("cannot write to ${error.path}")
-
-        is RecorderError.UnsupportedFormat ->
-            fallBackTo(AudioFormat.M4A)
-
-        is RecorderError.EngineFailure ->
-            reportBug(error.cause)                                    // microphone busy, codec gone
-
-        is RecorderError.RecordingLost ->
-            Unit                                                      // only ever carried by state, see below
-
-        is RecorderError.IllegalState ->
-            Unit                                                      // look at error.state, see below
-
-        is RecorderError.AlreadyReleased ->
-            error("a bug in this screen's own wiring")                // never a user's fault
-    }
-}
-```
-
-`AlreadyReleased` means *your* code is wrong: you used a recorder you had disposed of. Treat it like
-a failed assertion, not like a condition to display. `IllegalState` usually means the same — a
-button wired to the wrong state — but **not always**: the system can end a recording at any moment,
-and a call that races with it is refused too. `start()`, `pause()` and `resume()` return
-`IllegalState` when a system event is being finalized, with the state that is still published
-(`Ready`, `Recording` or `Paused`) in `error.state`; a moment later `state` moves to `Interrupted`
-or `Failed`. So do not `error(...)` on `IllegalState` from a user's tap: read `state` (or just let
-the next emission render), because the `Interrupted` that is about to arrive is the real answer.
-`prepare()`, `stop()` and `cancel()` do not fail that way: they suspend until the finalization
-lands and then act on the state it produced.
-
-Failures also land in `state` as `RecorderState.Failed(error)`, so a screen that renders from the
-flow does not have to capture return values as well. Both paths report the same error object. When a
-failure leaves a file behind — a failed `stop()`, or a recording the system ended and the recorder
-could not finalize — `Failed.outputPath` carries it. `cancel()` is legal from exactly those
-`Failed` states and deletes the file; from a `Failed` with no path there is nothing to delete and it
-stays illegal.
-
-`RecorderError.EngineFailure` is always the answer to a call you made. A failure that happens on
-its own is not reported through it: see the next section. (`RecordingLost` appears in the sample
-above only because a `when` over `RecorderError` has to be exhaustive; no call returns it.)
-
-## When the system ends a recording
-
-A long recording can be ended by the system while your app is not calling anything: an incoming
-call or Siri takes the audio session (iOS), the OS silences the microphone for a call or because
-the app captures from the background (Android 10+), the volume runs out of room, or the media
-service dies. The recorder notices, tries to finalize the file, and moves `state` on its own:
-
-| `state` | The file | Meaning |
-|---|---|---|
-| `Interrupted(recording, reason)` | finalized and playable, holds everything up to the moment it ended (see the iOS suspension caveat below) | `recording.duration` is `elapsed` as it was frozen |
-| `Failed(RecordingLost(reason, cause), outputPath)` | kept, may be unplayable | the file could not be finalized (or is gone: deleted or replaced by a directory while recording) — an unfinalized M4A usually does not play, an AAC (ADTS) file usually does |
-| `Failed(RecordingLost(reason), outputPath = null)` | deleted — it was empty | the recorder was prepared but never started |
-
-`reason` is an `InterruptionReason`: `AudioSessionInterrupted` (iOS: a call, Siri, an alarm,
-another app, or the app having been suspended — reported only on return, with a duration that can
-include the suspended time), `MicrophoneSilenced` (Android 10+: the OS silenced
-the input and it stayed silenced for a moment), `StorageLow` (free space fell below the reserve the
-library keeps for finalizing), and `EngineDied(platformCode)` (the media service died or reported
-an error).
-
-```kotlin
-recorder.state.collect { state ->
-    when (state) {
-        is RecorderState.Interrupted -> {
-            segments += state.recording                 // already finalized: keep it, play it, upload it
-            when (state.reason) {
-                InterruptionReason.AudioSessionInterrupted -> showBanner(RecordingStopped.Call)
-                InterruptionReason.MicrophoneSilenced -> showBanner(RecordingStopped.MicrophoneBusy)
-                InterruptionReason.StorageLow -> showBanner(RecordingStopped.StorageLow)
-                is InterruptionReason.EngineDied -> showBanner(RecordingStopped.Failure)
-            }
-        }
-        is RecorderState.Failed -> when (val error = state.error) {
-            is RecorderError.RecordingLost -> {
-                // The system ended it and the file could not be closed properly.
-                state.outputPath?.let { path -> offerSalvage(path) }   // may not play
-                showBanner(RecordingStopped.Failure)
-            }
-            else -> showError(error)
-        }
-        else -> Unit
-    }
-}
-```
-
-What to do with it:
-
-- **Save it once.** `Interrupted.recording` is the file your collector just saw, and `stop()` from
-  `Interrupted` returns **the same file** — so a screen that adds `state.recording` to its list on
-  `Interrupted` and again from the result of a stop button must dedupe by `recording.path`.
-- **Do not rely on seeing every `Interrupted`.** `state` is a `StateFlow`, which conflates: a
-  collector that is slow (or not running, as in a backgrounded screen) can miss an `Interrupted`
-  that a quick `prepare()` replaced with `Preparing`/`Ready`. If you start the next segment
-  right away, take the file from `state` in the same collector that observes it, or read
-  `state.value` before calling `prepare()`.
-- **Treat it as a finished segment.** A long recording is a series of segments: keep the file in
-  `Interrupted.recording`, and call `prepare()` again for the next one when the user is ready. The
-  recorder never resumes by itself when the call ends, and `resume()` is refused from
-  `Interrupted`.
-- **`stop()` is still safe to call.** From `Interrupted` it returns the same file as a success and
-  changes nothing, so a stop button that was tapped a moment after the system ended the recording
-  gets the file rather than an error.
-- **To discard, call `cancel()`.** From `Interrupted` and from a `Failed` that carries a path it
-  deletes the file and returns to `Idle`. `prepare()` never deletes an interrupted or lost file —
-  it is yours.
-- **A stop or cancel that is already running wins.** If your `stop()` or `cancel()` started before
-  the system's event was handled, the event is ignored: a discard is never reported as a saved
-  recording, and a normal stop is never reported as a failure. Only the first event of a recording
-  counts.
-- **Nothing is reported while it is not your recording.** `elapsed` freezes the moment the event
-  was observed, `level` drops to `0f` and `levelSamples` stops. For `MicrophoneSilenced` the moment
-  is when the silencing began, not when it was reported, so `elapsed` **steps back** by up to the
-  debounce (about 400 ms) when `Interrupted` arrives: the ticker keeps publishing during the
-  debounce. A timer that must never run backwards should clamp.
-
-`Interrupted` and `RecordingLost` are new cases of two sealed types, so a `when` over `RecorderState`
-or `RecorderError` without an `else` needs a branch for each. Platform requirements that keep a
-recording alive (a microphone foreground service on Android, the `audio` background mode on iOS)
-are still yours; this is how you learn when the platform ended one anyway — see
-[`05-platform-notes.md`](05-platform-notes.md#when-the-system-ends-a-recording).
-
-## Recording with pause
-
-```kotlin
-recorder.prepare()          // suspends — creates the directory, opens the file
-recorder.start()            // does not — a flip of the native recorder's state
-// … user taps pause
-recorder.pause()            // elapsed freezes; the file stays open
-// … user taps resume
-recorder.resume()           // elapsed continues from where it stopped
-val file = recorder.stop().getOrNull()   // suspends — finalizes the container
-```
-
-Paused time is not counted: pausing for a minute in the middle of a ten-second recording still
-produces `duration == 10.seconds`. Pause is not supported by every Android output format — if the
-platform refuses, `pause()` returns `RecorderError.EngineFailure` and **the recording keeps
-running**, which is the honest outcome. Handle it by hiding the pause button rather than by
-pretending it worked.
-
-## Showing a live input level
-
-Two flows carry the input loudness, both between `0f` (quiet) and `1f` (full scale) and both
-published every 50 ms while the recorder is `Recording` — the rate messenger waveforms draw at.
-Pick by what you draw:
-
-| You draw | Collect | Why |
-|---|---|---|
-| a pulsing indicator or a single bar showing the current loudness | `level` | a `StateFlow`: always has a current value and a collector sees the latest one |
-| a waveform that grows as the user speaks | `levelSamples` | a plain `Flow` with every sample, repeats included |
-
-The reason there are two is that `level` is a `StateFlow`, and a `StateFlow` drops a value equal to
-its predecessor. In silence `level` sits at `0f` and emits nothing, so a waveform built from it
-stops growing exactly when the user goes quiet; `levelSamples` keeps delivering the `0f`.
-
-```kotlin
-class VoiceNoteViewModel(private val recorder: AudioRecorder) : ViewModel() {
-
-    val bars: StateFlow<List<Float>> = recorder.levelSamples
-        .scan(emptyList<Float>()) { history, sample -> (history + sample).takeLast(MAX_BARS) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyList())
-
-    private companion object { const val MAX_BARS = 40 }
-}
-```
-
-A few things about them are worth knowing before you build on them:
-
-- **Nothing is measured until you collect.** A recorder whose level nobody collects never reads the
-  microphone's meter, so a screen that has no waveform pays nothing for the feature. Reading
-  `recorder.level.value` once does not count as collecting. Collecting `level`, `levelSamples`, or
-  both starts the same single meter; when the last collector of either leaves, `level` returns to
-  `0f` and sampling stops, and a new collector starts it again.
-- **They are `0f` or silent unless the recorder is `Recording`.** Pause, stop, cancel, and release
-  reset `level` at once, so a frozen bar is never left on screen, and `levelSamples` emits nothing
-  while paused, so a waveform pauses with the recording. After `release()` neither moves again.
-- **`levelSamples` is hot.** A collector receives the samples taken after it subscribed; there is no
-  replay, so collect it before `start()` if the first moments matter. A collector that falls more
-  than 64 samples (about three seconds) behind loses the oldest ones rather than slowing the meter.
-- **A value is a peak, not an average.** It is the loudest sample since the previous value, so a
-  short click between two updates still shows. It is also not smoothed: a bar that jumps between
-  values looks nervous, and easing it is a UI decision, so it is left to you.
-- **The scale is decibels, not amplitude.** `0f` is at or below `levelFloorDbfs` (`-50` by default),
-  `1f` is full scale, and the range between is linear in dB. Normal speech then lands in the upper
-  half of the range and room noise stays at the bottom. Raise the floor to ignore a noisy room;
-  lower it to show whispers. See [`05-platform-notes.md`](05-platform-notes.md#input-level) for how
-  each platform produces the number.
-- **They belong to one recorder instance.** If you create a recorder per segment, each one has its
-  own `level` and `levelSamples` and starts at `0f`; a waveform that spans segments has to keep its
-  own history, as the example above does.
-
-```kotlin
-val recorder = createAudioRecorder(
-    context,
-    AudioRecorderConfig(levelUpdateInterval = 33.milliseconds, levelFloorDbfs = -60f),
+val request = RecordingRequest(
+    outputs = RecordingOutputs(stream = StreamOutput(), files = listOf(WavOutput(OutputId("wav")))),
+    format = CaptureFormat(16_000, 1, SampleFormat.INT16),
 )
 ```
 
-## Where recordings go
+```kotlin
+val prepared = recorder.prepare(request).getOrNull() ?: return
+val audio: Flow<AudioChunk> = prepared.audio ?: return   // null only without a StreamOutput
+scope.launch {
+    audio.collect { chunk -> recognizer.send(chunk.samples) }
+    recognizer.finish()                                 // the flow completed: the last chunk is in
+}
+recorder.start().errorOrNull()?.let(::handle)
+```
 
-Nothing is hardcoded. `RecordingStorage` has three knobs and a default derived from your app:
+`PreparedRecording.audio` buffers from `prepare`, so nothing is lost before the first `collect`, and completes after the
+last chunk once the recording ends (stop, cancel, release, interruption or failure). It is meant for one collector.
+`AudioRecorder.audio` is the hot stream of all recordings: a collector gets only what is produced after it started, and
+it never completes. A slow collector loses the oldest chunks of its own buffer (`bufferedChunks`, on top of the chunks
+of the pre-roll) and the next chunk carries `droppedFrames`:
+`next.startFrame == previous.startFrame + previous.frameCount + next.droppedFrames`. The WAV is unaffected by a slow
+collector. With several collectors the sample array is shared: treat it as read-only. Where the hardware or a desktop host does not
+open at 16 kHz the library resamples and says so in `ActualFormat.resampledFrom`; an app that must not have the library
+convert passes `RateConversion.PLATFORM_ONLY` and gets `UnsupportedFormat` instead; the system may still convert, and
+`ActualFormat.deviceSampleRate` (where the platform tells it) says what the hardware runs at, so an app that wants
+unconverted audio requests that rate.
 
-| You set | Result |
-|---|---|
-| nothing | `<app-private files>/<your application id>/recording_<epochMillis>_<token>.m4a` |
-| `directoryName = "voice-notes"` | `<app-private files>/voice-notes/recording_<epochMillis>_<token>.m4a` (a nested name such as `"audio/notes"` works too; a leading `/` or a `.` / `..` segment is rejected) |
-| `directoryPath = "/…/cache/notes"` | `/…/cache/notes/recording_<epochMillis>_<token>.m4a` |
-| `fileNamePrefix = "note"` | `…/note_<epochMillis>_<token>.m4a` |
-| `prepare(outputPath = "…")` | exactly that path, config ignored. Must be absolute |
+Other apps' audio (music, a podcast) is paused while recording, wherever the platform can. To keep it playing, and
+heard by the microphone, add `playback = PlaybackPolicy(otherApps = OtherAppsAudio.MIX)` to the request.
 
-`<token>` is 32 random hex characters. The timestamp keeps generated names sortable, the token keeps
-them unique: two recorders sharing a directory can prepare in the same millisecond, and the wall
-clock can step backwards, and neither may hand two recordings one file.
+### Two-way conversation
 
 ```kotlin
-val recorder = createAudioRecorder(
-    context,
-    AudioRecorderConfig(
-        storage = RecordingStorage(directoryName = "voice-notes", fileNamePrefix = "note"),
-        format = AudioFormat.M4A,
-    ),
+val recorderRequest = RecordingRequest(
+    outputs = RecordingOutputs(stream = StreamOutput()),
+    format = CaptureFormat(16_000),
+    processing = ProcessingRequest.VoiceCommunication,
+    // By default the reply comes out of the loudspeaker unless a headset is connected, and other apps' audio pauses.
+)
+val player: LiveAudioPlayer = createLiveAudioPlayer(
+    context,                                        // Android only
+    LivePlaybackConfig(LiveAudioFormat(16_000, 1), usage = LivePlaybackUsage.VOICE_COMMUNICATION),
+)
+player.start()
+incoming.collect { samples -> player.writeAll(samples) }
+```
+
+`RecordingRequest.playback` is null by default, which means `PlaybackPolicy()`: on every platform a connected headset
+carries the reply (Bluetooth keeping its music quality unless the recording takes its microphone or echo cancellation
+narrows the routes), otherwise the loudspeaker; other apps' audio pauses where the platform can (desktop leaves it
+alone). `PlaybackPolicy(BuiltInOutput.EARPIECE, OtherAppsAudio.STOP)` asks for something else; ask
+`support(request).playback` first, since a platform that cannot do it refuses the request. With
+`otherAppsRequired = false` the wish about other apps is a best effort: it is never refused, and
+`PreparedRecording.otherApps` says what was asked of the platform. `PreparedRecording.output` and the `OutputChanged`
+event tell where the sound really goes.
+Once the recording has ended the player's own `LivePlaybackConfig.builtInOutput` applies (the loudspeaker by default),
+so a reply played after `stop()` is heard the same way.
+
+Not every platform gives all three processing features (see the platform notes). `VoiceCommunication` asks for each with
+`Toggle.IF_AVAILABLE`: it is never refused for a missing one, and `recorder.processing.value` tells what is applied (on
+iOS and macOS echo cancellation and noise suppression come together). `VoiceCommunicationStrict`, or `Toggle.ON`, is
+refused with `UnsupportedProcessing` instead; `AudioInputs.support` tells in advance.
+Neither the player nor, by default, the recorder resumes by itself after a phone call.
+
+### Which signal of the microphone
+
+On iOS `preferNoSystemAlertInterruptions = true` keeps an incoming call shown as a banner, and other system alerts,
+from interrupting a recording; answering the call still does. It is off by default, and Android and desktop ignore it.
+
+`inputSignal` chooses the signal the microphone is read from; `InputSignal.AUTO` (the default) lets the library pick.
+
+| Ask | Meaning | Android | iOS and macOS | Desktop |
+|---|---|---|---|---|
+| `AUTO` | the library picks | `UNPROCESSED` where declared, else `VOICE_RECOGNITION`; `VOICE_COMMUNICATION` with echo cancellation or noise suppression | measurement mode, voice-chat mode with voice processing | the system default |
+| `RAW` | no platform processing in the path | `UNPROCESSED` where the device declares it | measurement mode, while the library holds the session | refused |
+| `SPEECH` | tuned for speech recognition, no noise suppression and gain control | `VOICE_RECOGNITION` | refused | refused |
+| `STANDARD` | the plain default microphone, with the device maker's own tuning and level | `MIC` | session mode `default`, while the library holds the session | the default line |
+
+`recorder.input.value?.signal` (`ActualInput.signal`) tells what opened: `RAW`, `SPEECH`, `COMMUNICATION`, `STANDARD`, or
+`UNKNOWN` where the platform does not tell (an app-owned iOS session, device audio). The explicit choices never fall
+back: a signal the platform cannot open fails `prepare` with `UnsupportedCaptureOption(INPUT_SIGNAL, reason)`, and echo
+cancellation, noise suppression or gain control asked `ON` next to them with `UnsupportedProcessing(feature,
+COMBINATION_NOT_OFFERED)` (asked `IF_AVAILABLE` they are left off). `AudioInputs.support(request).inputSignals` answers in
+advance. Under `AUTO` the signal may be `SPEECH` where a device declares `UNPROCESSED` and cannot open it.
+`SPEECH` is Android only; `RAW` is the explicit choice that works on Android (where the device declares `UNPROCESSED`)
+and on iOS and macOS. Desktop offers `AUTO` and `STANDARD`, so an app that runs everywhere asks `AUTO` or checks
+`inputSignals` first. `STANDARD` is what 7.0 recorded on Android (`MediaRecorder.AudioSource.MIC`).
+
+```kotlin
+val raw = RecordingRequest(outputs = outputs, inputSignal = InputSignal.RAW)
+if (inputs.support(raw).inputSignals[InputSignal.RAW] == Support.Supported) recorder.prepare(raw)
+```
+
+**A speech signal from shared code.** An explicit signal is never swapped for another, so the fallback is the app's,
+decided in common code with the support query and no platform branches: `SPEECH` where offered (Android), else `RAW`
+where offered (iOS and macOS; it is the measurement mode, which Apple's own speech recognition sample uses), else
+`AUTO`.
+
+```kotlin
+suspend fun speechSignal(inputs: AudioInputs, request: (InputSignal) -> RecordingRequest): InputSignal =
+    listOf(InputSignal.SPEECH, InputSignal.RAW).firstOrNull { signal ->
+        inputs.support(request(signal)).inputSignals[signal] == Support.Supported
+    } ?: InputSignal.AUTO
+
+val signal = speechSignal(inputs) { RecordingRequest(outputs = outputs, inputSignal = it) }
+recorder.prepare(RecordingRequest(outputs = outputs, inputSignal = signal))
+```
+
+### Studio: 48 kHz stereo 24-bit and hearing yourself
+
+```kotlin
+val request = RecordingRequest(
+    outputs = RecordingOutputs(files = listOf(WavOutput(durability = Durability.Synced))),
+    format = CaptureFormat(48_000, 2, SampleFormat.INT24),
+    monitoring = Monitoring(),                      // requireHeadphones = true
 )
 ```
 
-The app-private base is `Context.getFilesDir()` on Android and the app's `Documents` directory on
-iOS. The default subdirectory is your own application id / bundle identifier — the library never
-invents a namespace of its own, so two apps sharing a directory (an app group, external storage)
-cannot collide. Missing directories are created by `prepare`.
+Monitoring starts with `start()`, stops while paused and returns on `resume()`. `prepare()` refuses monitoring the
+platform cannot do now (`UnsupportedSource`); on desktop `requireHeadphones = true` works only with a native host and
+a default output it reports as a wired headphone (see the platform notes). Losing the
+headphones stops monitoring, the recording goes on and `RecordingEvent.MonitoringStopped` is told.
 
-Finished files are yours: nothing here deletes, rotates, or expires a `Completed` recording.
-
-## Choosing a format
-
-| Format | Android | iOS | Notes |
-|---|---|---|---|
-| `M4A` | yes | yes | AAC in MPEG-4. The default; use it unless you have a reason not to |
-| `AAC` | yes | yes | Raw AAC (ADTS on Android) |
-| `WAV` | **no** | yes | Uncompressed PCM. `prepare` returns `UnsupportedFormat` on Android |
-
-There is no MP3: neither platform ships an MP3 encoder, and writing AAC into a `.mp3` file would be
-a lie. Encode to MP3 on a server if you need it.
-
-`AudioRecorderConfig.HIGH_QUALITY` bumps the encoder to stereo 48 kHz at 256 kbit/s — roughly four
-times the bytes per second of the default. For speech, the default is already transparent.
-
-## Ownership and release
-
-The recorder holds a native handle, the microphone, and the coroutines that publish `elapsed` and
-`level`. Whoever creates it must release it exactly once.
+### Long recording
 
 ```kotlin
-// Decompose — note that release() is callable here precisely because it does not suspend
-class RecordComponent(componentContext: ComponentContext, private val recorder: AudioRecorder) :
-    ComponentContext by componentContext {
-    init { lifecycle.doOnDestroy { recorder.release() } }
-}
+val request = RecordingRequest(
+    outputs = RecordingOutputs(files = listOf(EncodedOutput(OutputId("flac"), Codec.Flac()))),
+    split = SplitPolicy(maxDuration = 30.minutes),
+    pause = PauseBehavior.KEEP_INPUT,                // only if a resume must not reopen the microphone
+    trigger = StartTrigger.OnSound(thresholdDbfs = -35f),
+    preRoll = 5.seconds,
+    minimumFreeSpaceBytes = 100L * 1024 * 1024,
+)
+```
 
-// Android ViewModel
-override fun onCleared() { recorder.release() }
+`RecordingEvent.PartCompleted` tells when a part is closed and can be uploaded. Free space is checked every 2 s while
+recording (reserve: half the minimum, at least 2 MiB, never above the minimum); below it the file outputs end with
+`OutputError.StorageLow` and the stream goes on. On Android run the foreground service; on iOS set the `audio`
+background mode. M4A does not survive a process death: use WAV, FLAC or Opus for long recordings.
+
+Other apps' audio (music, a podcast) is paused while recording, wherever the platform can. To keep it playing, and
+heard by the microphone, add `playback = PlaybackPolicy(otherApps = OtherAppsAudio.MIX)` to the request.
+
+### Tuner, meter, spectrum
+
+```kotlin
+val request = RecordingRequest(
+    outputs = RecordingOutputs(processors = listOf(ProcessorOutput(OutputId("fft"), AudioProcessor { analyse(it) }))),
+    format = CaptureFormat(chunkDuration = 20.milliseconds),
+)
+recorder.levelReadings.collect { reading -> meter.show(reading.normalized) }
+```
+
+A processor runs on the pipeline: do not block it. One that throws is ended with `OutputFailed`, the recording goes on.
+`level` also moves while `WaitingForSound`; `levelReadings` carries recorded audio only.
+
+### Device audio with the microphone
+
+```kotlin
+// Android: a MediaProjection the app obtained with the user's consent
+val device = AudioSources.deviceAudio(projection)
+// or, on iOS (ThisApp only) and desktop (macOS and Windows: System, ThisApp, Process(pid); Linux: System):
+val device = AudioSources.deviceAudio(DeviceAudioScope.ThisApp)
+
+val sources = AudioSources.combined(AudioSources.microphone(), device, TrackLayout.Separate) // or Mixed()
+```
+
+`Separate` writes one file per track (track 1 has `_t1` in the name) and chunks carry `track`; `Mixed` writes one mix.
+On Android the common `DeviceAudioScope` sources are refused: only the projection overload works. Desktop processes:
+Windows needs `includeChildren = true`, macOS needs `false`; choose by `AudioInputs.support`. Desktop device audio needs
+a native host (JDK 22+).
+
+### Broadcast extension (iOS)
+
+1. Add an App Group to the app and to a Broadcast Upload Extension target. The extension links a small Kotlin framework
+   of its own that exports the recorder, **not** your app's shared framework: an extension has a memory limit of about
+   50 MB, which a framework that also carries your UI does not fit. The recipe is below.
+2. The extension's `RPBroadcastSampleHandler` is Swift: it creates one `BroadcastAudioForwarder`, passes every sample
+   buffer to `forward(sampleBuffer:type:)` and calls `broadcastFinished()` at the end. The handler is below.
+3. In the app record `AudioSources.broadcastExtension(channel, BroadcastTrack.MIXED)`.
+4. The user starts the broadcast with the system picker; your app cannot start it.
+
+The app reads the broadcast only while it runs: in the foreground, or in the background when other audio of its own
+keeps it alive. The `audio` background mode alone does not, since reading the broadcast plays and records nothing, and
+once iOS suspends the app more than the ring holds is reported as lost. For a broadcast of another app let the
+extension write the files itself.
+
+The framework module exports the recorder, so Swift uses the forwarder without a wrapper:
+
+```kotlin
+// broadcast/build.gradle.kts
+kotlin {
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.binaries.framework {
+            baseName = "Broadcast"
+            isStatic = true
+            export("io.github.jamal-wia:kmptoolkit-audio-recorder:<version>")
+        }
+    }
+    sourceSets {
+        commonMain.dependencies {
+            api("io.github.jamal-wia:kmptoolkit-audio-recorder:<version>") // export needs api
+        }
+    }
+}
 ```
 
 ```swift
-// Swift
-deinit { recorder.release() }
+import Broadcast
+import ReplayKit
+
+class SampleHandler: RPBroadcastSampleHandler {
+    private var forwarder: BroadcastAudioForwarder?
+
+    override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
+        forwarder = BroadcastAudioForwarder(appGroupIdentifier: "group.com.example", writeWav: false, writeFlac: false)
+    }
+
+    override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with type: RPSampleBufferType) {
+        forwarder?.forward(
+            sampleBuffer: Unmanaged.passUnretained(sampleBuffer).toOpaque(),
+            type: Int64(type.rawValue)
+        )
+    }
+
+    override func broadcastFinished() {
+        forwarder?.broadcastFinished()
+        forwarder = nil
+    }
+}
 ```
 
-Two mistakes to avoid:
+A Kotlin module needs at least one source file to build a framework; an empty one will do. Kotlin/Native passes
+`Duration` as an opaque number, so the three-argument constructor keeps the default channel name and ring; a different
+`BroadcastAudioChannel` is built in Kotlin.
 
-- **Releasing a shared recorder.** After `release()` the instance is dead: every call returns
-  `AlreadyReleased`. If two screens share one recorder, one screen closing must not release it —
-  give it an owner that outlives both, or give each screen its own.
-- **Never releasing.** A recorder that is never released keeps the microphone. On Android that
-  blocks every other app's recording until the process dies; on iOS the `AVAudioSession` stays
-  active and other audio stays ducked.
+`BroadcastOutputs(wav = true)` and/or `flac = true` make the extension also write
+files of its own into the App Group, whether or not the app runs; a file it cannot write is told to a recording app
+as `RecordingEvent.ExtensionFileFailed`. See
+[the API reference](04-api-reference.md#broadcastaudioforwarder-ios-only).
 
-Reuse is fine and expected: after `stop()` or `cancel()`, call `prepare()` again for the next
-recording. `release()` is for disposal, not for finishing a take.
+### Network streaming both ways
 
-## Cancellation
+Send the chunks of `PreparedRecording.audio` (`toPcm16LittleEndian()` or `samples`, with `startFrame` and
+`droppedFrames`) to your transport and feed received audio to a `LiveAudioPlayer`. `write` and `writePcm16` queue without
+suspending and return how much was taken; `writeAll` and `writeAllPcm16` suspend until all of it is queued.
 
-`prepare`, `stop` and `cancel` suspend. `prepare` is cancellable: if the coroutine calling it is
-cancelled — the screen closed mid-preparation — the recorder frees the half-open native recorder,
-deletes the zero-byte file, and returns to `Idle` before `CancellationException` propagates. You do
-not need to clean up after it, and the recorder is usable again afterwards.
+## Opus on desktop
 
-`stop` and `cancel` are deliberately *not* abandoned by cancellation: they run to the end (a
-half-finished stop would leave `state` saying `Recording` over an engine that had stopped), and the
-caller sees its cancellation at its next suspension point.
+Desktop has no system Opus encoder. Add `kmptoolkit-audio-recorder-opus` and pass it when the recorder is created;
+the request is the one you use on Android and iOS:
 
-Cancellation is *not* how you abandon a recording that already started: `start` is not suspending,
-so there is nothing to cancel. Call `cancel()`.
+```kotlin
+val recorder: AudioRecorder = createAudioRecorder(encoders = listOf(OpusEncoding))   // jvmMain
+```
 
-`release()` during an in-flight `prepare()` is also safe: the preparation tears itself down when it
-completes rather than moving a released recorder to `Ready`. The engine is never driven from two
-threads in that case either: `release()` only flips the state and leaves the native recorder (and, on
-iOS, the audio-session hold) to the preparation's own tail, and a `release()` that lands before the
-microphone was opened stops `prepare` from opening it at all — it returns `AlreadyReleased`.
+Ask for 8, 12, 16, 24 or 48 kHz, mono or stereo. AAC stays unavailable on Linux: use Opus or FLAC there.
 
-## Threading
+## Asking before recording
 
-Drive one recorder from one thread — the main thread is the usual choice. Your calls are not
-synchronized against each other, so two threads calling the operations at once is a bug. What the
-system raises on its own — an interruption, a dying media service — arrives on platform threads;
-the recorder serializes those with your calls internally, and the slow part of one (finalizing a long
-file) runs off the lock, on the factory's `coroutineContext`. A call of yours that arrives meanwhile
-never blocks a thread: `prepare`, `stop` and `cancel` suspend until the finalization lands, and
-`start`, `pause` and `resume` return `IllegalState` at once (see
-[Handling errors](#handling-errors)).
+`createAudioInputs(...)` gives `devices` (kept current while collected) and `support(request)`, a `SupportReport` of
+`Supported`, `No(reason)` or `Unknown` for every part of a request. `Unknown` means only trying tells. On iOS
+`showSystemMicrophoneModePicker()` opens the system picker, the only way to switch voice isolation on. Release it.
 
-`start()`, `pause()` and `resume()` are not suspending and are quick; `stop()` and `cancel()`
-suspend and run the container's finalization (on Android, writing the MPEG-4 `moov` atom, which can
-take a noticeable fraction of a second on a long recording) on that context, not on your thread, so
-there is no reason to call them from a dispatcher of your own. Only `release()` works inline on the
-calling thread. `state`, `elapsed`, `level`, and `levelSamples` can be collected from anywhere.
+## Handling errors
 
-The recorder runs its `elapsed` ticker and `level` meter on `Dispatchers.Default` and needs no main
-dispatcher, so it works in a plain JVM unit test without a main-dispatcher rule.
+| `RecorderError` | What to do |
+|---|---|
+| `PermissionDenied` | run your permission flow, then `prepare` again |
+| `IllegalState`, `AlreadyReleased` | a wiring bug, or the system is just ending the recording |
+| `DirectoryNotWritable`, `InsufficientStorage` | choose another path or free space |
+| `UnsupportedFormat` | change rate or channels, or drop `RateConversion.PLATFORM_ONLY` |
+| `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec` | read `reason.code`; drop the feature (or ask it `IF_AVAILABLE`) or pick another |
+| `InputUnavailable` | the chosen device is not there; fall back to `SystemDefault` with the user's knowledge |
+| `OutputOpenFailed` | the file or encoder of `output` could not be opened |
+| `MicrophoneBusy` | another recording (`owner`) or another app (`owner == null`) holds it |
+| `StartRefused` | `SESSION_REFUSED`, `BUSY`, `BACKGROUND_RESTRICTED` or `UNKNOWN`; try again from the foreground |
+| `EngineFailure` | log `cause`, prepare again |
+
+`OutputError` arrives in `RecordingEvent.OutputFailed` and in `RecordedFile.error`, and ends only that output:
+`File`, `Encoder`, `Backlog` (the writer fell behind `backlog`), `StorageLow`, `Processor`. Check
+`RecordedFile.complete` before using a file.
+
+## When the system ends a recording
+
+`state` becomes `Interrupted(result, reason)`; the files are finalized. Before `start` the result is empty.
+
+| `InterruptionReason` | Cause |
+|---|---|
+| `AudioSessionInterrupted(wasSuspended)` | iOS: call, Siri, another app, or the app was suspended |
+| `BuiltInMicrophoneMuted` | iOS: the hardware muted the built-in microphone (a closed iPad cover) |
+| `MicrophoneSilenced` | Android 10+: the system silenced the input (another app, or background without a service) |
+| `EngineDied(platformCode)` | the media service or stream failed |
+| `InputDeviceLost` | the device went away under `DeviceLossPolicy.STOP` |
+| `ProjectionStopped` | the Android projection stopped or the broadcast ended |
+
+With `InterruptionPolicy.CONTINUE` the first two carry on when the system allows it; the gap is reported. The default
+`DeviceLossPolicy.FOLLOW_SYSTEM` keeps recording from whatever the system chooses. Neither value applies to
+`InputSelection.ConnectedHeadset`, below: there losing a headset is no loss.
+
+## Watching events
+
+`events` delivers, with frame positions: `InputStarted` (the microphone really delivers), `InputChanged`,
+`InputSilenced`, `OutputChanged`, `AudioLost`, `Interrupted`, `InterruptionEnded`, `ProcessingChanged`, `SilenceChanged`,
+`MonitoringStopped`, `TriggerFired`, `OutputFailed`, `PartCompleted`, `ExtensionFileFailed`, `EventsLost`. Collect before `prepare` to see
+everything.
+
+## Whichever headset is connected
+
+For a user who never thinks about microphones (reading aloud, dictation, a voice message, a lesson):
+
+```kotlin
+val request = RecordingRequest(
+    outputs = RecordingOutputs(files = listOf(WavOutput())),
+    sources = AudioSources.microphone(InputSelection.ConnectedHeadset()),
+)
+```
+
+A wired or USB headset records if there is one, else a Bluetooth headset, else the phone. Headsets may be put on and
+taken off at any time, also during a pause; the recording goes on in the same files and stream with the same format,
+and `input` / `InputChanged` say what records now. Audio lost at a switch is reported as `AudioLost`, as far as the
+platform can tell.
+
+The order is yours. The first connected kind of the list records, a kind that is not listed is never taken, and the
+phone's microphone is always the last resort:
+
+```kotlin
+InputSelection.ConnectedHeadset(listOf(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED, HeadsetKind.USB))  // earbuds first
+InputSelection.ConnectedHeadset(switching = HeadsetSwitching.STAY_WITH_CURRENT)                  // no jumping between headsets
+InputSelection.ConnectedHeadset(callMode = BluetoothCallMode.AVOID)                               // experimental: see notes
+InputSelection.ConnectedHeadset(listOf(HeadsetKind.WIRED, HeadsetKind.USB))                          // never Bluetooth
+```
+
+A higher kind that arrives takes over, a lower one does not. An empty list, or a kind twice, is an
+`IllegalArgumentException`.
+
+A Bluetooth headset is brought up without holding the recording: it goes on from the current microphone until the link
+is up, and if the link cannot be made it simply stays there. While a Bluetooth headset is the input, playback goes
+through its call link, in **call quality**, and follows back when it leaves; a playback policy's built-in output
+applies only while no headset is connected.
+
+## Recording in the background
+
+The recorder has to live as long as the recording must, which is longer than the screen that started it. A recorder
+released in a ViewModel's `onCleared` ends the recording when the user navigates away.
+
+**Android.** Keep the recorder in an application-scoped holder and run a foreground service of type `microphone` (and
+`mediaProjection` for device audio) while it records. The library starts no service and shows no notification.
+
+```kotlin
+object Recording {                                   // or a singleton of your DI graph
+    private var instance: AudioRecorder? = null
+    fun recorder(context: Context): AudioRecorder =
+        instance ?: createAudioRecorder(context.applicationContext).also { instance = it }
+}
+
+class RecordingService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Your channel and notification; a tap on it should lead back to the recording screen.
+        ServiceCompat.startForeground(
+            this, NOTIFICATION_ID, notification(),
+            if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0,
+        )
+        return START_NOT_STICKY
+    }
+}
+```
+
+Start the service while the app is visible, then `prepare` and `start`; after `stop` or `cancel` call `stopService`. The
+screen only observes `Recording.recorder(context).state`. On API 33+ ask for `POST_NOTIFICATIONS` if the notification
+must be visible.
+
+**iOS.** Add the `audio` background mode and own the recorder outside the screen (an app-level object): releasing it in
+`deinit` or `onDisappear` of a view ends the recording.
+
+**Desktop.** Nothing special.
+
+Ask for the microphone permission before `prepare`; `kmptoolkit-permission` does it with `CommonPermission.Microphone`.
+
+## Finding recordings after a crash
+
+A generated file name does not carry the `RecordingId`. To match files to your sessions after the process is killed,
+store `PreparedRecording.files` together with your session between `prepare` and `start`, or give each output its own
+`path`. A WAV, FLAC or Opus file found there is readable up to its last write; M4A is not.
+
+```kotlin
+val prepared = recorder.prepare(request).getOrNull() ?: return
+sessions.save(sessionId, prepared.files.map { it.path })
+recorder.start()
+```
+
+## More recipes
+
+- **Save the last 30 seconds.** `preRoll = 30.seconds` keeps them while the recorder is `Armed`; `start()` then `stop()`
+  writes them, and the next `prepare` opens the input again.
+- **Push-to-talk.** `pause()` and `resume()` with `PauseBehavior.KEEP_INPUT` answer at once and the privacy indicator stays
+  on. With the default `RELEASE_INPUT` every press waits for the device to open again.
+- **Choosing a microphone.** `AudioInputs.devices.value.filter { it.isInput }` lists them and
+  `InputSelection.Device(id)` takes one. Before storing an `AudioDeviceId` see whether it lasts: on Android it does not
+  (it is new after a reconnect or a restart; store the kind and name), on iOS it is the port's UID, on a native desktop
+  host it is kept across restarts, and on Java Sound it is the device name, numbered when two share it.
+- **Device audio from common code.** The device source is per platform, since Android needs a `MediaProjection`:
+  declare `expect fun deviceAudioSource(): AudioSources?` and return `null` where you have none.
+
+## Ownership and release
+
+The object that lives as long as the recording must owns the recorder and releases it, once: an application-scoped
+holder or a service, or, when the recording ends with its screen, a ViewModel's `onCleared`, a component's
+`doOnDestroy`, a `deinit`. Release `AudioInputs` and players too. A cancelled `prepare` leaves nothing open.
 
 ## Common mistakes
 
-- **Reaching for `runBlocking` to call `stop()` from a click handler.** Use the scope you already
-  have — `rememberCoroutineScope()`, `viewModelScope`, the component's `coroutineScope()`. Blocking
-  a UI thread to wait for a file to finalize is the exact thing the suspend rule exists to prevent.
-- **Calling `start()` right after `prepare()` without checking the result.** If `prepare` failed,
-  `start` returns `IllegalState` and nothing records. Check, or observe `state`.
-- **Expecting `stop()` to be callable twice.** After a normal stop the second returns
-  `IllegalState` (the state is `Completed`); the first already produced the file. From `Interrupted`
-  it is the opposite: any number of `stop()` calls return the same file.
-- **Reading `elapsed` after `stop()` and expecting zero.** It holds the final duration until the
-  next `prepare`. That is deliberate — it is what the "recorded 0:12" label reads.
-- **Assuming `duration` is exact.** It is wall-clock time between `start` and `stop`, accurate to
-  about one tick. If you need the encoded file's exact duration, read it from the file.
-- **Treating `Interrupted` as a pause.** It is over: the file is closed. `resume()` is refused, and
-  the next recording needs `prepare()`.
-- **Deleting an interrupted file you were handed.** `Interrupted.recording` is a finished, playable
-  file and it is yours; the recorder does not delete it, so keep it or call `cancel()`.
-- **Treating `RecorderError.EngineFailure` as fatal.** A microphone busied by a phone call recovers;
-  `prepare` again once it is free.
+- Collecting `AudioRecorder.audio` after `start()` and missing the first chunks: `PreparedRecording.audio` misses
+  none.
+- Treating `release()` as if the files were closed when it returns.
+- Assuming a feature exists: ask `support` or handle the typed refusal.
+- Expecting `requireHeadphones = true` to work on Java Sound, or with a USB or Bluetooth output on desktop.
+- Recording in the background without the Android foreground service or the iOS background mode.

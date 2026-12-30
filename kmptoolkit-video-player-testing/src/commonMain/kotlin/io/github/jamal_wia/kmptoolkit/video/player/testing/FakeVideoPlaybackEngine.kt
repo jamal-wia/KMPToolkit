@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.testing
 
+import io.github.jamal_wia.kmptoolkit.video.player.PlaybackRefusedException
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
@@ -73,6 +74,15 @@ public class FakeVideoPlaybackEngine(
      * test the `VideoPlayerState.Error` path. Stays in effect until set back to `null`.
      */
     public var loadFailure: Throwable? = null
+
+    /**
+     * When non-`null`, [VideoPlaybackEngine.start] does not start and reports it through
+     * [VideoPlaybackEngineListener.onStartRefused], as iOS does when the audio session is refused. Stays in effect
+     * until set back to `null`.
+     *
+     * @since 8.0.0
+     */
+    public var startRefusal: PlaybackRefusedException? = null
 
     /**
      * Simulated loading time in milliseconds of virtual time. Leave at `0` for an instant load; raise
@@ -165,7 +175,13 @@ public class FakeVideoPlaybackEngine(
     }
 
     override fun start() {
-        isPlaying = true
+        val refusal: PlaybackRefusedException? = startRefusal
+        if (refusal == null) {
+            isPlaying = true
+        } else {
+            isPlaying = false
+            listener?.onStartRefused(refusal)
+        }
     }
 
     override fun pause() {

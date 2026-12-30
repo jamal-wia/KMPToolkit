@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    No <uses-permission> here, by design: a manifest-merged permission appears in every consumer's app
+    silently, and each of these has to be justified by the app. It declares the exact-alarm access,
+    FOREGROUND_SERVICE, FOREGROUND_SERVICE_SYSTEM_EXEMPTED, POST_NOTIFICATIONS, USE_FULL_SCREEN_INTENT,
+    VIBRATE and WAKE_LOCK; see docs/kmptoolkit-scheduler-ringing/05-platform-notes.md. Without one the
+    ring degrades and says so.
+
+    The components below grant nothing: all are exported="false", so only this module's own intents
+    reach them.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <!-- The built-in ringing screen, in a task of its own: opening it must not bring the app up with it. -->
+        <activity
+            android:name="io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmRingActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/KMPToolkitRingingScreen" />
+
+        <service
+            android:name="io.github.jamal_wia.kmptoolkit.scheduler.ringing.AlarmRingService"
+            android:exported="false"
+            android:foregroundServiceType="systemExempted"
+            tools:ignore="ForegroundServicePermission" />
+
+        <receiver
+            android:name="io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingActionReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

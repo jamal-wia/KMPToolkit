@@ -2,8 +2,53 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- The Audio Lab records, plays, captures other apps playback and keeps recording in the background. The library
+         itself declares none of these: an app does, as this one shows. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+
+    <!-- The permission explanation screen asks for these. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.NFC" />
+
+    <!-- The alarm ringing screen. kmptoolkit-scheduler-ringing declares none of these (nor POST_NOTIFICATIONS and
+         FOREGROUND_SERVICE above): see its platform notes. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Only for the "No battery limits" check: ringing does not need it, and Google Play restricts it. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+
+    <!-- The tag of row A24: type it into the Audio Lab's "Attribution tag" field. -->
+    <attribution
+        android:tag="audioLab"
+        android:label="@string/audio_lab_attribution" />
+
     <application
+        android:name=".SampleApplication"
         android:allowBackup="true"
+        android:attributionsAreUserVisible="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -28,6 +73,48 @@
             android:exported="false"
             android:label="@string/app_name"
             android:theme="@style/Theme.KMPToolkit" />
+        <!-- The Audio Lab of the audio device checks; started from MainActivity only. -->
+        <activity
+            android:name=".lab.AudioLabActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.KMPToolkit" />
+        <!-- The permission explanation checks; started from MainActivity only. -->
+        <activity
+            android:name=".lab.PermissionLabActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.KMPToolkit" />
+        <!-- The alarm ringing checks; started from MainActivity and from the system's "next alarm". -->
+        <activity
+            android:name=".lab.AlarmLabActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.KMPToolkit" />
+        <activity
+            android:name=".lab.IsolatedAudioLabActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:process=":capture"
+            android:theme="@style/Theme.KMPToolkit" />
+        <service
+            android:name=".lab.LabCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaProjection" />
+        <service
+            android:name=".lab.IsolatedLabCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaProjection"
+            android:process=":capture" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/audio_lab_paths" />
+        </provider>
     </application>
 
 </manifest>

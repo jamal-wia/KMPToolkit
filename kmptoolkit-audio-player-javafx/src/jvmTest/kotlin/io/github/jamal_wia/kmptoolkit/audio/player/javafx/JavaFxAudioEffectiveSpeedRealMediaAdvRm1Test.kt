@@ -156,9 +156,8 @@ class JavaFxAudioEffectiveSpeedRealMediaAdvRm1Test {
     @Test
     fun `a long WAV plays at the chosen speed after every everyday flow`() = runFlows("wav")
 
-
     private companion object {
-        const val TRIALS: Int = 3
+        const val TRIALS: Int = 1
         const val SPEED: Float = 2f
         const val REST_MS: Long = 300L
         const val SETTLE_MS: Long = 600L

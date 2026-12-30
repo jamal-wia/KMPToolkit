@@ -30,9 +30,9 @@ class LibraryManifestTest {
 
     @Test
     fun `the library manifest contributes no permission of its own`() {
-        // The merged manifest under test is the *test* application's, and the test harness adds a
-        // couple of its own — none of which reach a consumer, because the test application is never
-        // published. Anything outside that set could only have come from this library.
+        // The merged manifest under test is the *test* application's, so it holds entries that are not
+        // this module's own (see isTestHarnessPermission). Anything outside that set could only have
+        // come from this library.
         assertEquals(
             emptyList(),
             declared.filterNot(::isTestHarnessPermission),
@@ -43,9 +43,9 @@ class LibraryManifestTest {
     private companion object {
 
         /**
-         * Added by the instrumentation harness, not by any library: `REORDER_TASKS` comes with the
-         * AndroidX test runner, and AGP synthesises a per-package receiver permission for every
-         * test application.
+         * Not this library's own. `REORDER_TASKS` comes with the AndroidX test runner and reaches no
+         * consumer; the per-package receiver permission is `androidx.core`'s app-private one, which
+         * this module's consumers do get.
          */
         fun isTestHarnessPermission(permission: String): Boolean =
             permission == android.Manifest.permission.REORDER_TASKS ||

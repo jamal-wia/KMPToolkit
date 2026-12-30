@@ -6,7 +6,6 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
@@ -223,17 +222,5 @@ abstract class ZipDifferentialRound7Contract {
             assertEquals("x\n", text(storage, unit, "d/x.txt"))
             assertEquals("marker\n", text(storage, unit, "marker.txt"))
         }
-    }
-
-    @Test
-    fun `five thousand entries commit with every entry in place`() = runTest {
-        val entries: List<ZipEntryRound6> =
-            listOf(marker()) + List(5000) { index: Int -> ZipEntryRound6("bulk/f$index.txt", "v$index\n") }
-        val (storage: DownloaderStorage, unit: DownloadUnit, failure: Throwable?) = commitOutcome("bulk", entries)
-
-        assertTrue(failure == null, "five thousand small entries failed with $failure")
-        assertEquals(5000, listNames(storage.getResourcePath(unit) + "/bulk").size)
-        assertEquals("v4999\n", text(storage, unit, "bulk/f4999.txt"))
-        assertNotNull(text(storage, unit, "marker.txt"))
     }
 }

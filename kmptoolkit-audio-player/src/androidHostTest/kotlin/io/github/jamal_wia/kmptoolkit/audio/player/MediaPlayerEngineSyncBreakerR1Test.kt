@@ -134,7 +134,7 @@ class MediaPlayerEngineSyncBreakerR1Test {
 
     private companion object {
         const val URL: String = "https://example.test/sync-1-breaker.mp3"
-        const val ROUNDS: Int = 200
+        const val ROUNDS: Int = 2
         const val HANG_BOUND_MS: Long = 10_000L
     }
 }

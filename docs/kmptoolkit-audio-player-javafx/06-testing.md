@@ -30,12 +30,11 @@ Fixtures: `silence-8khz-1s.wav`, `silence-aac-3s.m4a` and `tone-440hz-1s.mp3` (o
 - `JavaFxAudioPlaybackRealMediaTest`: WAV, M4A, MP3 and a local file play to `Completed`; `RepeatMode.One` passes two
   cycles without `Completed`; volume 0 and 1 change nothing in the state; speed 1.5 holds after a pause and a resume; a
   seek while playing stays `Playing` and the track then completes.
-- `JavaFxAudioChurnRealMediaTest`: 200 prepare/unload cycles over a local file. What is counted is what the engine owns:
+- `JavaFxAudioPrepareUnloadRealMediaTest`: repeated prepare/unload over a local file. What is counted is what the engine owns:
   live sources (loads minus releases, counted by a decorator), threads named `kmptoolkit-*`, non-daemon threads.
 - `JavaFxAudioLoadTimeoutRealMediaTest`: a local `HttpServer` that never answers ends a prepare with
   `AudioPlayerLoadTimeoutException` under a 2 s config; the test stops the server in its teardown.
 - `JavaFxAudioFakeVersusRealMediaTest`: one table of engine scripts through `FakePlaybackEngine` and through the real
   engine; the observable state must be equal after every step.
 
-Not covered: Linux (not observed), Windows (a manual `RELEASING.md` row), device change or loss, pitch at speed other
-than 1.
+Windows is checked by hand (a `RELEASING.md` row).

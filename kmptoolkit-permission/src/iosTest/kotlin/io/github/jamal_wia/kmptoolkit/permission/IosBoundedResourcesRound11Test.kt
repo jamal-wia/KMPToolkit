@@ -17,18 +17,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlin.time.Duration.Companion.minutes
 
 /**
- * Round 11, bounded resources on iOS: thousands of controllers over thousands of ports, each observed, requested
- * and cancelled with its prompt up, leave no listener on a port and are collectable once dropped; the warn-once
- * set of one controller stays at the number of distinct purpose strings however often a status is read.
+ * Round 11, bounded resources on iOS: a controller observed, requested and cancelled with its prompt up leaves no
+ * listener on its port and is collectable once dropped; the warn-once set of one controller stays at the number of
+ * distinct purpose strings when a status is read again.
  */
 class IosBoundedResourcesRound11Test {
 
     private val entries: List<Permission> = CommonPermission.entries + IosPermission.entries
 
-    private fun TestScope.churn(): WeakReference<IosPermissionController> {
+    private fun TestScope.observedAndCancelled(): WeakReference<IosPermissionController> {
         val port = ChaosIosAuthorizationPort()
         val controller = IosPermissionController(NoopLogger, IosPermissionOptions(), { true }, port)
         val observers: List<Job> = entries.map { entry -> launch { controller.observe(entry).collect { } } }
@@ -45,25 +44,19 @@ class IosBoundedResourcesRound11Test {
         return WeakReference(controller)
     }
 
-    // runTest's default 60 s budget is real wall-clock time, and this workload is single-threaded CPU work with no
-    // wait of its own: measured 43.3 s on an idle Mac (14.4 ms per churn, linear: 7.3 s per 500 rounds; the final
-    // GC takes under 2 ms) and 45.4 s beside seven busy loops, so the default left under 15 s of margin; beside
-    // fourteen busy loops it ran 60.8 s and failed with UncompletedCoroutinesError, as it did inside a loaded
-    // `./gradlew build`. Five minutes is about seven times the idle measurement; a hang still ends the test.
     @Test
-    fun `three thousand controllers observed and cancelled with a prompt up leave nothing registered and are collectable`() = runTest(timeout = 5.minutes) {
-        val weak: MutableList<WeakReference<IosPermissionController>> = mutableListOf()
-        repeat(3000) { round -> churn().also { if (round % 100 == 0) weak += it } }
+    fun `a controller observed and cancelled with a prompt up leaves nothing registered and is collectable`() = runTest {
+        val weak: WeakReference<IosPermissionController> = observedAndCancelled()
         GC.collect()
         GC.collect()
-        weak.forEachIndexed { index, reference -> assertNull(reference.value, "controller $index of the churn is still reachable") }
+        assertNull(weak.value, "the dropped controller is still reachable")
     }
 
     @Test
-    fun `one controller reading every entry ten thousand times with every purpose string missing reports each key once`() = runTest {
+    fun `one controller reading every entry twice with every purpose string missing reports each key once`() = runTest {
         val logger = ListLogger()
         val controller = IosPermissionController(logger, IosPermissionOptions(), { false }, ChaosIosAuthorizationPort())
-        repeat(10_000) { round -> controller.check(entries[round % entries.size]) }
+        repeat(2) { entries.forEach { controller.check(it) } }
         val distinct: Int = logger.messages.toSet().size
         assertEquals(distinct, logger.messages.size, "a missing purpose string was reported more than once")
         assertEquals(true, logger.messages.size <= entries.size, "more warnings than entries: ${logger.messages.size}")

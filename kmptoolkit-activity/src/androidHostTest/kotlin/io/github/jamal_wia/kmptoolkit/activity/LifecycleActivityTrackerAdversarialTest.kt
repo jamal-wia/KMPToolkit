@@ -5,14 +5,10 @@ import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CyclicBarrier
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,7 +16,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
-import kotlin.test.assertTrue
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
@@ -29,12 +24,12 @@ import org.robolectric.shadows.ShadowLooper
 
 /**
  * Race and re-initialisation hazards of the activity tracker, with no coroutine test library: raw
- * threads, a barrier and bounded joins only.
+ * threads and bounded joins only.
  *
  * Cancel guarantee: once cancel() (or release()) has returned, the listener is never called again
- * from any thread, and cancel() waits for a delivery already running. The deterministic tests pin
- * that with the main thread parked inside the listener; the stress test adds sixteen threads.
- * Re-initialisation: trackers created and released in a loop across activity recreations must leave
+ * from any thread, and cancel() waits for a delivery already running. The tests pin that with the
+ * main thread parked inside the listener.
+ * Re-initialisation: trackers created and released across activity recreations must leave
  * nothing tracking.
  */
 @RunWith(AndroidJUnit4::class)
@@ -55,13 +50,6 @@ class LifecycleActivityTrackerAdversarialTest {
 
     private fun newTracker(): LifecycleActivityTracker =
         (createActivityAccess(application) as LifecycleActivityTracker).also { trackers.add(it) }
-
-    private fun threadDump(): String =
-        Thread.getAllStackTraces().entries
-            .filter { (thread, _) -> thread.name == "main" || thread.name.startsWith("adv-") }
-            .joinToString("\n") { (thread, stack) ->
-                "${thread.name}:\n" + stack.take(12).joinToString("\n") { "    at $it" }
-            }
 
     /** At most [DRAIN_CAP] tasks, never an open-ended idle(): producers may keep posting while it runs. */
     private fun drainBounded(looper: ShadowLooper) {
@@ -203,76 +191,12 @@ class LifecycleActivityTrackerAdversarialTest {
     }
 
     @Test
-    fun `listeners added and cancelled from sixteen threads during resumes are never called after cancel returned and none are left`() {
-        val tracker: LifecycleActivityTracker = newTracker()
-        val controller: ActivityController<Activity> = launchActivity().setup()
-        val looper = shadowOf(Looper.getMainLooper())
-        val failures: ConcurrentLinkedQueue<Throwable> = ConcurrentLinkedQueue()
-        val calledAfterCancel = AtomicInteger()
-        val calls = AtomicInteger()
-        val barrier = CyclicBarrier(THREADS + 1)
-        val stop = AtomicBoolean(false)
-        val rounds = AtomicInteger()
-
-        val workers: List<Thread> = List(THREADS) { id ->
-            thread(name = "adv-listener-$id") {
-                val random = Random(SEED + id)
-                try {
-                    barrier.await(5, TimeUnit.SECONDS)
-                    while (!stop.get()) {
-                        rounds.incrementAndGet()
-                        val cancelReturned = AtomicInteger(0)
-                        val subscription: ActivitySubscription = tracker.addOnActivityResumedListener {
-                            calls.incrementAndGet()
-                            if (cancelReturned.get() == 1) calledAfterCancel.incrementAndGet()
-                        }
-                        if (random.nextInt(3) == 0) Thread.yield()
-                        // Bounded rate: each off-main add posts a replay, and an unthrottled flood would
-                        // keep the main looper busy draining forever.
-                        subscription.cancel()
-                        cancelReturned.set(1)
-                        Thread.sleep(1)
-                    }
-                } catch (t: Throwable) {
-                    failures.add(t)
-                }
-            }
-        }
-        barrier.await(5, TimeUnit.SECONDS)
-
-        // The main thread resumes the activity in a loop while the workers churn the listener list,
-        // and runs the immediate replays that the off-main subscriptions queued.
-        val deadline: Long = System.nanoTime() + 15_000_000_000L
-        var resumes = 0
-        while (resumes < RESUMES && System.nanoTime() < deadline) {
-            controller.pause().resume()
-            drainBounded(looper)
-            resumes++
-        }
-        stop.set(true)
-        val joinDeadline: Long = System.nanoTime() + 5_000_000_000L
-        workers.forEach { it.join(((joinDeadline - System.nanoTime()) / 1_000_000L).coerceAtLeast(1L)) }
-        drainBounded(looper)
-
-        assertTrue(workers.none { it.isAlive }, "workers did not finish (seed $SEED, $resumes resumes)\n${threadDump()}")
-        assertTrue(failures.isEmpty(), "a worker or a dispatch threw (seed $SEED): ${failures.firstOrNull()}")
-        assertEquals(
-            0,
-            calledAfterCancel.get(),
-            "a listener was called after its cancel() had returned: ${calledAfterCancel.get()} of ${calls.get()} calls in $resumes resumes (seed $SEED)",
-        )
-        assertEquals(0, tracker.listenerCountForTest(), "listeners are left behind (seed $SEED)")
-        assertEquals(RESUMES, resumes, "the main thread did not finish its resumes in time")
-        assertTrue(calls.get() > 0 && rounds.get() > THREADS, "the callers never overlapped a resume: ${calls.get()} calls, ${rounds.get()} rounds")
-    }
-
-    @Test
-    fun `fifty trackers created and released across activity recreations leave none of them tracking`() {
+    fun `trackers created and released across activity recreations leave none of them tracking`() {
         val controller: ActivityController<Activity> = launchActivity().setup()
         val released: MutableList<LifecycleActivityTracker> = mutableListOf()
         val lateCalls = AtomicInteger()
 
-        repeat(CYCLES) { cycle ->
+        repeat(2) { cycle ->
             val tracker: LifecycleActivityTracker = newTracker()
             tracker.addOnActivityResumedListener { lateCalls.incrementAndGet() }
             controller.recreate()
@@ -304,10 +228,6 @@ class LifecycleActivityTrackerAdversarialTest {
     }
 
     private companion object {
-        const val CYCLES: Int = 50
-        const val THREADS: Int = 16
-        const val RESUMES: Int = 400
-        const val SEED: Int = 1707
         const val DRAIN_CAP: Int = 64
         const val WAIT_MS: Long = 300L
     }

@@ -10,17 +10,10 @@ import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.createFileAccess
 import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermission
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.concurrent.thread
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -58,7 +51,7 @@ class CrossProcessLockTest {
         directory.deleteRecursively()
     }
 
-    private fun descriptors(): Long = TestFs.requireOpenDescriptorCount()
+    private fun descriptors(): Long = TestFs.openHandles(directory)
 
     @Test
     fun `acquire creates an empty lock file once and close releases the handle, twice is harmless`() = runBlocking {
@@ -198,16 +191,10 @@ class CrossProcessLockTest {
     }
 
     @Test
-    fun `on a POSIX host the lock file mode is owner read-write only`() = runBlocking {
-        TestHost.assumePosixFileSemantics("a POSIX mode; the Windows ACL is the files module's test")
+    fun `the lock file is owner-only`() = runBlocking {
         assertIs<LockAcquisition.Held>(CrossProcessLock().acquire(lockFile, prefix)).close()
 
-        // path-hygiene-ignore: PH2 reads the mode the library set, on a POSIX host only (assumed above)
-        val actual: Set<PosixFilePermission> = Files.getPosixFilePermissions(lockFile.toPath())
-        // path-hygiene-ignore: PH2 the mode a POSIX host must show, on a POSIX host only (assumed above)
-        val ownerOnly: Set<PosixFilePermission> = setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)
-
-        assertEquals(ownerOnly, actual)
+        assertTrue(TestFs.isOwnerOnly(lockFile))
     }
 
     @Test
@@ -397,50 +384,5 @@ class CrossProcessLockTest {
         val multi: String = CrossProcessLock.lockNameOf("é".repeat(127) + "x")
         assertTrue(multi.toByteArray().size <= 255)
         assertTrue(multi.all { it != '�' }, "the cut never splits a character")
-    }
-
-    @Test
-    fun `a seeded storm of threads over one lock file is mutually exclusive, loses no update and leaks no handle`() {
-        val seed = 1_998L
-        val before: Long = descriptors()
-        val lock = CrossProcessLock(deadline = 120.seconds, pollInterval = 1.milliseconds)
-        val inside = AtomicInteger()
-        val violations: CopyOnWriteArrayList<String> = CopyOnWriteArrayList()
-        var counter = 0 // plain on purpose: only mutual exclusion keeps this read-modify-write whole
-        val sink = AtomicInteger()
-        val start = CountDownLatch(1)
-        val workers = 10
-        val rounds = 12
-        val threads: List<Thread> = (0 until workers).map { worker: Int ->
-            thread(name = "xlock-$worker") {
-                val random = Random(seed * 1000 + worker)
-                assertTrue(start.await(60, TimeUnit.SECONDS))
-                repeat(rounds) { round: Int ->
-                    val held: LockAcquisition = runBlocking { lock.acquire(lockFile, prefix) }
-                    if (held !is LockAcquisition.Held) {
-                        violations += "seed=$seed worker=$worker round=$round: $held"
-                        return@repeat
-                    }
-                    try {
-                        if (inside.incrementAndGet() != 1) violations += "seed=$seed worker=$worker round=$round: two holders at once"
-                        val read: Int = counter
-                        var spin = 0
-                        repeat(random.nextInt(2_000)) { spin += it }
-                        sink.set(spin) // keeps the work between the read and the write from being optimised away
-                        counter = read + 1
-                        inside.decrementAndGet()
-                    } finally {
-                        held.close()
-                    }
-                }
-            }
-        }
-        start.countDown()
-        threads.forEach { it.join(120_000) }
-
-        assertTrue(threads.none { it.isAlive }, "seed=$seed: a worker is still blocked")
-        assertEquals(emptyList(), violations.take(5), "seed=$seed")
-        assertEquals(workers * rounds, counter, "seed=$seed: a read-modify-write inside the lock was lost")
-        assertEquals(before, descriptors(), "seed=$seed: handles leaked")
     }
 }

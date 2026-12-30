@@ -1,6 +1,8 @@
 package io.github.jamal_wia.kmptoolkit.downloader
 
 import io.github.jamal_wia.kmptoolkit.files.Paths
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import io.github.jamal_wia.kmptoolkit.testsupport.TestPaths
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -124,6 +126,13 @@ abstract class ZipFoldRound12Contract {
 
     @Test
     fun `a backslash and a drive letter are ordinary characters of a name`() = runTest {
+        if (TestHost.pathSyntax == PathSyntax.WINDOWS) {
+            // A Windows host cannot hold these as written (a backslash separates, a colon names a drive): each is refused.
+            for ((number: Int, name: String) in listOf("x\\y.txt", "C:/dr.txt", "D:\\z.txt", "..\\up.txt").withIndex()) {
+                assertRefused(commit("backslash$number", listOf(ZipEntryRound6(name, "1"))), name)
+            }
+            return@runTest
+        }
         val o: Outcome = commit(
             "backslash",
             listOf(
@@ -165,7 +174,7 @@ abstract class ZipFoldRound12Contract {
 
     @Test
     fun `a segment of 127 two byte characters is laid out`() = runTest {
-        // 254 bytes fit NAME_MAX of every volume; the 256-byte spelling is not tested because APFS counts characters, ext4 bytes.
+        // 254 bytes fit NAME_MAX of every volume; the case stops short of 256 bytes because APFS counts characters, ext4 bytes.
         val ok: Outcome = commit("seg254b", listOf(ZipEntryRound6("\u00e9".repeat(127), "p")))
         assertExtracted(ok, "254-byte name of two-byte characters")
     }

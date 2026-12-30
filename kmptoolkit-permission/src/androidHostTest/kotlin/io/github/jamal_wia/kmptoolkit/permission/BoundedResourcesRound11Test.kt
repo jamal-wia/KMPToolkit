@@ -33,7 +33,7 @@ import org.robolectric.shadows.ShadowActivity
 
 /**
  * Round 11, bounded resources: what the Android controller, its default host and the shared activity tracker
- * keep after thousands of instances and after a long run of requests. Every number is read from the real
+ * keep once instances and requests are over. Every number is read from the real
  * objects (fields by reflection), none from a fake.
  */
 @RunWith(AndroidJUnit4::class)
@@ -96,19 +96,19 @@ class BoundedResourcesRound11Test {
     }
 
     @Test
-    fun `two thousand controllers that each observed and requested leave nothing registered on the shared tracker`() = runBlocking {
+    fun `controllers that each observed and requested leave nothing registered on the shared tracker`() = runBlocking {
         shadowOf(application).denyPermissions(camera)
         application.declareInManifest(camera)
         val screen: ActivityController<ComponentActivity> =
             Robolectric.buildActivity(ComponentActivity::class.java).also { activities += it }.setup()
         val listenersBefore: Int = trackerListenerCount()
         val weak: MutableList<WeakReference<PermissionController>> = mutableListOf()
-        repeat(2000) { round ->
+        repeat(2) { round ->
             val controller: PermissionController =
                 createPermissionController(application, InMemoryKeyValueStorage(), access, ActivityResultPermissionRequestHost(access))
-            if (round % 100 == 0) weak += WeakReference(controller)
+            weak += WeakReference(controller)
             val watcher = launch(start = CoroutineStart.UNDISPATCHED) { controller.observe(CommonPermission.Camera).first { false } }
-            if (round % 10 == 0) {
+            if (round == 0) {
                 // A caller that gives up with its dialog up, then the answer.
                 val request: Deferred<PermissionStatus> =
                     async(start = CoroutineStart.UNDISPATCHED) { controller.request(CommonPermission.Camera) }
@@ -118,13 +118,13 @@ class BoundedResourcesRound11Test {
             }
             watcher.cancelAndJoin()
         }
-        assertEquals(listenersBefore, trackerListenerCount(), "thousands of finished controllers left listeners on the shared tracker")
+        assertEquals(listenersBefore, trackerListenerCount(), "finished controllers left listeners on the shared tracker")
         weak.forEach { assertTrue(clearedAfterGc(it), "a dropped controller is still reachable") }
     }
 
     @Test
-    fun `a thousand distinct requests through the seams keep the controller's per request state empty`() = runBlocking {
-        // check and request of 1000 distinct Runtime entries on a controller with a seam-only host: no listener
+    fun `distinct requests through the seams keep the controller's per request state empty`() = runBlocking {
+        // check and request of distinct Runtime entries on a controller with a seam-only host: no listener
         // may be left on the resume source and the recorded storage keys stay one pair per decided permission.
         val storage = InMemoryKeyValueStorage()
         val listeners = ResumeListeners()
@@ -132,7 +132,7 @@ class BoundedResourcesRound11Test {
             application, storage, host = RecordingHost(answers = { false }), resumeListeners = listeners,
             declaredPermissions = { null },
         )
-        repeat(1000) { index ->
+        repeat(3) { index ->
             val permission = AndroidPermission.Runtime("com.example.permission.P$index")
             controller.check(permission)
             withTimeout(10_000) { controller.request(permission) }

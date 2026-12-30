@@ -8,7 +8,6 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.appKeyStoreId
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -62,7 +61,6 @@ class DanglingStoreLinkRound8Test {
 
     @Test
     fun `an OS-key store over a dangling link refuses put and ensureKey before any key or native call and works once the link is gone`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 for (os: DesktopOs in listOf(DesktopOs.MACOS, DesktopOs.LINUX, DesktopOs.WINDOWS)) {
@@ -97,7 +95,6 @@ class DanglingStoreLinkRound8Test {
 
     @Test
     fun `an app-key store over a dangling link refuses put and ensureKey without asking the key provider`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 SecureTestRig(DesktopOs.MACOS).use { rig: SecureTestRig ->

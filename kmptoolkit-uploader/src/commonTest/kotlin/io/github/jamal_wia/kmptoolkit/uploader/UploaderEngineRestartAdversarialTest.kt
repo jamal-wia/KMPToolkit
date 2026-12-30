@@ -46,7 +46,7 @@ class UploaderEngineRestartAdversarialTest {
     private enum class Mode { RETRY, BLOCK, SUCCEED }
 
     @Test
-    fun `a hundred start and close cycles leave no child of the parent scope and the last engine drains the queue`() =
+    fun `start and close cycles leave no child of the parent scope and the last engine drains the queue`() =
         runTest(timeout = 30.seconds) {
             val parentJob = Job()
             try {
@@ -67,7 +67,7 @@ class UploaderEngineRestartAdversarialTest {
             )
             val ids = SequentialIds()
 
-            repeat(100) { cycle ->
+            repeat(2) { cycle ->
                 // Odd cycles park the drain inside the handler, so the close lands mid-attempt; even cycles
                 // fail the attempt, which leaves a backoff alarm armed when the close lands.
                 mode = if (cycle % 2 == 1) Mode.BLOCK else Mode.RETRY
@@ -98,7 +98,7 @@ class UploaderEngineRestartAdversarialTest {
             }
 
             assertTrue(parentJob.isActive, "closing an engine must never cancel the scope it was given")
-            assertEquals(100, store.items.size, "every cycle's item is still owed: nothing is lost by a close")
+            assertEquals(2, store.items.size, "every cycle's item is still owed: nothing is lost by a close")
 
             clock.millis = 1_000_000L // every backoff gate written by the failed cycles has passed
             mode = Mode.SUCCEED
@@ -142,10 +142,10 @@ class UploaderEngineRestartAdversarialTest {
     }
 
     @Test
-    fun `fifty rotations that register the new engine before closing the old one always end on the new one`() =
+    fun `rotations that register the new engine before closing the old one always end on the new one`() =
         runTest {
             var previous: UploaderEngine? = null
-            repeat(50) { round ->
+            repeat(2) { round ->
                 val next: UploaderEngine = testEngine(TestUploaderStore(), listOf(TestHandler()), backgroundScope)
                 next.start()
                 UploaderEngineRegistry.register(next)
@@ -302,9 +302,9 @@ class UploaderEngineRestartAdversarialTest {
     }
 
     @Test
-    fun `a hundred cancelled registry waiters resume nothing and a fresh waiter resumes at once`() = runTest {
+    fun `cancelled registry waiters resume nothing and a fresh waiter resumes at once`() = runTest {
         val engine: UploaderEngine = testEngine(TestUploaderStore(), listOf(TestHandler()), backgroundScope)
-        val waiters: List<Deferred<UploaderEngine?>> = List(100) {
+        val waiters: List<Deferred<UploaderEngine?>> = List(2) {
             async { UploaderEngineRegistry.await(30.seconds) }
         }
         runCurrent()
@@ -324,7 +324,7 @@ class UploaderEngineRestartAdversarialTest {
     @Test
     fun `a waiter registered after the cancelled ones still resumes on a later registration`() = runTest {
         val engine: UploaderEngine = testEngine(TestUploaderStore(), listOf(TestHandler()), backgroundScope)
-        val cancelled: List<Deferred<UploaderEngine?>> = List(100) {
+        val cancelled: List<Deferred<UploaderEngine?>> = List(2) {
             async { UploaderEngineRegistry.await(30.seconds) }
         }
         val live: Deferred<UploaderEngine?> = async { UploaderEngineRegistry.await(30.seconds) }

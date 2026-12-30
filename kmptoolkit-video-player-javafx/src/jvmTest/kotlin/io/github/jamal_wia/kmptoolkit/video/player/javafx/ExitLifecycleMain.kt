@@ -47,7 +47,7 @@ internal object ExitLifecycleMain {
     }
 
     private fun load(engine: JavaFxVideoEngine): String = try {
-        runBlocking { withTimeout(25_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
+        runBlocking { withTimeout(25_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
         "ok"
     } catch (e: Throwable) {
         e::class.simpleName ?: "?"

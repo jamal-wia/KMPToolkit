@@ -1,5 +1,8 @@
 # kmptoolkit-permission — Migrating from 2.x to 3.0
 
+> 8.0 reshapes `PermissionRequestFlow` again: the flow states named on this page are those of 3.0.
+> See [`08-migrating-to-8.md`](08-migrating-to-8.md).
+
 3.0 replaces the module's two engines — `PermissionHandler` for runtime permissions and
 `SpecialPermissionHandler` for Android special access — with one `PermissionController`, and the
 `Permission` and `SpecialPermission` enums with a vocabulary split by platform. The coordinates are

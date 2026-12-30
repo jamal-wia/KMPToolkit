@@ -20,7 +20,7 @@ import kotlinx.coroutines.withTimeout
 class JavaFxResumeKeepsPositionR10AdversarialTest {
 
     private fun trial(label: String, speedWhilePlaying: Float?, speedWhilePaused: Float?, pausedForMs: Long): String? {
-        val player: VideoPlayer = createVideoPlayer(JavaFxVideoEngine(readyTimeoutMs = 15_000L), VideoPlayerConfig(positionUpdateIntervalMs = 25L))
+        val player: VideoPlayer = createVideoPlayer(realMediaEngine(readyTimeoutMs = 15_000L), VideoPlayerConfig(positionUpdateIntervalMs = 25L))
         try {
             runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }
             player.play()
@@ -51,7 +51,7 @@ class JavaFxResumeKeepsPositionR10AdversarialTest {
 
     @Test
     fun `a resume after a pause continues from the paused position whatever speed was set meanwhile`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val failures: MutableList<String> = mutableListOf()
         var runs = 0
         for ((whilePlaying: Float?, whilePaused: Float?) in listOf(null to null, null to 0.5f, null to 2f, 2f to 0.5f, 2f to null, 0.5f to 1f)) {

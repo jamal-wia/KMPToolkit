@@ -38,7 +38,9 @@ class VlcDaemonThreadsAdvB1Test {
         val player: AudioPlayer = createVlcjAudioPlayer()
         try {
             runBlocking { withTimeout(HANG_MS) { player.prepare(AudioSource.File("/nonexistent/kmptoolkit/b1-daemon.mp3")) } }
-            runBlocking { withTimeout(HANG_MS) { player.prepare(AudioSource.Remote("https://example.invalid/b1.mp3")) } }
+            // A local address nothing listens on: the answer is a refused connection at once. A real host name (example.invalid) sent real libVLC
+            // through DNS, TLS and the network stack of the machine, and a test JVM wedged there on a loaded Windows PC.
+            runBlocking { withTimeout(HANG_MS) { player.prepare(AudioSource.Remote("http://127.0.0.1:1/b1.mp3")) } }
         } finally {
             player.release()
         }

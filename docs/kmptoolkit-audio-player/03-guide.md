@@ -70,6 +70,22 @@ A failure *after* loading succeeded — a stream that dies mid-track — arrives
 Recovering means preparing again. There is no `retry()`: the source you want to retry with is
 information only you have.
 
+### A play the system refuses
+
+On iOS the system may refuse to start a loaded source, during a phone call for example. That is not an `Error`: the
+player is `Paused`, the source stays loaded, and `playRefusalFlow` holds the `PlaybackRefusedException`. Offer `play()`
+again. The state can read `Playing` for a moment before the refusal arrives, so react to `playRefusalFlow`, not to the
+state right after `play()`.
+
+For a playlist, keep one player and `prepare` the next source: the session and the music of other apps are then left as
+they are between two tracks.
+
+```kotlin
+player.playRefusalFlow.collect { refusal: PlaybackRefusedException? ->
+    if (refusal != null) showCannotPlayNow()
+}
+```
+
 ## The release contract
 
 A player owns a native handle and a polling coroutine, and garbage collection reclaims neither.
@@ -175,6 +191,18 @@ propagates.
 LaunchedEffect(url) {
     player.prepare(AudioSource.Remote(url))   // cancelled cleanly when url changes
     player.play()
+}
+```
+
+On iOS a cancelled `prepare` also lets the audio session go, so other apps' music comes back for a moment. Where the
+next source follows at once (a playlist), do not cancel: keep one coroutine and let the newer `prepare` replace the
+older one.
+
+```kotlin
+LaunchedEffect(player) {
+    snapshotFlow { url }.collect { next ->   // url is Compose state
+        launch { player.prepare(AudioSource.Remote(next)) }
+    }
 }
 ```
 
@@ -400,6 +428,42 @@ in [`04-api-reference.md`](04-api-reference.md#playbackengine).
 The player takes ownership of the engine you pass: it installs itself as the listener and releases
 the engine from its own `release()`, then calls `dispose()`. Do not release the engine yourself, and do not share one
 engine between two players.
+
+## Live playback
+
+`LiveAudioPlayer` (since 8.0.0, package `...audio.player.live`) plays PCM the app pushes: a network stream, synthesized
+speech, or the chunks of a recording. It is independent of `AudioPlayer`, which plays files and URLs, and it needs no
+engine artifact on any platform.
+
+```kotlin
+val config = LivePlaybackConfig(
+    format = LiveAudioFormat(sampleRate = 24_000, channelCount = 1),
+    startThreshold = 100.milliseconds,
+)
+val player: LiveAudioPlayer = createLiveAudioPlayer(context, config) // no context on iOS and desktop
+
+player.start()                        // Buffering until startThreshold is queued, then Playing
+incoming.collect { samples: FloatArray -> player.writeAll(samples) }
+player.drain()                        // play what is queued, then Ended
+player.release()
+```
+
+- **Feeding it.** Samples are interleaved `Float` or `Short`, or little-endian 16-bit PCM bytes (`writePcm16`), in whole
+  frames. `write` never blocks and returns how many array elements (samples, or bytes) it accepted, so that
+  `offset += written.value` goes on with the rest; it is fewer than offered when the queue (`bufferCapacity`) is full.
+  `writeAll` and `writeAllPcm16` suspend until everything is queued. You may write before `start`.
+- **A queue that runs dry** is reported as `LivePlaybackEvent.Underrun`. `UnderrunPolicy.PLAY_SILENCE` keeps the output
+  running; `PAUSE_UNTIL_THRESHOLD` goes back to `Buffering` until the start threshold is queued again.
+- **Stopping.** `pause` and `resume` keep the queue, `flush` drops it (for example when the user interrupts an
+  answer), `drain` plays it out, `release` is final.
+- **Interruptions** (a phone call, another app taking the output) pause the player and emit `Interrupted`. It never
+  resumes by itself: call `resume` when the app decides to. A `drain` in progress then returns
+  `IllegalState(Paused)`.
+- **Errors** are values: the control calls return a `LiveResult`, and a failure of the output later is the state
+  `Failed`.
+- **Events** carry the position in frames and are not replayed: collect `events` before `start`.
+- **Two-way conversation.** `LivePlaybackUsage.VOICE_COMMUNICATION` lets the platform's echo cancellation see what is
+  played; see the [platform notes](05-platform-notes.md#live-playback) for what each system does with it.
 
 ## Common mistakes
 

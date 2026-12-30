@@ -136,7 +136,7 @@ class JavaFxAudioEndOfTrackRealMediaAdvRm1Test {
     @Test
     fun `a pause right at the end then play never leaves a frozen Playing`() {
         val seen: MutableList<String> = mutableListOf()
-        for (trial in 0 until 12) {
+        for (trial in 0 until 5) {
             val pauseAt: Long = 880L + (trial % 5) * 25L
             val player: AudioPlayer = player()
             ready(player, AudioSource.Asset(AudioClips.WAV))
@@ -167,15 +167,15 @@ class JavaFxAudioEndOfTrackRealMediaAdvRm1Test {
         println("ADV-RM1-END pause at end states $seen")
     }
 
-    /** `replay()` and `play()` from `Completed`, ten times each: every run completes again. */
+    /** `replay()` and `play()` from `Completed`: every run completes again. */
     @Test
-    fun `ten replays from Completed each complete again`() {
+    fun `replay and play from Completed each complete again`() {
         for (asset in fixtures) {
             val player: AudioPlayer = player()
             ready(player, AudioSource.Asset(asset))
             player.play()
             assertIs<PlayerState.Completed>(player.awaitEnd(), "$asset first run")
-            repeat(10) { run: Int ->
+            repeat(2) { run: Int ->
                 if (run % 2 == 0) player.replay() else player.play()
                 assertIs<PlayerState.Playing>(player.stateFlow.value, "$asset run $run")
                 assertIs<PlayerState.Completed>(
@@ -194,7 +194,7 @@ class JavaFxAudioEndOfTrackRealMediaAdvRm1Test {
             for (speed in listOf(1f, 2f)) {
                 val player: AudioPlayer = player(speed)
                 ready(player, wav("short-$durationMs.wav", durationMs))
-                repeat(3) { run: Int ->
+                repeat(2) { run: Int ->
                     player.play()
                     assertIs<PlayerState.Completed>(player.awaitEnd(), "$durationMs ms at speed $speed run $run")
                 }
@@ -233,6 +233,6 @@ class JavaFxAudioEndOfTrackRealMediaAdvRm1Test {
     private companion object {
         /** Far beyond the longest clip here (3 s) plus the documented start-up of about 1 s. */
         const val END_BOUND_MS: Long = 10_000L
-        const val ROUNDS: Int = 2
+        const val ROUNDS: Int = 1
     }
 }

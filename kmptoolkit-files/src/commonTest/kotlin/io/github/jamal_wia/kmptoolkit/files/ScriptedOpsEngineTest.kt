@@ -47,6 +47,8 @@ private class ScriptedOps(override val windowsPaths: Boolean = false, var now: L
         throw FileOpException(FileError.AccessDenied(path))
     }
 
+    override fun openForWrite(path: String): WritableFile = throw AssertionError("unexpected openForWrite $path")
+
     override fun openForRead(path: String): ReadableFile =
         onOpen?.invoke(path) ?: throw AssertionError("unexpected openForRead $path")
 

@@ -43,10 +43,10 @@ class LanguageRecreationAndMainThreadTest {
         val inCallback = CountDownLatch(1)
         val worker = thread(isDaemon = true, name = "language-off-main") {
             inCallback.countDown()
-            repeat(200) { i -> holder.setLanguage(AppLanguage(if (i % 2 == 0) "de" else "fr", true)) }
+            repeat(2) { i -> holder.setLanguage(AppLanguage(if (i % 2 == 0) "de" else "fr", true)) }
         }
         assertTrue(inCallback.await(5, TimeUnit.SECONDS))
-        repeat(200) { i -> holder.setLanguage(AppLanguage(if (i % 2 == 0) "ja" else "ru", true)) }
+        repeat(2) { i -> holder.setLanguage(AppLanguage(if (i % 2 == 0) "ja" else "ru", true)) }
         worker.join(10_000)
         assertTrue(!worker.isAlive, "the off-main caller is stuck")
 

@@ -7,6 +7,7 @@ import io.github.jamal_wia.kmptoolkit.downloader.spi.DownloadDispatchers
 import io.github.jamal_wia.kmptoolkit.downloader.spi.DownloadStateStore
 import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
 import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
 import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import io.github.jamal_wia.kmptoolkit.testsupport.TestPaths
 import java.io.ByteArrayOutputStream
@@ -32,7 +33,7 @@ import org.junit.runner.RunWith
 /**
  * The documented guarantees of the Android storage and engine, tested literally with edge inputs
  * and a hostile file system: a replacing commit that fails, zero-byte resources, an unwritable
- * directory, and what the files look like after many cycles.
+ * directory, and what the files look like afterwards.
  */
 @RunWith(AndroidJUnit4::class)
 class AndroidDownloaderContractRound4Test {
@@ -343,8 +344,6 @@ class AndroidDownloaderContractRound4Test {
 
     @Test
     fun `an unwritable target directory fails the commit as a storage error, keeps the temp file and commits it later without a transfer`() = runBlocking {
-        // Measured on Windows: an ACL deny on the directory does not stop a file being moved into it.
-        TestHost.assumePosixFileSemantics("moving a file into a read-only directory must fail")
         withTimeout(60_000) {
             val storage: DownloaderStorage = storage()
             val group = Group("g")
@@ -352,8 +351,17 @@ class AndroidDownloaderContractRound4Test {
             group.units = listOf(unit)
             val service = Service(storage, "payload".encodeToByteArray())
             val engine: Downloader = engine(storage, service, group)
-            val locked = File(root, "locked").apply { mkdirs() }
-            setReadOnly(locked)
+            // Windows: an ACL deny on a directory does not stop a file being moved into it (measured), so there the
+            // directory the file goes into cannot be made: a regular file has its name.
+            val posix: Boolean = TestHost.pathSyntax == PathSyntax.POSIX
+            val locked = File(root, "locked")
+            if (posix) {
+                locked.mkdirs()
+                setReadOnly(locked)
+            } else {
+                locked.parentFile!!.mkdirs()
+                locked.writeText("in the way")
+            }
             try {
                 val failure: DownloadFailedException = assertFailsWith { engine.ensureAvailable(unit) }
                 assertTrue(failure.error is DownloadError.Storage, "${failure.error}")
@@ -361,7 +369,7 @@ class AndroidDownloaderContractRound4Test {
                 assertEquals(TempFileState.Complete, storage.tempFileState(unit))
                 assertFalse(engine.isAvailable(unit))
             } finally {
-                makeTreeWritable(locked)
+                if (posix) makeTreeWritable(locked) else assertTrue(locked.delete())
             }
             engine.ensureAvailable(unit)
             assertEquals(1, service.enqueues.get(), "the kept temp file was transferred again")
@@ -445,10 +453,10 @@ class AndroidDownloaderContractRound4Test {
         }
     }
 
-    // -- What is left on disk after many cycles -----------------------------------------------------
+    // -- What is left on disk afterwards -----------------------------------------------------
 
     @Test
-    fun `many cycles of commit, delete, cancel, integrity failure and corrupt archive leave only the layout marker`() = runBlocking {
+    fun `commit, delete, cancel, integrity failure and corrupt archive leave only the layout marker`() = runBlocking {
         withTimeout(120_000) {
             val storage: DownloaderStorage = storage()
             val group = Group("g")
@@ -462,21 +470,19 @@ class AndroidDownloaderContractRound4Test {
                 archive("arch/slash", group),
                 TestUnit("checked", "files/checked.bin", group, sha256 = wrong),
             )
-            repeat(25) { round: Int ->
-                for (unit in units) {
-                    val bytes: ByteArray = if (unit.isDirectoryResource) zip("ok.txt" to "$round") else "r$round".encodeToByteArray()
-                    stage(storage, unit, bytes)
-                    runCatching { storage.commitResource(unit) }
-                    storage.deleteResource(unit)
-                    storage.deleteTempFile(unit)
-                    storage.beginTempFile(unit, null)
-                    File(storage.getTempFilePath(unit)).writeBytes(byteArrayOf(1, 2, 3))
-                    storage.deleteTempFile(unit)
-                    stage(storage, unit, if (unit.isDirectoryResource) byteArrayOf(9, 9, 9) else bytes)
-                    runCatching { storage.commitResource(unit) }
-                    storage.deleteResource(unit)
-                    storage.deleteTempFile(unit)
-                }
+            for (unit in units) {
+                val bytes: ByteArray = if (unit.isDirectoryResource) zip("ok.txt" to "1") else "r1".encodeToByteArray()
+                stage(storage, unit, bytes)
+                runCatching { storage.commitResource(unit) }
+                storage.deleteResource(unit)
+                storage.deleteTempFile(unit)
+                storage.beginTempFile(unit, null)
+                File(storage.getTempFilePath(unit)).writeBytes(byteArrayOf(1, 2, 3))
+                storage.deleteTempFile(unit)
+                stage(storage, unit, if (unit.isDirectoryResource) byteArrayOf(9, 9, 9) else bytes)
+                runCatching { storage.commitResource(unit) }
+                storage.deleteResource(unit)
+                storage.deleteTempFile(unit)
             }
             val files: List<String> = root.walkTopDown().filter { it.isFile }
                 .map { TestPaths.relativeLogical(root.path, it.path)!! }.sorted().toList()

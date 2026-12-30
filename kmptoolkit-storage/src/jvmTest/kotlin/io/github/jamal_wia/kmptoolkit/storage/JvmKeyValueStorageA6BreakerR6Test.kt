@@ -2,7 +2,6 @@ package io.github.jamal_wia.kmptoolkit.storage
 
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.CrossProcessLock
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.NamedPipes
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
@@ -70,11 +69,8 @@ class JvmKeyValueStorageA6BreakerR6Test {
 
     @Test
     fun `a store file that is a link to a device that never ends fails every operation at once and the link stays`() {
-        TestHost.assumePosixFileSemantics("a character device and symbolic links")
-        val device = File("/dev/zero")
-        org.junit.Assume.assumeTrue("no /dev/zero here", device.exists() && !Files.isRegularFile(device.toPath()))
         val file = File(directory, "zero.properties")
-        Files.createSymbolicLink(file.toPath(), device.toPath())
+        Files.createSymbolicLink(file.toPath(), NamedPipes.deviceTarget("/dev/zero", directory))
         val storage = JvmKeyValueStorage(file, Dispatchers.IO)
 
         assertEveryCallFails(storage, "dev-zero")
@@ -84,7 +80,6 @@ class JvmKeyValueStorageA6BreakerR6Test {
 
     @Test
     fun `a store file that is a link loop fails every operation at once`() {
-        TestHost.assumePosixFileSemantics("symbolic links without privileges")
         val file = File(directory, "loop.properties")
         val other = File(directory, "loop-other")
         Files.createSymbolicLink(file.toPath(), other.toPath())
@@ -113,7 +108,7 @@ class JvmKeyValueStorageA6BreakerR6Test {
     @Test
     fun `clear over a named pipe at the store path answers at once and the store works again`() {
         val file = File(directory, "pipe.properties")
-        NamedPipes.createOrSkip(file)
+        NamedPipes.createSpecialFile(file)
         val storage = JvmKeyValueStorage(file, Dispatchers.IO)
         assertEveryCallFails(storage, "pipe", listOf(file))
 

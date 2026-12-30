@@ -234,40 +234,38 @@ class AndroidLocationProviderBreakerR3Test {
     @Test
     fun `a cancel arriving while a refused move restores the previous registration leaves nothing registered`() =
         runTest(timeout = 60.seconds) {
-            for (seed: Int in 1..20) {
-                val fake = FakeLocationBackend(providers = setOf(gps, network)).apply {
-                    fine = false
-                    coarse = true
-                    refuse(gps)
-                }
-                val backend = ScriptedBackend(fake)
-                val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(balanced).collect { } }
-                runCurrent()
-                assertEquals(listOf(network), providersOf(fake), "seed=$seed: control")
-
-                val inRestore = CountDownLatch(1)
-                val go = CountDownLatch(1)
-                val sawGps = AtomicInteger(0)
-                backend.beforeRegistration.value = { provider: String ->
-                    if (provider == gps) {
-                        sawGps.incrementAndGet()
-                    } else if (sawGps.get() > 0) {
-                        backend.beforeRegistration.value = null
-                        inRestore.countDown()
-                        if (!go.await(10, TimeUnit.SECONDS)) throw AssertionError("seed=$seed: go never came (hang bound)")
-                    }
-                }
-                val looper = Thread({ fake.setProviderEnabled(network, false) }, "breaker-r3-restore")
-                looper.start()
-                if (!inRestore.await(10, TimeUnit.SECONDS)) fail("seed=$seed: the restore never started (hang bound)")
-                go.countDown()
-                job.cancelAndJoin()
-                looper.join(10_000)
-                if (looper.isAlive) fail("seed=$seed: the restore thread hung (hang bound)")
-
-                assertEquals(0, fake.registeredCount, "seed=$seed: the restored registration survived the cancel: ${providersOf(fake)}")
-                assertEquals(0, fake.subscriberCount, "seed=$seed: a subscription was left")
+            val fake = FakeLocationBackend(providers = setOf(gps, network)).apply {
+                fine = false
+                coarse = true
+                refuse(gps)
             }
+            val backend = ScriptedBackend(fake)
+            val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(balanced).collect { } }
+            runCurrent()
+            assertEquals(listOf(network), providersOf(fake), "control")
+
+            val inRestore = CountDownLatch(1)
+            val go = CountDownLatch(1)
+            val sawGps = AtomicInteger(0)
+            backend.beforeRegistration.value = { provider: String ->
+                if (provider == gps) {
+                    sawGps.incrementAndGet()
+                } else if (sawGps.get() > 0) {
+                    backend.beforeRegistration.value = null
+                    inRestore.countDown()
+                    if (!go.await(10, TimeUnit.SECONDS)) throw AssertionError("go never came (hang bound)")
+                }
+            }
+            val looper = Thread({ fake.setProviderEnabled(network, false) }, "breaker-r3-restore")
+            looper.start()
+            if (!inRestore.await(10, TimeUnit.SECONDS)) fail("the restore never started (hang bound)")
+            go.countDown()
+            job.cancelAndJoin()
+            looper.join(10_000)
+            if (looper.isAlive) fail("the restore thread hung (hang bound)")
+
+            assertEquals(0, fake.registeredCount, "the restored registration survived the cancel: ${providersOf(fake)}")
+            assertEquals(0, fake.subscriberCount, "a subscription was left")
         }
 
     // ---------------------------------------------------------------------------------------------

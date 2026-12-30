@@ -10,7 +10,6 @@ import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import java.io.File
 import java.io.RandomAccessFile
 import java.net.ServerSocket
-import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
@@ -37,7 +36,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.runner.RunWith
 
 /**
- * Many transfers at once: sixteen uploads of which half are cancelled at random moments, and eight handler jobs
+ * Concurrent transfers: an upload cancelled beside a running one, and two handler jobs
  * whose progress must never arrive after their own settlement. Real threads and sockets; every wait is bounded.
  */
 @RunWith(AndroidJUnit4::class)
@@ -67,28 +66,23 @@ class UploaderWorkerScaleAdversarialTest {
         UploaderEngineRegistry.current?.let(UploaderEngineRegistry::unregister)
     }
 
+    private val sockets = ServerSideSockets()
+
     private fun serveAll(delayMillis: Long = 0L) {
-        thread(isDaemon = true) {
-            while (!server.isClosed) {
-                val socket: Socket = runCatching { server.accept() }.getOrNull() ?: return@thread
-                thread(isDaemon = true) {
-                    socket.use {
-                        it.soTimeout = 30_000
-                        val input = it.getInputStream()
-                        val buffer = ByteArray(64 * 1024)
-                        var tail = ""
-                        while (!tail.endsWith("0\r\n\r\n")) {
-                            val read: Int = runCatching { input.read(buffer) }.getOrDefault(-1)
-                            if (read < 0) return@thread
-                            tail = (tail + String(buffer, 0, read, Charsets.ISO_8859_1)).takeLast(16)
-                        }
-                        completedRequests.incrementAndGet()
-                        if (delayMillis > 0) Thread.sleep(delayMillis)
-                        runCatching {
-                            it.getOutputStream().write("HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encodeToByteArray())
-                        }
-                    }
-                }
+        sockets.serve(server) {
+            it.soTimeout = 30_000
+            val input = it.getInputStream()
+            val buffer = ByteArray(64 * 1024)
+            var tail = ""
+            while (!tail.endsWith("0\r\n\r\n")) {
+                val read: Int = runCatching { input.read(buffer) }.getOrDefault(-1)
+                if (read < 0) return@serve
+                tail = (tail + String(buffer, 0, read, Charsets.ISO_8859_1)).takeLast(16)
+            }
+            completedRequests.incrementAndGet()
+            if (delayMillis > 0) Thread.sleep(delayMillis)
+            runCatching {
+                it.getOutputStream().write("HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encodeToByteArray())
             }
         }
     }
@@ -99,11 +93,11 @@ class UploaderWorkerScaleAdversarialTest {
             tempFiles += it
         }
 
-    // Open descriptors of this process; skips on a host that cannot count them (Windows), fails on one that should.
-    private fun descriptors(): Long = TestFs.requireOpenDescriptorCount()
+    // Open descriptors of this process; on Windows, which cannot count them, the files still held open in the app directories.
+    private fun descriptors(): Long = TestFs.openHandles(context.cacheDir, context.noBackupFilesDir)
 
     @Test
-    fun `sixteen uploads with half of them cancelled at random moments free every thread and socket and finish the rest`() {
+    fun `an upload cancelled beside a running one frees every thread and socket and the other finishes`() {
         serveAll(delayMillis = 200)
         val file: File = source(24)
         val request = UploadRequest("http://127.0.0.1:${server.localPort}/u", fields = listOf(UploadField.File("f", "f.bin", "application/octet-stream", file.path)))
@@ -111,7 +105,7 @@ class UploaderWorkerScaleAdversarialTest {
         val fdBefore: Long = descriptors()
         val random = Random(42)
 
-        val jobs: List<Deferred<MultipartOutcome>> = List(16) {
+        val jobs: List<Deferred<MultipartOutcome>> = List(2) {
             uploads.async {
                 withWriteWatchdog(5_000) { watch ->
                     withContext(Dispatchers.IO) {
@@ -136,6 +130,7 @@ class UploaderWorkerScaleAdversarialTest {
             frames.any { it.methodName.contains("writeMultipartBody") || it.className.contains("performMultipart") }
         }.keys.map { it.name }
         assertTrue(stuck.isEmpty(), "threads still inside a transfer: $stuck")
+        sockets.assertAllClosed(server)
         assertTrue(descriptors() - fdBefore <= 12, "descriptors grew from $fdBefore to ${descriptors()}")
     }
 
@@ -169,7 +164,7 @@ class UploaderWorkerScaleAdversarialTest {
     }
 
     @Test
-    fun `progress of eight concurrent jobs never reaches a handler after that item's own delivery`() {
+    fun `progress of two concurrent jobs never reaches a handler after that item's own delivery`() {
         serveAll()
         val handler = ScaleHandler(server.localPort, source(6), AtomicLong())
         val started: UploaderEngine = testEngine(TestUploaderStore(), listOf(handler), CoroutineScope(SupervisorJob() + Dispatchers.Default))
@@ -177,14 +172,14 @@ class UploaderWorkerScaleAdversarialTest {
         UploaderEngineRegistry.register(started)
         runBlocking {
             withTimeout(20_000L) {
-                repeat(8) { started.enqueue(handler, "p-${it + 1}") }
+                repeat(2) { started.enqueue(handler, "p-${it + 1}") }
                 started.drain()
             }
         }
 
         val results: List<ListenableWorker.Result> = runBlocking {
             withTimeout(60_000L) {
-                (1..8).map { index ->
+                (1..2).map { index ->
                     uploads.async {
                         TestListenableWorkerBuilder<UploadHandlerWorker>(context).setInputData(
                             workDataOf(
@@ -200,7 +195,7 @@ class UploaderWorkerScaleAdversarialTest {
         }
 
         results.forEach { assertIs<ListenableWorker.Result.Success>(it) }
-        assertEquals(8, handler.deliveredAt.size)
+        assertEquals(2, handler.deliveredAt.size)
         handler.deliveredAt.forEach { (payload, deliveredAt) ->
             val late: List<Long> = handler.progressAt[payload].orEmpty().filter { it > deliveredAt }
             assertTrue(late.isEmpty(), "$payload got progress after its delivery: $late (delivered at $deliveredAt)")

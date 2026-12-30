@@ -5,6 +5,9 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoFrame
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -52,6 +56,12 @@ internal class FxPlayback private constructor(
         fun onVideoSize(size: VideoSize?)
         fun onBuffering(isBuffering: Boolean)
         fun onCompleted()
+
+        /**
+         * Runs [block], which decides whether the end of a source stands and reports it, so that no seek can be called
+         * between the decision and the report (see `JavaFxVideoEngine.seekTo`).
+         */
+        fun endGate(block: () -> Unit): Unit = block()
         fun onFailed(cause: Throwable)
         fun onFrame(frame: VideoFrame)
     }
@@ -82,6 +92,34 @@ internal class FxPlayback private constructor(
     private var loopingAtDecision: Boolean? = null
     private var atEnd: Boolean = false
 
+    /** The target of the latest [seekTo], written on the caller's thread before its ticket. */
+    private val latestSeekTarget: MutableStateFlow<Long> = MutableStateFlow(0L)
+
+    /** The ticket, target and time of the latest [seekTo] that ran; FX thread. */
+    private var appliedSeek: Long = 0L
+    private var appliedSeekTargetMs: Long = 0L
+    private var appliedSeekNanos: Long? = null
+
+    /**
+     * The ticket of the seek after which an end was taken for a stale one by its timing ([endSuperseded]), until the
+     * playhead has shown which it was; null when no end is in doubt.
+     */
+    private var doubtedEnd: Long? = null
+
+    /** Which of the chains of looks at [doubtedEnd] counts; an older one ends at its next look. */
+    private var endLook: Long = 0L
+
+    /** A seek of the caller ran between JavaFX's loop decision and its end handler. */
+    private var soughtSinceDecision: Boolean = false
+
+    // The source ended and the native player could not be paused (see [FxHost.pauseAtEndWedges]): it still reads
+    // PLAYING, must not be told to pause, and is paused by the next seek.
+    private var endedUnpaused: Boolean = false
+
+    // The position to give the native player once more before it plays: set by the seek that paused such a player,
+    // without which a video resumes at its end.
+    private var resumeSeekMs: Double? = null
+
     /**
      * Whether the last [start] has not been followed by [pause] or the end of the source. JavaFX's own status
      * lags a pause() (it changes when the native side answers), so a start right after a pause would still
@@ -104,6 +142,12 @@ internal class FxPlayback private constructor(
      * way [start] gives a resume at a speed (see [setSpeed]).
      */
     private var playIssuedAtNanos: Long? = null
+
+    /**
+     * When the last [start] issued a play() that followed a native seek which had settled by then (see [stampPlay]), or null. A speed
+     * given within [SETTLED_PLAY_RATE_HOLD_NANOS] of it is held back and given later by a timer (see [setSpeed]).
+     */
+    private var settledPlayNanos: Long? = null
 
     /**
      * When the last native `seek()` was posted ([System.nanoTime]), or null when none has been; the restart of a looping
@@ -131,6 +175,13 @@ internal class FxPlayback private constructor(
      * reaches the native player once, not as a second change on top of the first. Null when nothing is pending.
      */
     private var pendingNudge: Double? = null
+
+    /**
+     * True while [pendingNudge] waits for its timer (the seek path with a delayed play, see [start]) instead of two FX tasks.
+     * A seek in that wait is a seek of a native player that was told to play: the speed is no longer given on the timer but
+     * as [settleNudge] after the seek (see [seekTo]).
+     */
+    private var pendingNudgeTimed: Boolean = false
 
     /**
      * The speed a resume without a native seek has still to give (see [start]): given as one away-and-back once the
@@ -187,6 +238,14 @@ internal class FxPlayback private constructor(
      */
     private var idleRateWriteNanos: Long? = null
 
+    /**
+     * When the rate was last changed on a native player that had been told to play ([System.nanoTime]), or null when it has
+     * not been since the last pause. A further change within [RATE_CHANGE_GAP_NANOS] of it can leave the macOS playhead
+     * standing, so until [RATE_CHANGE_GAP_NANOS] have passed [setSpeed] holds a new speed and no held one is given. The two
+     * writes of an away-and-back are made together and are safe.
+     */
+    private var runningRateChangeNanos: Long? = null
+
     /** A deferred rate is not given before this ([System.nanoTime]), or null when it may be given at once: a seek restarts the wait (see [seekTo]). */
     private var deferredNotBeforeNanos: Long? = null
 
@@ -200,6 +259,19 @@ internal class FxPlayback private constructor(
     /** Counts the movement of the playhead for [deferredRate], the way [resumeGauge] does for [settleNudge] (see [MovementGauge]). */
     private val deferredGauge: MovementGauge = MovementGauge()
 
+    /**
+     * Whether [deferredRate] is held only because of a change just made (see [setSpeed]): on a playhead that has already
+     * moved ([playheadMoved]) the time alone ends that hold.
+     */
+    private var deferredForRateChange: Boolean = false
+
+    /**
+     * Whether the playhead has really moved since the last play(), pause, seek, wrap or stall: false while the native player
+     * may still be starting, where a rate change can leave the macOS playhead standing whatever time has passed.
+     */
+    private var playheadMoved: Boolean = false
+    private val playheadGauge: MovementGauge = MovementGauge()
+
     /** Whether [deferredRate] waits for the playhead to wrap to the start of a looping source first. */
     private var deferredAfterWrap: Boolean = false
 
@@ -209,6 +281,13 @@ internal class FxPlayback private constructor(
     private var buffering: Boolean = false
     private var reportedSize: VideoSize? = null
     private var failed: Boolean = false
+
+    /** A bare create failure waits for the media's own error (see [fail]); FX-thread confined. */
+    private var bareFailureHeld: Boolean = false
+
+    /** Whether the native player ever reported READY: a load that gave up never did (see [dispose]); FX-thread confined. */
+    private var reachedReady: Boolean = false
+    private var bareFailureGraceOver: Boolean = false
     private var disposed: Boolean = false
 
     /** Whether the native pulse runs (see [NativePlayer.startPulse]). FX-thread confined, like everything here. */
@@ -217,6 +296,7 @@ internal class FxPlayback private constructor(
     init {
         native.setEvents(object : NativeEvents {
             override fun onReady() {
+                reachedReady = true
                 reportTimes()
                 reportSize()
                 // The first picture is decoded around READY, not necessarily before it: the pulse keeps
@@ -230,7 +310,10 @@ internal class FxPlayback private constructor(
             override fun onMediaError() = fail(native.mediaError ?: native.playerError)
 
             override fun onCycleDecision() {
-                if (!disposed) loopingAtDecision = looping
+                if (!disposed) {
+                    loopingAtDecision = looping
+                    soughtSinceDecision = false
+                }
                 // JavaFX restarts a looping source with a native seek of its own in this same task and posts the end handler as a
                 // later one: record the restart here, so a call that reaches the FX thread between the two finds it as the
                 // handler leaves it: a speed is held back like one given after any other native seek (see [setSpeed]), and a
@@ -257,28 +340,49 @@ internal class FxPlayback private constructor(
                     // onCycleDecision), for a call that lands between that task and this handler; stamping again here,
                     // slightly after JavaFX's seek, errs on the safe side.
                     lastNativeSeekNanos = host.nanoTime()
-                    atLoopRestart = true
+                    // A seek that ran since the decision moved the playhead off the restart: a speed held for the wrap
+                    // is then held for that seek only, or it would wait for the next wrap.
+                    val sought: Boolean = soughtSinceDecision
+                    soughtSinceDecision = false
+                    atLoopRestart = !sought
                     // The native player starts the next cycle at normal speed (macOS), so a speed other than 1 is lost
                     // here unless it is given again.
-                    deferRate(afterWrap = true)
+                    deferRate(afterWrap = !sought)
+                    if (sought && deferredRate != null) {
+                        deferredNotBeforeNanos = host.nanoTime() + SEEK_RATE_SETTLE_NANOS
+                    }
                     return
                 }
                 // A loop decision whose looping was switched off before this handler ran (see [loopingAtDecision]) recorded a
                 // loop restart; the clip ends here instead, and the replay from an end makes its own seek (see [start]).
                 atLoopRestart = false
-                atEnd = true
-                // JavaFX leaves its status at PLAYING after the last cycle ends. The player reports
-                // Completed, and a seek from there reports Paused — so JavaFX must be paused too, or a
-                // seek would resume playback on a backend that honours the status, and the pulse
-                // would keep copying frames of a picture that does not move. The end cancels a play that still waits and
-                // flushes the held speeds exactly as pause() does (see [stopNativePlay]).
-                stopNativePlay()
-                reportTimes()
-                sink.onCompleted()
+                sink.endGate { endOfSource(javaFxLooped) }
+            }
+
+            private fun endOfSource(javaFxLooped: Boolean) {
+                // A seek called around this end supersedes it: JavaFX is left playing and goes on from the target.
+                // Not for the end of a cycle JavaFX restarted: its playhead has already left the end.
+                if (!javaFxLooped && endSuperseded()) {
+                    // The timing can be wrong: a seek may land past its target, or the clip be shorter than it says.
+                    // JavaFX raises no second end, so this one is looked at again. A seek not run yet needs no look:
+                    // what it starts ends by itself.
+                    if (latestSeek.value == appliedSeek) {
+                        doubtedEnd = appliedSeek
+                        lookAtDoubtedEnd()
+                    }
+                    return
+                }
+                completeSource()
             }
 
             override fun onStatus(status: NativeStatus) {
                 setBuffering(status == NativeStatus.STALLED)
+                if (status == NativeStatus.STALLED) {
+                    forgetMovement()
+                    // The stalled time would count as time the playhead had to move in.
+                    deferredGauge.reset()
+                    resumeGauge.reset()
+                }
                 // JavaFX reports PLAYING some time after play(): a pulse in between may already have
                 // stopped, and a stall longer than the refresh window stops it too.
                 if (status == NativeStatus.PLAYING) {
@@ -287,6 +391,7 @@ internal class FxPlayback private constructor(
             }
 
             override fun onCurrentTime() {
+                countMovement()
                 applyDeferredRate()
                 applyResumeRate()
                 reportTimes()
@@ -305,6 +410,61 @@ internal class FxPlayback private constructor(
         (native.playerError ?: native.mediaError)?.let { fail(it) }
     }
 
+    /**
+     * Whether an end of media that is being handled was overtaken by a seek away from it: one called and not run yet, or
+     * one that ran too recently for playback to have gone from its target to the end, so the end was raised before it.
+     */
+    private fun endSuperseded(): Boolean {
+        val duration: Double = native.durationMs
+        if (!(duration > 0.0) || duration.isInfinite()) return false
+        if (latestSeek.value != appliedSeek) return latestSeekTarget.value < duration
+        val soughtAt: Long = appliedSeekNanos ?: return false
+        val distance: Double = duration - appliedSeekTargetMs - END_SLACK_MS
+        val elapsedMs: Double = (host.nanoTime() - soughtAt) / NANOS_PER_MILLI
+        return distance > 0.0 && elapsedMs * MAX_PLAYBACK_RATE < distance
+    }
+
+    /** The source is over: stops the native player and reports it. Runs inside [Sink.endGate]. */
+    private fun completeSource() {
+        doubtedEnd = null
+        atEnd = true
+        endedUnpaused = host.pauseAtEndWedges
+        // JavaFX leaves its status at PLAYING after the last cycle ends. The player reports
+        // Completed, and a seek from there reports Paused — so JavaFX must be paused too, or a
+        // seek would resume playback on a backend that honours the status, and the pulse
+        // would keep copying frames of a picture that does not move. The end cancels a play that still waits and
+        // flushes the held speeds exactly as pause() does (see [stopNativePlay]).
+        stopNativePlay()
+        // Without a pause no status change stops the pulse, and the picture does not move any more.
+        if (endedUnpaused) stopPulse()
+        reportTimes()
+        sink.onCompleted()
+    }
+
+    /** Starts looking whether the playhead stands after [doubtedEnd]; does nothing when no end is in doubt. */
+    private fun lookAtDoubtedEnd() {
+        if (doubtedEnd == null) return
+        lookAtDoubtedEnd(look = ++endLook, before = Double.NaN)
+    }
+
+    /**
+     * One look, [END_LOOK_MS] from now. A playhead that reads the same on two looks in a row while the player plays has
+     * ended; one that moved went on from the seek. A paused player is not looked at: the next [start] looks again.
+     */
+    private fun lookAtDoubtedEnd(look: Long, before: Double) {
+        host.after(END_LOOK_MS) {
+            val seek: Long = doubtedEnd ?: return@after
+            if (disposed || look != endLook || !playIssued) return@after
+            val position: Double = native.currentTimeMs
+            when {
+                !nativePlayIssued || native.status != NativeStatus.PLAYING -> lookAtDoubtedEnd(look, Double.NaN)
+                before.isNaN() -> lookAtDoubtedEnd(look, position)
+                position != before -> doubtedEnd = null
+                else -> sink.endGate { if (latestSeek.value == seek) completeSource() }
+            }
+        }
+    }
+
     fun start(): Unit = host.post {
         if (disposed) return@post
         // A start while the delayed play of an earlier start still waits is not a resume (the earlier one already issued
@@ -314,9 +474,17 @@ internal class FxPlayback private constructor(
         if (playIssued && delayedPlayPending) return@post
         if (atEnd) {
             atEnd = false
+            endedUnpaused = false
+            resumeSeekMs = null
             native.seek(native.startTimeMs)
             lastNativeSeekNanos = host.nanoTime()
             atLoopRestart = false
+            seekedSincePlay = true
+        }
+        resumeSeekMs?.let {
+            resumeSeekMs = null
+            native.seek(it)
+            lastNativeSeekNanos = host.nanoTime()
             seekedSincePlay = true
         }
         // Keeps the pulse alive until the status turns PLAYING (the listener restarts it then).
@@ -324,6 +492,7 @@ internal class FxPlayback private constructor(
         val rate: Double = deferredRate ?: native.rate
         val resuming: Boolean = !playIssued
         playIssued = true
+        lookAtDoubtedEnd()
         // C2: how much of the idle gap after a rate written while not playing is still left. A resume inside it must
         // not issue its play() yet: a play() right next to such a write is the measured freeze (see
         // [idleRateWriteNanos]). Zero or negative when there is nothing to wait for, and for a start that is not a resume.
@@ -350,14 +519,17 @@ internal class FxPlayback private constructor(
                         native.play()
                         // A seek made during the wait comes before this play, like one made before the start: no fresh-play
                         // stamp, and the play has consumed the mark.
-                        playIssuedAtNanos = if (!hadSeek && !seekedSincePlay) host.nanoTime() else null
+                        stampPlay(hadSeek || seekedSincePlay)
                         seekedSincePlay = false
                     }
                 }
                 return@post
             }
             native.play()
-            playIssuedAtNanos = if (resuming && !hadSeek) host.nanoTime() else null
+            // A start of a player that already plays still issues play(): it is a play in its first moments like any other, and
+            // a speed given right after it is held back the same way. (Clearing the stamps here let a speed that followed two
+            // starts in a row be written a millisecond after the second play(), the macOS freeze window.)
+            stampPlay(hadSeek)
             return@post
         }
         deferredRate = null
@@ -382,13 +554,14 @@ internal class FxPlayback private constructor(
                     playWhenGapClear(generation) {
                         native.play()
                         // A seek made during the wait comes before this play: no fresh-play stamp, mark consumed.
-                        playIssuedAtNanos = if (seekedSincePlay) null else host.nanoTime()
+                        stampPlay(seekedSincePlay)
                         seekedSincePlay = false
                     }
                 }
             } else {
                 native.play()
                 playIssuedAtNanos = host.nanoTime()
+                settledPlayNanos = null
             }
             return@post
         }
@@ -403,9 +576,9 @@ internal class FxPlayback private constructor(
             // (a stop's seek after the pause flush and the replay's own seek wait too). That errs on the safe side of the
             // model's reading that a seek after the write clears the gap. Wait out the rest of the gap, then play and
             // give the nudge. C3: the speed is held in [pendingNudge] meanwhile, which [setSpeed] replaces and [pause]
-            // flushes (C4); the nudge keeps its shape of play first, two FX tasks later the away-and-back.
+            // flushes (C4); the nudge keeps its shape of play first, then the away-and-back (a fixed time later: see below).
             seekedSincePlay = false
-            playIssuedAtNanos = null
+            clearPlayStamps()
             pendingNudge = rate
             val generation: Long = ++playGeneration
             delayedPlayPending = true
@@ -414,7 +587,13 @@ internal class FxPlayback private constructor(
                     native.play()
                     // A seek made during the wait comes before this play: the play has consumed the mark.
                     seekedSincePlay = false
-                    host.postLater { host.postLater { giveNudge() } }
+                    // The wait let the seek settle (the idle gap, 200 ms, passed since the rate write the seek was posted
+                    // behind), so no seek is in flight at this play(): a rate change two FX tasks later is inside the
+                    // freeze window of a plain play and left the macOS playhead at the seek target in 12 of 25 runs through
+                    // the engine (a bare MediaPlayer: 9 of 16 at 50 ms, 8 of 16 at 100 and 150 ms after the play, none of 16
+                    // at 250 and 400 ms). The speed is given SEEK_RATE_SETTLE_NANOS after the play instead: still before the
+                    // native player has started to move (about 800 ms), so no stall is seen in the picture.
+                    scheduleTimedNudge()
                 }
             }
             return@post
@@ -426,15 +605,84 @@ internal class FxPlayback private constructor(
             // !atLoopRestart, so the flag is already false); kept as a guard so that every native seek site clears it.
             atLoopRestart = false
         }
+        // Read before play(): a PLAYING left over from before (JavaFX reports a pause late) says nothing about this play.
+        val readPlayingBefore: Boolean = native.status == NativeStatus.PLAYING
         native.play()
         seekedSincePlay = false
-        playIssuedAtNanos = null
+        clearPlayStamps()
         pendingNudge = rate
         // Two tasks later, not one: called on the FX thread, the shared player's setSpeed right after start() queues
         // behind a nudge posted one task later (post() runs inline only when nothing is queued), found the nudge already
         // given and wrote the speed as a third rate change right after play(), which can freeze the playhead on macOS.
         // One more hop puts that setSpeed in front of the nudge, where it replaces it.
-        host.postLater { host.postLater { giveNudge() } }
+        // A seek that is already PLAY_AFTER_SEEK_SETTLED_NANOS old is not in flight at this play(), which is then a plain one: the
+        // speed waits for the timer of a settled play instead (see [scheduleTimedNudge]).
+        if (isSettledSeek()) {
+            scheduleTimedNudge()
+        } else {
+            val playedAt: Long = host.nanoTime()
+            host.postLater { host.postLater { giveNudgeRightAfterPlay(playedAt, readPlayingBefore) } }
+        }
+    }
+
+    /**
+     * Stamps the play() just issued. [seeked]: a seek was posted since the last play. A play with no seek takes the fresh-play stamp
+     * ([playIssuedAtNanos]); so does a play after a seek, never: the seek path of [start] gives its speed itself. But a seek that is
+     * [PLAY_AFTER_SEEK_SETTLED_NANOS] old or older is no longer in flight, and that play is a plain one in its first moments: it takes
+     * [settledPlayNanos], which holds a speed given right after it back (see [setSpeed]).
+     */
+    private fun stampPlay(seeked: Boolean) {
+        val now: Long = host.nanoTime()
+        // Movement counted before this play() says nothing about the time after it (also a play() on a playing player).
+        deferredGauge.reset()
+        forgetMovement()
+        playIssuedAtNanos = if (seeked) null else now
+        settledPlayNanos = if (seeked && isSettledSeek()) now else null
+    }
+
+    private fun clearPlayStamps() {
+        playIssuedAtNanos = null
+        settledPlayNanos = null
+    }
+
+    /** Whether the last native seek is [PLAY_AFTER_SEEK_SETTLED_NANOS] old or older, so that a play() now is not one after a seek in flight. */
+    private fun isSettledSeek(): Boolean {
+        val seekAt: Long = lastNativeSeekNanos ?: return false
+        return host.nanoTime() - seekAt >= PLAY_AFTER_SEEK_SETTLED_NANOS
+    }
+
+    /**
+     * Gives [pendingNudge] [SEEK_RATE_SETTLE_NANOS] after the play() of the current start, unless a pause or a later delayed start
+     * has moved [playGeneration] on, and not at all if a seek meanwhile has handed the speed to [settleNudge] (see [seekTo]). Still
+     * before the native player has started to move (about 800 ms on macOS), so the native stall at a speed change is not seen.
+     */
+    private fun scheduleTimedNudge() {
+        pendingNudgeTimed = pendingNudge != null
+        val generation: Long = playGeneration
+        host.after(SEEK_RATE_SETTLE_NANOS / NANOS_PER_MILLI) { if (generation == playGeneration) giveNudge() }
+    }
+
+    /**
+     * [giveNudge] for the nudge that is only safe right after its play(), while the native player has not started playing:
+     * the two tasks it is posted behind can run late on a busy FX thread. Once the status has turned PLAYING, or
+     * [NUDGE_AFTER_PLAY_NANOS] have passed, a rate change can leave the playhead standing at the seek target (macOS), so the speed goes to the settle
+     * path instead, which gives it once the playhead has moved (see [applyResumeRate]). A PLAYING read before the
+     * play() does not count: just after the end of a clip the status can still read it.
+     */
+    private fun giveNudgeRightAfterPlay(playedAt: Long, readPlayingBefore: Boolean) {
+        val late: Boolean = host.nanoTime() - playedAt >= NUDGE_AFTER_PLAY_NANOS ||
+            (!readPlayingBefore && native.status == NativeStatus.PLAYING)
+        val rate: Double? = pendingNudge
+        // A disposed, paused or newly delayed playback is left to [giveNudge].
+        if (late && rate != null && !disposed && playIssued && !delayedPlayPending) {
+            pendingNudge = null
+            pendingNudgeTimed = false
+            settleNudge = rate
+            settleNotBeforeNanos = null
+            resumeGauge.reset()
+            return
+        }
+        giveNudge()
     }
 
     /**
@@ -451,6 +699,7 @@ internal class FxPlayback private constructor(
         if (delayedPlayPending) return
         val rate: Double = pendingNudge ?: return
         pendingNudge = null
+        pendingNudgeTimed = false
         if (!playIssued) {
             // Paused again meanwhile: the property only keeps the speed for the next start.
             // C1: that is a write on a player that is not playing, so it is stamped like any other: without the stamp
@@ -459,8 +708,36 @@ internal class FxPlayback private constructor(
             native.rate = rate
             return
         }
-        native.rate = 1.0
+        writeRate(1.0)
+        writeRate(rate)
+    }
+
+    /** Writes [rate] to the native player and records a change made on a playing one (see [runningRateChangeNanos]). */
+    private fun writeRate(rate: Double) {
+        if (nativePlayIssued && native.rate != rate) runningRateChangeNanos = host.nanoTime()
         native.rate = rate
+    }
+
+    /** Whether a playing native player's rate was changed less than [RATE_CHANGE_GAP_NANOS] ago. */
+    private fun isRateChangeRecent(): Boolean = rateChangeGapLeftNanos() > 0L
+
+    /** How much of [RATE_CHANGE_GAP_NANOS] after the last change is left, in nanoseconds; zero or less when none is. */
+    private fun rateChangeGapLeftNanos(): Long {
+        val changedAt: Long = runningRateChangeNanos ?: return 0L
+        return RATE_CHANGE_GAP_NANOS - (host.nanoTime() - changedAt)
+    }
+
+    /** Counts a tick for [playheadMoved]. */
+    private fun countMovement() {
+        if (playheadMoved || disposed || !nativePlayIssued || native.status != NativeStatus.PLAYING) return
+        val position: Double = native.currentTimeMs
+        if (position.isNaN()) return
+        playheadMoved = playheadGauge.advanced(position, host.nanoTime(), native.rate, RESUME_RATE_SETTLE_MS)
+    }
+
+    private fun forgetMovement() {
+        playheadMoved = false
+        playheadGauge.reset()
     }
 
     fun pause(): Unit = host.post {
@@ -481,6 +758,7 @@ internal class FxPlayback private constructor(
         // start still waits was never played, and stays pending.
         if (nativePlayIssued) seekedSincePlay = false
         playIssued = false
+        runningRateChangeNanos = null
         playGeneration++
         delayedPlayPending = false
         // A speed that waits ([deferredRate]) survives the pause (the next start() takes any speed but 1), but the
@@ -488,7 +766,9 @@ internal class FxPlayback private constructor(
         // or the movement counted before the pause would complete the wait on that reading and the speed would be written
         // right after the play (W-PLAY).
         deferredGauge.reset()
-        native.pause()
+        deferredForRateChange = false
+        forgetMovement()
+        if (!endedUnpaused) native.pause()
         // A1: the held speed is written after the pause, never before it. OpenJFX forwards a rate change and a pause()
         // synchronously and in order, so a write ahead of the pause() lands on a decoder that is still running (the
         // play of W-PLAY or the seek of W-SEEK-RUN may be only milliseconds old), the shape no probe has measured.
@@ -507,9 +787,11 @@ internal class FxPlayback private constructor(
             native.rate = it
         }
         pendingNudge = null
+        pendingNudgeTimed = false
     }
 
     fun seekTo(positionMs: Long) {
+        latestSeekTarget.value = positionMs
         val ticket: Long = latestSeek.updateAndGet { it + 1 }
         host.post {
             // A newer seek is queued behind this one and overrides its position: skip the native work.
@@ -518,16 +800,42 @@ internal class FxPlayback private constructor(
             // block still behind it. onSeekApplied still answers every seek, a skipped one included.
             if (!disposed && ticket == latestSeek.value) {
                 atEnd = false
+                doubtedEnd = null
+                appliedSeek = ticket
+                appliedSeekTargetMs = positionMs
+                appliedSeekNanos = host.nanoTime()
+                if (loopingAtDecision != null) soughtSinceDecision = true
                 native.seek(positionMs.toDouble())
+                // A seek made on the paused player is the one [resumeSeekMs] stood for.
+                resumeSeekMs = null
+                if (endedUnpaused) {
+                    // Only now can the ended player be paused (see [FxHost.pauseAtEndWedges]).
+                    endedUnpaused = false
+                    native.pause()
+                    resumeSeekMs = positionMs.toDouble()
+                }
                 lastNativeSeekNanos = host.nanoTime()
                 atLoopRestart = false
                 seekedSincePlay = true
+                if (pendingNudgeTimed) {
+                    // A seek while the speed of a delayed play still waits for its timer: a rate change soon after it, on a
+                    // native player that has been told to play, is the seek-while-running case. The speed goes to the settle
+                    // path, which gives it once the playhead has moved on after this seek (one holder: see [settleNudge]).
+                    pendingNudge?.let {
+                        settleNudge = it
+                        pendingNudge = null
+                        settleNotBeforeNanos = null
+                    }
+                    pendingNudgeTimed = false
+                }
                 if (settleNudge != null) {
                     // Same as below: the playhead jumped, wait again from the new place.
                     resumeGauge.reset()
                     settleNotBeforeNanos = host.nanoTime() + SEEK_RATE_SETTLE_NANOS
                 }
+                forgetMovement()
                 if (deferredRate != null) {
+                    deferredForRateChange = false
                     // The playhead jumped without the native player having settled, and a rate change within about
                     // 100 ms of a native seek can make the playhead stand still: wait again, from the new place.
                     deferredGauge.reset()
@@ -560,9 +868,29 @@ internal class FxPlayback private constructor(
                 // the FRESH one on purpose: no rate is written within the window of a native seek while playing, also
                 // when the seek follows a plain play() by less than FRESH_PLAY_NANOS.
                 deferredRate = rate
+                deferredForRateChange = false
                 deferredGauge.reset()
                 deferredAfterWrap = false
                 deferredNotBeforeNanos = seekAt + SEEK_RATE_SETTLE_NANOS
+            }
+            rate != native.rate && nativePlayIssued && isRateChangeRecent() -> {
+                // A second change this soon after the first can leave the macOS player PLAYING with its playhead standing:
+                // it is given once that time has passed: on a timer, or, where the playhead has not moved yet (a player still
+                // starting, or a later play()), on a tick once it has (see [applyDeferredRate]).
+                deferredRate = rate
+                deferredForRateChange = true
+                deferredGauge.reset()
+                deferredAfterWrap = false
+                deferredNotBeforeNanos = null
+                host.after(rateChangeGapLeftNanos() / NANOS_PER_MILLI + 1.0) { applyDeferredRate() }
+            }
+            rate != native.rate && rate != 1.0 && playIssued && settledPlayNanos?.let { host.nanoTime() - it < SETTLED_PLAY_RATE_HOLD_NANOS } == true -> {
+                // The play() just issued followed a seek that had settled: a plain play in its first moments, and a rate change
+                // right after it froze the macOS playhead in about a third of the runs (see [PLAY_AFTER_SEEK_SETTLED_NANOS]). The
+                // speed is given by the timer, [SEEK_RATE_SETTLE_NANOS] from now, when no rate change in that window is left.
+                settledPlayNanos = null
+                pendingNudge = rate
+                scheduleTimedNudge()
             }
             rate != native.rate && rate != 1.0 && playIssued && playAt != null &&
                 host.nanoTime() - playAt < FRESH_PLAY_NANOS -> {
@@ -570,7 +898,7 @@ internal class FxPlayback private constructor(
                 // speed changed while paused arrives here): a rate change right after a plain play() can freeze
                 // the playhead on macOS. Give it the way start() gives a resume at a speed, once the native
                 // player has been playing for a moment.
-                playIssuedAtNanos = null
+                clearPlayStamps()
                 // The seek, play and rate change at once is [start]'s seeked path: safe while the native player has not
                 // started playing yet. Once its status is PLAYING (within the FRESH period the decoder often is) a seek
                 // followed by a rate change is the W-SEEK-RUN case, which can freeze the playhead: [start]'s comment says
@@ -578,6 +906,9 @@ internal class FxPlayback private constructor(
                 // A stale PLAYING read only sends the call down the settle path, which is safe in every state, and so does a
                 // player paused where its loop restarted (see [atLoopRestart]): no seek of ours on that state.
                 if (nearStart() && !atLoopRestart && native.status != NativeStatus.PLAYING) {
+                    // A seek that was posted long enough ago is not in flight at this play(): the speed then waits for the
+                    // timer of a settled play, like in [start].
+                    val settledSeek: Boolean = seekedSincePlay && isSettledSeek()
                     if (!seekedSincePlay) {
                         native.seek(native.currentTimeMs)
                         lastNativeSeekNanos = host.nanoTime()
@@ -587,8 +918,13 @@ internal class FxPlayback private constructor(
                     }
                     native.play()
                     seekedSincePlay = false
-                    native.rate = 1.0
-                    native.rate = rate
+                    if (settledSeek) {
+                        pendingNudge = rate
+                        scheduleTimedNudge()
+                    } else {
+                        writeRate(1.0)
+                        writeRate(rate)
+                    }
                 } else {
                     settleNudge = rate
                     settleNotBeforeNanos = null
@@ -597,7 +933,7 @@ internal class FxPlayback private constructor(
             }
             else -> {
                 if (!playIssued && native.rate != rate) idleRateWriteNanos = host.nanoTime()
-                native.rate = rate
+                writeRate(rate)
             }
         }
     }
@@ -641,7 +977,12 @@ internal class FxPlayback private constructor(
         // not "simplify" this away.
         native.clearEndOfMedia()
         native.cycleCount = 1
-        native.dispose()
+        // The native free can wait for a source whose network body stalled, and only a player that never got READY is in that
+        // state with nothing else running on it: it is freed off the FX thread (see [FxHost.offFx]). A player that was ready
+        // is freed in place: the FX thread still has tasks of OpenJFX own queued on it (a status update, an end of media),
+        // and a free that runs beside them leaves them a native half that is gone (a NullPointerException on the FX thread
+        // in `GSTMedia.getNativeMediaRef`, seen in the storm tests on Windows).
+        if (reachedReady) native.dispose() else host.offFx { native.dispose() }
         scratch = null
     }
 
@@ -661,6 +1002,10 @@ internal class FxPlayback private constructor(
         pendingNudge = null
         settleNudge = null
         deferredRate = if (rate == 1.0) null else rate
+        deferredForRateChange = false
+        forgetMovement()
+        // The new cycle starts the decoder afresh: a change made in the cycle before says nothing about the next one.
+        runningRateChangeNanos = null
         if (rate != 1.0) {
             deferredGauge.reset()
             deferredAfterWrap = afterWrap
@@ -694,7 +1039,12 @@ internal class FxPlayback private constructor(
         // S20: the same holds while the delayed play() of a later start() still waits: the native player is paused by our own
         // command then, whatever the status says.
         if (native.status != NativeStatus.PLAYING || !nativePlayIssued) return
-        if (isBefore(deferredNotBeforeNanos)) return
+        if (isBefore(deferredNotBeforeNanos) || isRateChangeRecent()) return
+        if (deferredForRateChange && playheadMoved) {
+            deferredRate = null
+            writeRate(rate)
+            return
+        }
         val position: Double = native.currentTimeMs
         if (position.isNaN()) return
         if (deferredAfterWrap) {
@@ -703,15 +1053,15 @@ internal class FxPlayback private constructor(
         }
         // A seek through [seekTo] resets the gauge, so a step back here is a stale reading, or a native seek this class
         // did not count (the wrap of a looping source before its end handler runs): either way it is not movement.
-        if (!deferredGauge.moved(position, host.nanoTime(), native.rate, LOOP_RATE_SETTLE_MS)) return
+        if (!deferredGauge.advanced(position, host.nanoTime(), native.rate, LOOP_RATE_SETTLE_MS)) return
         deferredRate = null
         if (native.rate == rate && rate != 1.0) {
             // The decoder can run at a speed the property does not say: a plain play() on macOS starts at normal speed
             // whatever the property holds (the start() plain branch with a deferred 1.0), and a held speed equal to the
             // property would forward nothing and leave it there. Away and back, as applyResumeRate gives its speed.
-            native.rate = 1.0
+            writeRate(1.0)
         }
-        native.rate = rate
+        writeRate(rate)
     }
 
     /**
@@ -725,13 +1075,13 @@ internal class FxPlayback private constructor(
         if (disposed) return
         val rate: Double = settleNudge ?: return
         if (native.status != NativeStatus.PLAYING || !nativePlayIssued) return
-        if (isBefore(settleNotBeforeNanos)) return
+        if (isBefore(settleNotBeforeNanos) || isRateChangeRecent()) return
         val position: Double = native.currentTimeMs
         if (position.isNaN()) return
-        if (!resumeGauge.moved(position, host.nanoTime(), native.rate, RESUME_RATE_SETTLE_MS)) return
+        if (!resumeGauge.advanced(position, host.nanoTime(), native.rate, RESUME_RATE_SETTLE_MS)) return
         settleNudge = null
-        native.rate = 1.0
-        native.rate = rate
+        writeRate(1.0)
+        writeRate(rate)
     }
 
     /**
@@ -760,10 +1110,54 @@ internal class FxPlayback private constructor(
         /** When [fromPosition] was taken ([System.nanoTime] of the host); meaningful only while [fromPosition] is not NaN. */
         private var fromNanos: Long = 0L
 
+        private var startedNanos: Long? = null
+        private var windowPosition: Double = Double.NaN
+        private var windowNanos: Long = 0L
+        private var previousPosition: Double = Double.NaN
+        private var forwardTicks: Int = 0
+
         /** Forgets the anchor: the next tick becomes the anchor. */
         fun reset() {
             fromPosition = Double.NaN
             fromNanos = 0L
+            startedNanos = null
+            windowPosition = Double.NaN
+            windowNanos = 0L
+            previousPosition = Double.NaN
+            forwardTicks = 0
+        }
+
+        /**
+         * [moved], or else [kept]: the answer the engine acts on. [moved] alone can be starved for good by a player that
+         * plays on but reports unevenly (a reading that leads the clock by more than the slack at least once every
+         * [needMs] re-anchors every time), and a speed held on it would then never be given.
+         */
+        fun advanced(position: Double, nowNanos: Long, rateBound: Double, needMs: Double): Boolean =
+            moved(position, nowNanos, rateBound, needMs) || kept(position, nowNanos, rateBound, needMs)
+
+        /**
+         * Whether the playhead has gone [needMs] forward over a window of [KEPT_WINDOW_NANOS] that began at least as long
+         * after the first tick, so that the native start-up and a stale first reading lie before it. The advance must be
+         * playback: no more than the clock allows over the window (see [moved]), and made in at least
+         * [KEPT_FORWARD_TICKS] forward steps, so a jump of a playhead that then stands never answers true here. A window
+         * that fails this, or a step back past its start, begins the next one.
+         */
+        private fun kept(position: Double, nowNanos: Long, rateBound: Double, needMs: Double): Boolean {
+            val started: Long = startedNanos ?: nowNanos.also { startedNanos = it }
+            if (nowNanos - started < KEPT_WINDOW_NANOS) return false
+            val movedMs: Double = position - windowPosition
+            val elapsedNanos: Long = nowNanos - windowNanos
+            val full: Boolean = elapsedNanos >= KEPT_WINDOW_NANOS
+            if (position > previousPosition) forwardTicks++
+            previousPosition = position
+            val allowedMs: Double = elapsedNanos / 1_000_000.0 * max(1.0, rateBound) + RATE_SETTLE_CLOCK_SLACK_MS
+            if (full && forwardTicks >= KEPT_FORWARD_TICKS && movedMs >= needMs && movedMs <= allowedMs) return true
+            if (windowPosition.isNaN() || movedMs < 0.0 || full) {
+                windowPosition = position
+                windowNanos = nowNanos
+                forwardTicks = 0
+            }
+            return false
         }
 
         /**
@@ -834,8 +1228,28 @@ internal class FxPlayback private constructor(
     /** The first error only: JavaFX reports one failure through both the player and the media. */
     private fun fail(cause: Throwable?) {
         if (disposed || failed) return
+        // The player's generic "could not create the player" before READY, with no media error yet: the media reports the
+        // specific one (a refused connection, a missing file) through its own handler, and does so after the player's in
+        // about one load of twenty. Wait a moment for it; the first of the two to arrive after that is the failure.
+        var reported: Throwable? = cause
+        if (cause != null && !ready.isCompleted && native.isBareCreateFailure(cause)) {
+            // The media can hold its specific error before its handler has run: that one is the failure.
+            val specific: Throwable? = native.mediaError
+            if (specific != null) {
+                reported = specific
+            } else if (!bareFailureGraceOver) {
+                if (!bareFailureHeld) {
+                    bareFailureHeld = true
+                    host.after(BARE_FAILURE_GRACE_MS) {
+                        bareFailureGraceOver = true
+                        if (!disposed && !failed) fail(native.mediaError ?: native.playerError ?: cause)
+                    }
+                }
+                return
+            }
+        }
         failed = true
-        val error: Throwable = cause
+        val error: Throwable = reported
             ?: IllegalStateException("JavaFX Media reported an error without a cause")
         if (!ready.completeExceptionally(error)) sink.onFailed(error)
     }
@@ -929,6 +1343,13 @@ internal class FxPlayback private constructor(
 
     companion object {
 
+        /** JavaFX plays no faster than this; the bound of how soon an end can follow a seek. */
+        private const val MAX_PLAYBACK_RATE: Double = 8.0
+
+        /** A seek may land this far past its target and still be that seek. */
+        private const val END_SLACK_MS: Double = 100.0
+        private const val NANOS_PER_MILLI: Double = 1_000_000.0
+
         /** How far the playhead must move, at normal speed, before a rate deferred at a loop wrap is given (see [deferRate]). */
         private const val LOOP_RATE_SETTLE_MS: Double = 200.0
 
@@ -954,8 +1375,42 @@ internal class FxPlayback private constructor(
          */
         private const val RATE_SETTLE_CLOCK_SLACK_MS: Double = 50.0
 
+        /** The window of [MovementGauge]'s second answer, and how long after the first tick it may begin. */
+        private const val KEPT_WINDOW_NANOS: Long = 500_000_000L
+
+        /** How many ticks of such a window must have moved the playhead forward. */
+        private const val KEPT_FORWARD_TICKS: Int = 3
+
+        /**
+         * The time between two looks at a playhead after a doubted end (see [lookAtDoubtedEnd]): far longer than a
+         * playing source takes to report a new position.
+         */
+        private const val END_LOOK_MS: Double = 1_000.0
+
+        /** How long a bare "could not create the player" failure waits for the media's own, more specific error. */
+        private const val BARE_FAILURE_GRACE_MS: Double = 300.0
+
         /** How long after a native seek a deferred rate keeps waiting, and a speed given while playing is held back (see [seekTo], [setSpeed]). */
         private const val SEEK_RATE_SETTLE_NANOS: Long = 300_000_000L
+
+        /**
+         * A native seek this old, or older, is no longer in flight at the next play(), which is then a plain one: a bare MediaPlayer
+         * that played 100 ms or more after its seek and was given a speed within 150 ms froze at the seek target in 3 to 9 of 16 runs
+         * (none of 16 for a seek 0 or 50 ms before the play).
+         */
+        private const val PLAY_AFTER_SEEK_SETTLED_NANOS: Long = 100_000_000L
+
+        /**
+         * How long after a change of the rate of a playing player the next one is not written at once: a bare MediaPlayer froze
+         * with a second change 5 to 300 ms after the first, and in none of 48 runs 400 or 500 ms after it (the playhead at 900 ms).
+         */
+        private const val RATE_CHANGE_GAP_NANOS: Long = 450_000_000L
+
+        /** How long after its play() the nudge of the seek path of [start] still counts as given right after it: a bare MediaPlayer froze with one given 50 ms after. */
+        private const val NUDGE_AFTER_PLAY_NANOS: Long = 30_000_000L
+
+        /** How long after a play() that followed a settled seek a speed is held back: a bare MediaPlayer froze with one given within 150 ms, never with one given 250 ms after. */
+        private const val SETTLED_PLAY_RATE_HOLD_NANOS: Long = 200_000_000L
 
         /** How long the pulse keeps copying after the picture changed while not playing (a seek). */
         private const val REFRESH_WINDOW_NANOS: Long = 500_000_000L
@@ -973,6 +1428,17 @@ internal class FxPlayback private constructor(
          *
          * [onCreated] runs on the FX thread as soon as the player exists, before it is ready, so the
          * caller can route settings to it from then on.
+         *
+         * [transientRetryBudgetMs]: while a player's failure before READY is one [NativeBackend.isTransientLoadFailure]
+         * calls transient, and less than this much time (on the host's clock) has passed since the load began, the failed
+         * player is disposed and a fresh source is probed and a fresh player built, and [onCreated] runs again for it, so
+         * the caller sees one load. The pause before an attempt is none for the second and third attempt and
+         * [RETRY_PAUSE_MS] after that, measured on the host's timers. The whole load, retries included, stays within
+         * [readyTimeoutMs]. When the budget is spent the last error is thrown, unchanged, with the attempt count
+         * suppressed into its root cause (a coroutine boundary may hand the error over as a copy that points at it). A failure after READY is never retried, and 0 turns the retry off.
+         *
+         * [onRetry] is told each retry, with the number of the attempt that failed (1-based) and its error, just
+         * before the pause; it must not block.
          */
         suspend fun open(
             uri: String,
@@ -981,8 +1447,11 @@ internal class FxPlayback private constructor(
             readyTimeoutMs: Long,
             backend: NativeBackend,
             onCreated: (FxPlayback) -> Unit,
+            transientRetryBudgetMs: Long = 0L,
+            onRetry: (attempt: Int, error: Throwable) -> Unit = { _, _ -> },
         ): FxPlayback {
-            val source: NativeSource = withContext(Dispatchers.IO) { runInterruptible { backend.probe(uri) } }
+            val firstSource: NativeSource = withContext(Dispatchers.IO) { runInterruptible { backend.probe(uri) } }
+            val loadStartNanos: Long = backend.host.nanoTime()
             // An atomic: the FX block may still run after the wait timed out or was cancelled,
             // concurrently with the read below (D-21).
             val created: AtomicReference<FxPlayback?> = AtomicReference(null)
@@ -1010,15 +1479,48 @@ internal class FxPlayback private constructor(
                                 }
                             }
                         }
-                        val playback: FxPlayback = backend.host.call {
-                            FxPlayback(backend.create(source), backend.host, sink, maxFrameRate).also {
-                                created.set(it)
-                                onCreated(it)
+                        var source: NativeSource = firstSource
+                        var attempt = 1
+                        var opened: FxPlayback? = null
+                        while (opened == null) {
+                            val playback: FxPlayback = backend.host.call {
+                                FxPlayback(backend.create(source), backend.host, sink, maxFrameRate).also {
+                                    created.set(it)
+                                    onCreated(it)
+                                }
                             }
+                            // Cancellation (of the load, or of ready by a dispose) is never a failure to retry.
+                            val failure: Throwable? = try {
+                                playback.ready.await()
+                                null
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Throwable) {
+                                e
+                            }
+                            if (failure == null) {
+                                exitWatch.cancel()
+                                opened = playback
+                                continue
+                            }
+                            val spentMs: Long = (backend.host.nanoTime() - loadStartNanos) / 1_000_000L
+                            if (!backend.isTransientLoadFailure(failure) || spentMs >= transientRetryBudgetMs) {
+                                if (attempt > 1) {
+                                    // On the root cause: a coroutine boundary may hand the failure over as a copy that points
+                                    // at it and drops what was suppressed into the copy (stack trace recovery).
+                                    generateSequence(failure) { it.cause }.last().addSuppressed(
+                                        IllegalStateException("The load failed on each of $attempt attempts in $spentMs ms"),
+                                    )
+                                }
+                                throw failure
+                            }
+                            onRetry(attempt, failure)
+                            playback.dispose()
+                            attempt++
+                            if (attempt > FREE_RETRIES + 1) pauseOn(backend.host, RETRY_PAUSE_MS)
+                            source = withContext(Dispatchers.IO) { runInterruptible { backend.probe(uri) } }
                         }
-                        playback.ready.await()
-                        exitWatch.cancel()
-                        playback
+                        opened
                     }
                 } ?: throw if (created.get() == null) {
                     JavaFxVideoPlayerException.RuntimeUnavailable(
@@ -1039,6 +1541,19 @@ internal class FxPlayback private constructor(
         }
 
         private const val EXIT_POLL_MS: Long = 100L
+
+        /** Attempts after the first that follow a transient load failure at once (a failed attempt costs about 30 ms itself). */
+        private const val FREE_RETRIES: Int = 2
+
+        /** The pause before every later attempt, on the host's timers. */
+        private const val RETRY_PAUSE_MS: Long = 50L
+
+        /** Suspends for [millis] on [host]'s timers, so a virtual clock drives it and the toolkit's exit watch covers it. */
+        private suspend fun pauseOn(host: FxHost, millis: Long) {
+            suspendCancellableCoroutine { continuation: CancellableContinuation<Unit> ->
+                host.post { host.after(millis.toDouble()) { if (continuation.isActive) continuation.resume(Unit) } }
+            }
+        }
 
         /** `MediaPlayer.INDEFINITE`, the value of [NativePlayer.cycleCount] that loops for ever. */
         private const val CYCLE_INDEFINITE: Int = -1

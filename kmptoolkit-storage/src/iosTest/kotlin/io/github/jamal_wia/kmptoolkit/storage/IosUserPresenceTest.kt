@@ -22,7 +22,7 @@ import kotlin.time.Duration.Companion.seconds
  * the sheet is cancelled, fails, or is abandoned by a cancelled coroutine.
  *
  * The sheet itself, and the status the real Keychain answers for a changed biometry set, are device behaviour and
- * belong to the `storage-ios-harness` module ("not observed on a device" until the owner runs it).
+ * belong to the `storage-ios-harness` module.
  */
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class, ExperimentalCoroutinesApi::class)
 class IosUserPresenceTest {

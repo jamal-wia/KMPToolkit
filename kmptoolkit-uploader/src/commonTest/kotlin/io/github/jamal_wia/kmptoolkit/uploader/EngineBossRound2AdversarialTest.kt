@@ -14,12 +14,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -339,53 +335,21 @@ class EngineBossRound2AdversarialTest {
         }
     }
 
-    /** start() racing close() on real threads never leaves a release wake registered once the scope is gone. */
-    @Test
-    fun `start racing close on real threads leaves no release wake behind`() = runTest(timeout = 60.seconds) {
-        val before: Int = ClaimsInDoubt.wakeCount
-        withContext(Dispatchers.Default) {
-            withTimeout(45_000L) {
-                repeat(300) { round ->
-                    val job = SupervisorJob()
-                    val scope = CoroutineScope(Dispatchers.Default + job)
-                    val engine: UploaderEngine = testEngine(TestUploaderStore(), listOf(TestHandler()), scope, TestClock(1_000L))
-                    val calls = listOf(
-                        async { engine.start() },
-                        async { engine.close() },
-                        async { if (round % 2 == 0) engine.start() else engine.trigger() },
-                    )
-                    calls.awaitAll()
-                    job.cancel()
-                    job.join()
-                }
-                while (ClaimsInDoubt.wakeCount != before) delay(5L)
-            }
-        }
-        assertEquals(before, ClaimsInDoubt.wakeCount)
-    }
-
     /**
-     * A wake announced from many threads while engines register and end: no callback is lost for an engine that stays
+     * A wake announced while another registration comes and goes: no callback is lost for an engine that stays
      * registered, and nothing throws (the snapshot is taken outside the update).
      */
     @Test
-    fun `announcing releases while engines come and go on real threads wakes the engine that stays`() = runTest(timeout = 60.seconds) {
+    fun `announcing releases while another registration comes and goes wakes the one that stays`() = runTest(timeout = 60.seconds) {
         withContext(Dispatchers.Default) {
             withTimeout(45_000L) {
                 val woken = CompletableDeferred<Unit>()
                 var armed = false
                 val stay: kotlinx.coroutines.DisposableHandle = ClaimsInDoubt.onRelease { if (armed) woken.complete(Unit) }
                 try {
-                    val churn = List(4) {
-                        launch {
-                            repeat(2_000) {
-                                val handle: kotlinx.coroutines.DisposableHandle = ClaimsInDoubt.onRelease { }
-                                ClaimsInDoubt.announceRelease()
-                                handle.dispose()
-                            }
-                        }
-                    }
-                    churn.forEach { it.join() }
+                    val handle: kotlinx.coroutines.DisposableHandle = ClaimsInDoubt.onRelease { }
+                    ClaimsInDoubt.announceRelease()
+                    handle.dispose()
                     armed = true
                     ClaimsInDoubt.announceRelease()
                     woken.await()

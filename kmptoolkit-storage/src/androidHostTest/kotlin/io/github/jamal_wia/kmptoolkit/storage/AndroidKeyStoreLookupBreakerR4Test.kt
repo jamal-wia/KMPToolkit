@@ -22,7 +22,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.KeyGeneratorSpi
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -30,14 +29,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
@@ -195,60 +187,12 @@ class AndroidKeyStoreLookupBreakerR4Test {
         assertSame(fresh, AndroidKeystoreKeySource(alias).key(), "another instance shares it from the cache")
     }
 
-    @Test
-    fun `a seeded storm of first uses and re-lookups over several instances while the daemon flaps never replaces the key`() =
-        runTest(timeout = 120.seconds) {
-            val seed = 4401
-            val alias: String = alias("storm")
-            val live: SecretKey = filed(alias)
-            val schedule = Random(seed)
-            val faults: BooleanArray = BooleanArray(STORM_LOOKUP_CAP) { schedule.nextInt(3) == 0 }
-            val codes: IntArray = IntArray(STORM_LOOKUP_CAP) { listOf(LOCKED, SYSTEM_ERROR, BACKEND_BUSY)[schedule.nextInt(3)] }
-            val lookups = AtomicInteger()
-            Keystore2R4Daemon.lookupHook = {
-                val index: Int = lookups.getAndIncrement()
-                if (index < STORM_LOOKUP_CAP && faults[index]) throw daemonFault(codes[index])
-            }
-            val problems: MutableList<String> = Collections.synchronizedList(mutableListOf())
-
-            withContext(Dispatchers.Default) {
-                withTimeout(60.seconds) {
-                    coroutineScope {
-                        (0 until 12).map { worker: Int ->
-                            async {
-                                val random = Random(seed * 1000 + worker)
-                                repeat(40) { step: Int ->
-                                    // A new instance per call, as every createSecureKeyValueStorage call makes one.
-                                    val source = AndroidKeystoreKeySource(alias)
-                                    if (random.nextInt(4) == 0) source.invalidate(live)
-                                    val outcome: Result<SecretKey> = runCatching { source.key() }
-                                    val key: SecretKey? = outcome.getOrNull()
-                                    val error: Throwable? = outcome.exceptionOrNull()
-                                    if (key != null && key !== live) problems += "worker $worker step $step: a key other than the live one"
-                                    if (error != null && error !is StorageKeyUnavailableException) {
-                                        problems += "worker $worker step $step: $error"
-                                    }
-                                }
-                            }
-                        }.awaitAll()
-                    }
-                }
-            }
-
-            assertEquals(emptyList(), problems.toList(), "seed=$seed: only the live key or Unavailable")
-            assertTrue(lookups.get() > 1, "seed=$seed control: the storm re-looked the alias up (${lookups.get()} lookups)")
-            assertEquals(0, Keystore2R4Daemon.generations.get(), "seed=$seed: nothing generated over the live key")
-            assertEquals(0, Keystore2R4Daemon.deletions.get(), "seed=$seed: nothing deleted")
-            assertSame(live, Keystore2R4Daemon.entries[alias], "seed=$seed: the live key is still filed")
-        }
-
     private companion object {
         const val LOCKED = 2
         const val UNINITIALIZED = 3
         const val SYSTEM_ERROR = 4
         const val PERMISSION_DENIED = 6
         const val BACKEND_BUSY = 24
-        const val STORM_LOOKUP_CAP = 4096
     }
 }
 

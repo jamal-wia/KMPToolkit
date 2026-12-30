@@ -40,8 +40,8 @@ class LibraryManifestTest {
             .requestedPermissions
             ?.toSet()
             .orEmpty()
-            // Contributed by the AndroidX test runner and by AGP's synthesised test manifest, not
-            // by this library, and neither reaches a consumer.
+            // Not this library's own: the AndroidX test runner's permission, which reaches no consumer,
+            // and androidx.core's app-private one, which a consumer does get.
             .minus(TEST_ONLY_PERMISSIONS)
 
     @Test
@@ -106,7 +106,7 @@ class LibraryManifestTest {
             "android.permission.ACCESS_NETWORK_STATE",
         )
 
-        /** Present only in a test APK: the AndroidX runner's, and one AGP synthesises. */
+        /** The AndroidX test runner's, and `androidx.core`'s app-private one under the test package. */
         val TEST_ONLY_PERMISSIONS: Set<String> = setOf(
             "android.permission.REORDER_TASKS",
             "io.github.jamal_wia.kmptoolkit.uploader.sqldelight.test." +

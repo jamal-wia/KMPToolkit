@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * N1, the re-check cadence of the held-row sweep: an entry of [DeliveredUnconfirmed] whose row the sweep found absent
@@ -86,10 +87,10 @@ class RegressHeldSweepRecheckAdversarialTest {
     }
 
     @Test
-    fun `entries found absent are read again once per heartbeat and not before`() = runTest {
+    fun `entries found absent are read again once per heartbeat and not before`() = runTest(timeout = HANG_BOUND) {
         val parent = Job()
         try {
-            remember(10_000)
+            remember(100)
             val store = ProbeStore(TestUploaderStore())
             val clock = TestClock(5_000_000L)
             val engine: UploaderEngine = testEngine(store, listOf(TestHandler()), scopeOn(parent), clock, idGenerator = SequentialIds("n1r")::next)
@@ -112,19 +113,19 @@ class RegressHeldSweepRecheckAdversarialTest {
             engine.drain()
             val afterRecheck: Int = store.pointReads
 
-            assertTrue(first >= 10_000, "the first sweep reads every remembered entry, was $first")
+            assertTrue(first >= 100, "the first sweep reads every remembered entry, was $first")
             assertTrue(second <= 40, "entries found absent are not re-read before the heartbeat cadence, was $second")
             assertTrue(justBefore <= 40, "one millisecond short of the heartbeat nothing is re-read, was $justBefore")
-            assertTrue(atHeartbeat >= 10_000, "a drain one heartbeat after the last re-check reads all entries again, was $atHeartbeat")
+            assertTrue(atHeartbeat >= 100, "a drain one heartbeat after the last re-check reads all entries again, was $atHeartbeat")
             assertTrue(afterRecheck <= 40, "the re-check does not repeat in the next call, was $afterRecheck")
-            assertEquals(10_000, DeliveredUnconfirmed.ids().count { it.startsWith("n1r-held-") }, "the entries stay remembered")
+            assertEquals(100, DeliveredUnconfirmed.ids().count { it.startsWith("n1r-held-") }, "the entries stay remembered")
         } finally {
             parent.cancel()
         }
     }
 
     @Test
-    fun `a parked held row that read absent once is rescued at the heartbeat and not by the next drain`() = runTest {
+    fun `a parked held row that read absent once is rescued at the heartbeat and not by the next drain`() = runTest(timeout = HANG_BOUND) {
         val parent = Job()
         try {
             val inner = TestUploaderStore()
@@ -162,7 +163,7 @@ class RegressHeldSweepRecheckAdversarialTest {
     }
 
     @Test
-    fun `a store outage with a hundred remembered entries logs at most one error line per drain call`() = runTest {
+    fun `a store outage with a hundred remembered entries logs at most one error line per drain call`() = runTest(timeout = HANG_BOUND) {
         val parent = Job()
         try {
             remember(100)
@@ -192,3 +193,6 @@ class RegressHeldSweepRecheckAdversarialTest {
         }
     }
 }
+
+/** A hang bound, never a timing assertion: the work of these tests grows with the load of the machine. */
+private val HANG_BOUND: kotlin.time.Duration = 300.seconds

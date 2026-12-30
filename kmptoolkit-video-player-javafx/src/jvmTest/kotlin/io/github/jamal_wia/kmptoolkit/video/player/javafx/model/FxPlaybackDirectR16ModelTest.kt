@@ -4,6 +4,7 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.video.player.VideoFrame
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.FxPlayback
+import io.github.jamal_wia.kmptoolkit.video.player.javafx.NativeBackend
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.NativeStatus
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.TestClip
 import java.util.concurrent.CopyOnWriteArrayList
@@ -44,7 +45,7 @@ class FxPlaybackDirectR16ModelTest {
         override fun onFrame(frame: VideoFrame) = Unit
     }
 
-    private fun FxModelScope.open(sink: FxPlayback.Sink, backend: ComposedBackend): FxPlayback {
+    private fun FxModelScope.open(sink: FxPlayback.Sink, backend: NativeBackend): FxPlayback {
         // timing-hygiene-ignore: TH2 bound the real-time hang bound of an open whose IO hop is real
         val deadline: Long = System.nanoTime() + BOUND_MS * NANOS_PER_MILLI
         return runBlocking {
@@ -109,6 +110,65 @@ class FxPlaybackDirectR16ModelTest {
         onFx { backend.last.player.forceStatus(NativeStatus.PLAYING) }
         advanceBy(50)
         assertTrue(backend.last.player.log.calls(NativeCall.START_PULSE).size > starts, "the pulse was not started again when the status turned PLAYING: ${backend.last.player.log.tail(8)}")
+    }
+
+    private fun FxModelScope.withoutParts(): ScriptedBackend =
+        ScriptedBackend(host).also { allowUnwatched(it, "the test moves the playhead itself") }
+
+    /** A playback without a time part: the playhead stands where the test puts it. The end comes right behind a seek. */
+    private fun FxModelScope.endedRightAfterASeek(sink: RecordingSink, backend: ScriptedBackend): FxPlayback {
+        val playback: FxPlayback = open(sink, backend)
+        advanceBy(50)
+        playback.start()
+        advanceBy(500)
+        playback.seekTo(2_000L)
+        advanceBy(10)
+        backend.last.positionMs = 2_960.0
+        onFx { backend.last.deliverEndOfMedia() }
+        return playback
+    }
+
+    private fun RecordingSink.completions(): Int = order.count { it == "completed" }
+
+    @Test
+    fun anEndSoonAfterASeekThatLandedPastItsTargetIsReportedOnceThePlayheadStands() = fxModel {
+        val sink = RecordingSink()
+        endedRightAfterASeek(sink, withoutParts())
+        advanceBy(10)
+        assertEquals(0, sink.completions(), "the premise: the timing takes this end for a stale one")
+
+        advanceBy(5_000)
+
+        assertEquals(1, sink.completions(), "${sink.order}")
+    }
+
+    @Test
+    fun anEndTakenForStaleIsDroppedWhenThePlayheadGoesOn() = fxModel {
+        val sink = RecordingSink()
+        val backend: ScriptedBackend = withoutParts()
+        endedRightAfterASeek(sink, backend)
+        for (step in 1..5) {
+            advanceBy(700)
+            backend.last.positionMs = 2_960.0 + step
+        }
+        advanceBy(5_000)
+
+        assertEquals(0, sink.completions(), "${sink.order}")
+    }
+
+    @Test
+    fun aPauseOverADoubtedEndDoesNotLoseIt() = fxModel {
+        val sink = RecordingSink()
+        val playback: FxPlayback = endedRightAfterASeek(sink, withoutParts())
+        advanceBy(100)
+        playback.pause()
+        advanceBy(5_000)
+        assertEquals(0, sink.completions(), "${sink.order}")
+
+        playback.start()
+        advanceBy(5_000)
+
+        assertEquals(1, sink.completions(), "${sink.order}")
     }
 
     private companion object {

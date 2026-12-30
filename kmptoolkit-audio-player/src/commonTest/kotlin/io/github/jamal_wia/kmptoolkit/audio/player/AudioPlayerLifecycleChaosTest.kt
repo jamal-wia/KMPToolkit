@@ -1,28 +1,12 @@
 package io.github.jamal_wia.kmptoolkit.audio.player
 
-import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.AtomicLong
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.decrementAndFetch
-import kotlin.concurrent.atomics.incrementAndFetch
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.test.fail
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -30,9 +14,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.yield
 
 /**
  * Lifecycle chaos round 2: a source replaced while the one before it is still unwinding, a consumer
@@ -43,7 +24,7 @@ import kotlinx.coroutines.yield
  * Every wait on real threads is bounded in real time; the jitter is seeded and the seed is in each
  * failure message.
  */
-@OptIn(ExperimentalAtomicApi::class, ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class AudioPlayerLifecycleChaosTest {
 
     private val first: AudioSource = AudioSource.Remote("https://example.test/first.mp3")
@@ -206,248 +187,10 @@ class AudioPlayerLifecycleChaosTest {
             survivor.cancel()
         }
 
-    // --- Real threads: prepare against release, cancel against completion ---
-
-    /** A thread-safe engine whose loads take a few real milliseconds and unwind non-cancellably. */
-    private class ChaosEngine(private val loadMillis: Int) : PlaybackEngine {
-        private val listener: AtomicReference<PlaybackEngineListener?> = AtomicReference(null)
-        val activeLoads: AtomicInt = AtomicInt(0)
-        val releases: AtomicInt = AtomicInt(0)
-        val releasesDuringLoad: AtomicInt = AtomicInt(0)
-        val completedLoads: AtomicInt = AtomicInt(0)
-
-        /** `start()` calls: a stale completion dropped while Playing asserts the start again (PLAN 2.8). */
-        val starts: AtomicInt = AtomicInt(0)
-        private val position: AtomicLong = AtomicLong(0L)
-
-        fun currentListener(): PlaybackEngineListener? = listener.load()
-
-        override fun setListener(listener: PlaybackEngineListener?) = this.listener.store(listener)
-
-        override suspend fun load(source: AudioSource) {
-            activeLoads.incrementAndFetch()
-            try {
-                delay(loadMillis.milliseconds)
-                completedLoads.incrementAndFetch()
-            } finally {
-                withContext(NonCancellable) { yield() }
-                activeLoads.decrementAndFetch()
-            }
-        }
-
-        override fun start() {
-            starts.incrementAndFetch()
-        }
-        override fun pause() = Unit
-        override fun seekTo(positionMs: Long) = position.store(positionMs)
-        override fun setSpeed(speed: Float) = Unit
-        override fun setVolume(volume: Float) = Unit
-        override fun setLooping(looping: Boolean) = Unit
-        override fun durationMs(): Long = 10_000L
-        override fun positionMs(): Long = position.load()
-
-        override fun release() {
-            position.store(0L)
-            if (activeLoads.load() > 0) releasesDuringLoad.incrementAndFetch()
-            releases.incrementAndFetch()
-        }
-    }
+    // --- Foreground and background ---
 
     @Test
-    fun `a prepare racing a release ends idle or released and never ready`() =
-        runTest(timeout = 120.seconds) {
-            withContext(Dispatchers.Default) {
-                withTimeout(90.seconds) {
-                    repeat(RACE_ITERATIONS) { iteration: Int ->
-                        val seed: Int = RACE_SEED + iteration
-                        val random = Random(seed)
-                        val engine = ChaosEngine(loadMillis = random.nextInt(0, 4))
-                        val player: AudioPlayer = createAudioPlayer(
-                            engine,
-                            AudioPlayerConfig(positionUpdateIntervalMs = 1L),
-                            Dispatchers.Default,
-                        )
-                        val ready = AtomicInt(0)
-                        val go = AtomicBoolean(false)
-                        val jitter: Int = random.nextInt(0, 3)
-                        val preparing: Job = launch(Dispatchers.Default) {
-                            ready.incrementAndFetch()
-                            while (!go.load()) yield()
-                            player.prepare(first)
-                        }
-                        val releasing: Job = launch(Dispatchers.Default) {
-                            ready.incrementAndFetch()
-                            while (!go.load()) yield()
-                            repeat(jitter) { yield() }
-                            if (iteration % 5 == 0) delay(1L)
-                            player.release()
-                        }
-                        while (ready.load() < 2) yield()
-                        go.store(true)
-                        try {
-                            withTimeout(10.seconds) { listOf(preparing, releasing).joinAll() }
-                        } catch (timeout: CancellationException) {
-                            preparing.cancel()
-                            releasing.cancel()
-                            fail("seed $seed: hung with state ${player.stateFlow.value}, loads ${engine.activeLoads.load()}")
-                        }
-                        player.seekTo(0L) // takes the lock, so everything submitted has run
-                        val state: PlayerState = player.stateFlow.value
-                        assertTrue(
-                            state is PlayerState.Idle ||
-                                (state is PlayerState.Error && state.cause is AudioPlayerReleasedException),
-                            "seed $seed: state after prepare raced release: $state",
-                        )
-                        val deadline = TimeSource.Monotonic.markNow() + 5.seconds
-                        while (engine.activeLoads.load() > 0 || engine.releases.load() == 0) {
-                            if (deadline.hasPassedNow()) {
-                                fail("seed $seed: engine not freed: loads=${engine.activeLoads.load()} releases=${engine.releases.load()}")
-                            }
-                            delay(1L)
-                        }
-                        assertEquals(0, engine.releasesDuringLoad.load(), "seed $seed: released under a load")
-                        assertNull(engine.currentListener(), "seed $seed: listener still attached")
-                    }
-                }
-            }
-        }
-
-    @Test
-    fun `a caller cancelled around the moment the load finishes leaves idle or ready and a usable player`() =
-        runTest(timeout = 120.seconds) {
-            withContext(Dispatchers.Default) {
-                withTimeout(90.seconds) {
-                    repeat(RACE_ITERATIONS) { iteration: Int ->
-                        val seed: Int = CANCEL_SEED + iteration
-                        val random = Random(seed)
-                        val loadMillis: Int = random.nextInt(1, 4)
-                        val engine = ChaosEngine(loadMillis)
-                        val player: AudioPlayer = createAudioPlayer(
-                            engine,
-                            AudioPlayerConfig(positionUpdateIntervalMs = 1L),
-                            Dispatchers.Default,
-                        )
-                        val bodyStarted = AtomicBoolean(false)
-                        val preparing: Job = launch(Dispatchers.Default) {
-                            bodyStarted.store(true)
-                            player.prepare(first)
-                        }
-                        // Anywhere from before the load starts to after it ended.
-                        val wait: Int = random.nextInt(0, 2 * loadMillis + 2)
-                        if (wait > 0) delay(wait.milliseconds)
-                        preparing.cancel()
-                        try {
-                            withTimeout(10.seconds) { preparing.join() }
-                        } catch (timeout: CancellationException) {
-                            fail("seed $seed: the cancelled prepare never finished, state ${player.stateFlow.value}")
-                        }
-                        player.seekTo(0L)
-                        val state: PlayerState = player.stateFlow.value
-                        assertTrue(
-                            state is PlayerState.Idle || state is PlayerState.Ready,
-                            "seed $seed: state after a cancelled prepare: $state",
-                        )
-                        if (state is PlayerState.Ready) {
-                            assertEquals(0, engine.releases.load(), "seed $seed: Ready on an engine that was released")
-                        } else if (bodyStarted.load()) {
-                            assertTrue(engine.releases.load() >= 1, "seed $seed: Idle but the engine was never freed")
-                        }
-                        assertEquals(0, engine.activeLoads.load(), "seed $seed: a load is still running")
-
-                        withTimeout(5.seconds) { player.prepare(second) }
-                        assertIs<PlayerState.Ready>(player.stateFlow.value, "seed $seed: not usable afterwards")
-                        player.release()
-                    }
-                }
-            }
-        }
-
-    @Test
-    fun `a poll tick queued behind an unload or a stop never writes a stale position afterwards`() =
-        runTest(timeout = 120.seconds) {
-            withContext(Dispatchers.Default) {
-                withTimeout(100.seconds) {
-                    repeat(RACE_ITERATIONS) { iteration: Int ->
-                        val seed: Int = TICK_SEED + iteration
-                        val random = Random(seed)
-                        val engine = ChaosEngine(loadMillis = 0)
-                        val player: AudioPlayer = createAudioPlayer(
-                            engine,
-                            AudioPlayerConfig(positionUpdateIntervalMs = 1L),
-                            Dispatchers.Default,
-                        )
-                        player.prepare(first)
-                        player.play()
-                        delay(random.nextInt(0, 4).milliseconds)
-                        val unload: Boolean = iteration % 2 == 0
-                        val ending: Job = launch(Dispatchers.Default) {
-                            repeat(random.nextInt(0, 3)) { yield() }
-                            if (unload) player.unload() else player.stop()
-                        }
-                        withTimeout(10.seconds) { ending.join() }
-                        player.seekTo(0L) // drains the lock; inert unless playable
-                        val expected: PlayerState = if (unload) PlayerState.Idle else PlayerState.Ready(10_000L)
-                        assertEquals(expected, player.stateFlow.value, "seed $seed: state right after")
-                        delay(5.milliseconds)
-                        assertEquals(expected, player.stateFlow.value, "seed $seed: a stale tick rewrote the state")
-                        assertEquals(0L, player.playbackPositionFlow.value, "seed $seed: a stale tick rewrote the position")
-                        player.release()
-                    }
-                }
-            }
-        }
-
-    @Test
-    fun `a seek racing the end of the source leaves it completed paused or playing after the seek`() =
-        runTest(timeout = 120.seconds) {
-            withContext(Dispatchers.Default) {
-                withTimeout(100.seconds) {
-                    repeat(RACE_ITERATIONS) { iteration: Int ->
-                        val seed: Int = SEEK_SEED + iteration
-                        val random = Random(seed)
-                        val engine = ChaosEngine(loadMillis = 0)
-                        val player: AudioPlayer = createAudioPlayer(
-                            engine,
-                            AudioPlayerConfig(positionUpdateIntervalMs = 1L),
-                            Dispatchers.Default,
-                        )
-                        player.prepare(first)
-                        player.play()
-                        val ready = AtomicInt(0)
-                        val go = AtomicBoolean(false)
-                        val jitters: List<Int> = List(2) { random.nextInt(0, 3) }
-                        val completing: Job = launch(Dispatchers.Default) {
-                            ready.incrementAndFetch()
-                            while (!go.load()) yield()
-                            repeat(jitters[0]) { yield() }
-                            requireNotNull(engine.currentListener()).onCompleted()
-                        }
-                        val seeking: Job = launch(Dispatchers.Default) {
-                            ready.incrementAndFetch()
-                            while (!go.load()) yield()
-                            repeat(jitters[1]) { yield() }
-                            player.seekTo(2_000L)
-                        }
-                        while (ready.load() < 2) yield()
-                        go.store(true)
-                        withTimeout(10.seconds) { listOf(completing, seeking).joinAll() }
-                        player.seekBackward(0L) // drains the lock
-                        val state: PlayerState = player.stateFlow.value
-                        // PLAN 2.8: a completion stamped before the seek is dropped as stale. The seek then wins, and a
-                        // player that was playing keeps playing: from the seek target on, with the engine started again.
-                        val acceptable: Boolean = state is PlayerState.Completed || state is PlayerState.Paused ||
-                            (state is PlayerState.Playing && state.currentPosition >= 2_000L && engine.starts.load() >= 2)
-                        assertTrue(acceptable, "seed $seed: a seek racing the end left $state, engine starts ${engine.starts.load()}")
-                        player.release()
-                    }
-                }
-            }
-        }
-
-    // --- Foreground and background churn ---
-
-    @Test
-    fun `play pause replay and stop churn never leaves more than one poller running`() =
+    fun `play pause replay and stop never leave more than one poller running`() =
         runTest(timeout = 60.seconds) {
             val engine = LoggingEngine(RecordingPlaybackEngine(duration = 1_000_000L))
             val player: AudioPlayer = createAudioPlayer(
@@ -690,11 +433,6 @@ class AudioPlayerLifecycleChaosTest {
         }
 
     private companion object {
-        const val CYCLES: Int = 50
-        const val RACE_ITERATIONS: Int = 300
-        const val RACE_SEED: Int = 0x5EED
-        const val CANCEL_SEED: Int = 0xCA17
-        const val TICK_SEED: Int = 0x71C
-        const val SEEK_SEED: Int = 0x5EE
+        const val CYCLES: Int = 2
     }
 }

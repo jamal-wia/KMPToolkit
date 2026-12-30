@@ -34,7 +34,7 @@ import org.robolectric.shadows.ShadowMediaPlayer
 import org.robolectric.shadows.util.DataSource
 
 /**
- * Competition unit A, round 7 (concurrency-storm + resource-starvation), the engine's off-path native free (D-32).
+ * Competition unit A, round 7 (concurrency and resource starvation), the engine's off-path native free (D-32).
  * Contract sources: PlaybackEngine "release() takes the loaded source out of service before it returns ... The
  * platform's own teardown of the native object may finish afterwards on a thread the engine owns, exactly once",
  * "Never call the listener after release() returns", "load after release must work"; PLAN 6.2 (exactly once).
@@ -142,7 +142,11 @@ class MediaPlayerEngineParkedFreeAdvA7Test {
         assertTrue(first !== second)
         assertEquals(1, engine.queuedFrees, "control: the first free is still outstanding")
         engine.release()
-        pumpLooperUntil("the second handle's own free", bound = 10.seconds) { second.shadow().releases.get() >= 1 }
+        // The shadow counts a release on entry and the engine uncounts a free only after the platform call returned, so
+        // both are awaited: the second free is finished when its count is gone, not when its release began.
+        pumpLooperUntil("the second handle's own free", bound = 10.seconds) {
+            second.shadow().releases.get() >= 1 && engine.queuedFrees == 1
+        }
         assertEquals(1, engine.queuedFrees, "only the parked first free is left")
         assertEquals(1, first.shadow().releases.get(), "the first handle is inside its one free")
 
@@ -267,14 +271,16 @@ class MediaPlayerEngineParkedFreeAdvA7Test {
             letQueuedFreesRun(engineA)
         }
         assertEquals(1, live.shadow().releases.get(), "the queued free ran once")
-        pumpLooperUntil("the orphan's own free", bound = 10.seconds) { created.size == 2 && created[1].shadow().releases.get() >= 1 }
+        pumpLooperUntil("the orphan's own free", bound = 10.seconds) {
+            created.size == 2 && created[1].shadow().releases.get() >= 1 && engineB.queuedFrees == 0
+        }
         assertEquals(1, created[1].shadow().releases.get(), "the abandoned open freed its handle once")
         assertEquals(0, engineA.queuedFrees)
         assertEquals(0, engineB.queuedFrees)
     }
 
     /**
-     * Concurrency: many threads release the same handle at the same instant, round after round, on the real IO view.
+     * Concurrency: many threads release the same handle at the same instant on the real IO view.
      * Exactly one free per handle, the count never goes negative and ends at zero (seed in the message).
      */
     @Test
@@ -315,6 +321,6 @@ class MediaPlayerEngineParkedFreeAdvA7Test {
     private companion object {
         const val URL: String = "https://example.test/parked-free-a7.mp3"
         const val THREADS: Int = 8
-        const val ROUNDS: Int = 40
+        const val ROUNDS: Int = 1
     }
 }

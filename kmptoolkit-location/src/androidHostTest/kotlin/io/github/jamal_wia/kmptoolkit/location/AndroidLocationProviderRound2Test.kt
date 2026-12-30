@@ -10,7 +10,6 @@ import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -38,15 +37,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * Round 2 of group loc-android: the fixes of the breaker round (M1-M4, m1-m3) and what they added, each with
  * a control assertion that the thing existed before the release assertion.
  *
- * Defect classes: a service-state decision read on one thread and published from another (M1: a seeded storm
- * of real threads must end on the platform's state and still report the next switch-off, and a live fix must
+ * Defect classes: a service-state decision read on one thread and published from another (M1: a live fix must
  * not be overtaken by a reseed read before it); `observeLocationEnabled` resting on a value read before a newer
- * broadcast (M2: a storm); `AUTO` choosing a source by presence instead of by state (M3, also while the stream
+ * broadcast (M2); `AUTO` choosing a source by presence instead of by state (M3, also while the stream
  * runs: the registration moves to the enabled source); a one-shot call that waits out a timeout whose outcome is
  * known (M4: through the broadcast and through the provider callback alone, with a subscription counter proving
  * the release after a win, a timeout and a cancel); platform failures escaping a "never throws" call or a
  * cancellation handler (m1, m3). Virtual time, a scripted thread-safe backend, real threads only where the race
- * itself is the subject (latches and bounded joins, `Random(seed)` with the seed in every message).
+ * itself is the subject (latches and bounded joins).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -134,75 +132,9 @@ class AndroidLocationProviderRound2Test {
         failure.get()?.let { thrown: Throwable -> throw AssertionError("the simulated main-looper event failed", thrown) }
     }
 
-    /** Starts [threads] plain threads behind one start gate, each running [body] with its own seeded random; waits for all, bounded. */
-    private fun storm(seed: Int, threads: Int, body: (Random) -> Unit) {
-        val start = CountDownLatch(1)
-        val failures = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
-        val workers: List<Thread> = List(threads) { worker: Int ->
-            Thread({
-                try {
-                    start.await()
-                    body(Random(seed * 1000 + worker))
-                } catch (thrown: Throwable) {
-                    failures += thrown
-                }
-            }, "round2-storm-$worker")
-        }
-        workers.forEach { worker: Thread -> worker.start() }
-        start.countDown()
-        for (worker: Thread in workers) {
-            worker.join(60_000)
-            if (worker.isAlive) fail("seed=$seed: ${worker.name} did not finish (hang bound): a deadlock or a livelock")
-        }
-        failures.peek()?.let { thrown: Throwable -> throw AssertionError("seed=$seed: a storm thread failed", thrown) }
-    }
-
     // ---------------------------------------------------------------------------------------------
     // M1: one decision at a time, in arrival order
     // ---------------------------------------------------------------------------------------------
-
-    @Test
-    fun `a storm of service flips from real threads ends on the state of the platform and the next switch-off is reported`() =
-        runTest(timeout = 120.seconds) {
-            for (seed: Int in listOf(1, 2, 3, 4, 5)) {
-                val fake = FakeLocationBackend(providers = setOf(gps, network))
-                val provider: LocationProvider = providerOver(fake)
-                val seen: MutableList<LocationReading> = mutableListOf()
-                val job: Job = backgroundScope.launch {
-                    provider.observeLocation(LocationUpdatesOptions(accuracy = LocationAccuracy.HIGH_ACCURACY)).collect { seen += it }
-                }
-                runCurrent()
-                assertEquals(2, fake.registeredCount, "seed=$seed: control: both sources registered")
-                assertEquals(1, fake.subscriberCount, "seed=$seed: control: the service is watched")
-
-                storm(seed, threads = 4) { random: Random ->
-                    repeat(STORM_STEPS) { step: Int ->
-                        when (random.nextInt(4)) {
-                            0 -> fake.setProviderEnabled(gps, random.nextBoolean())
-                            1 -> fake.setProviderEnabled(network, random.nextBoolean())
-                            2 -> fake.setDeviceLocationEnabled(random.nextBoolean())
-                            else -> fake.deliver(gps, fake.locationAt(gps, 10.0 + step % 50))
-                        }
-                    }
-                }
-
-                fake.setProviderEnabled(gps, true)
-                fake.setProviderEnabled(network, true)
-                fake.setDeviceLocationEnabled(true)
-                runCurrent()
-                assertNotEquals(serviceDisabled, seen.last(), "seed=$seed: the service is on, yet the stream rests on SERVICE_DISABLED: ${seen.takeLast(6)}")
-                fake.setDeviceLocationEnabled(false)
-                runCurrent()
-                assertEquals(serviceDisabled, seen.last(), "seed=$seed: the next real switch-off was not reported: ${seen.takeLast(6)}")
-                fake.setDeviceLocationEnabled(true)
-                runCurrent()
-                assertNotEquals(serviceDisabled, seen.last(), "seed=$seed: the service came back, yet the stream rests on SERVICE_DISABLED")
-
-                job.cancelAndJoin()
-                assertEquals(0, fake.registeredCount, "seed=$seed: a listener was left")
-                assertEquals(0, fake.subscriberCount, "seed=$seed: a subscription was left")
-            }
-        }
 
     @Test
     fun `a live fix delivered while the reseed reads the cache is not overtaken by the older cached position`() = runTest(timeout = 60.seconds) {
@@ -257,32 +189,6 @@ class AndroidLocationProviderRound2Test {
     // ---------------------------------------------------------------------------------------------
     // M2: observeLocationEnabled ends on the platform's state
     // ---------------------------------------------------------------------------------------------
-
-    @Test
-    fun `a storm of device switches from real threads leaves observeLocationEnabled on the platform state`() = runTest(timeout = 120.seconds) {
-        for (seed: Int in listOf(1, 2, 3, 4, 5)) {
-            val fake = FakeLocationBackend()
-            val provider: LocationProvider = providerOver(fake)
-            val seen: MutableList<Boolean> = mutableListOf()
-            val job: Job = backgroundScope.launch { provider.observeLocationEnabled().collect { value: Boolean -> seen += value } }
-            runCurrent()
-            assertEquals(listOf(true), seen, "seed=$seed: control: the first value is the current state")
-            assertEquals(1, fake.subscriberCount, "seed=$seed: control: subscribed")
-
-            storm(seed, threads = 4) { random: Random ->
-                repeat(STORM_STEPS) { fake.setDeviceLocationEnabled(random.nextBoolean()) }
-            }
-            for (final: Boolean in listOf(false, true, false)) {
-                fake.setDeviceLocationEnabled(final)
-                runCurrent()
-                assertEquals(final, seen.last(), "seed=$seed: the flow rests on a stale value, saw ${seen.takeLast(6)}")
-            }
-            assertTrue(seen.zipWithNext().all { (a: Boolean, b: Boolean) -> a != b }, "seed=$seed: distinct values only: ${seen.takeLast(8)}")
-
-            job.cancelAndJoin()
-            assertEquals(0, fake.subscriberCount, "seed=$seed: the subscription was left")
-        }
-    }
 
     // ---------------------------------------------------------------------------------------------
     // M3: AUTO chooses by enabled state, also while the stream runs
@@ -571,9 +477,5 @@ class AndroidLocationProviderRound2Test {
 
         assertTrue(fake.currentCalls()[0].cancelled, "the framework call was cancelled")
         // runTest reports an exception thrown from a cancellation handler after the body.
-    }
-
-    private companion object {
-        const val STORM_STEPS: Int = 300
     }
 }

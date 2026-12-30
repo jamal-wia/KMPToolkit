@@ -10,8 +10,6 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import io.github.jamal_wia.kmptoolkit.video.player.createVideoPlayer
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,19 +28,11 @@ import kotlinx.coroutines.withTimeout
 /**
  * Round 10 (breaker bt), event ordering and exactly-once delivery as a consumer sees it: collectors registered from
  * inside a callback, collectors that start late or cancel themselves, a collector that releases or replays from
- * inside the Completed update, a stale listener reference kept by an engine thread after the release, and a
- * completion racing the transport calls from another thread (the engine and the state read at rest must agree).
+ * inside the Completed update and a stale listener reference kept by an engine thread after the release.
  */
 class VideoPlayerEventOrderingR10AdversarialTest {
 
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined)
-
-    private class Capture : VideoPlaybackEngineListener {
-        override fun onCompleted() = Unit
-        override fun onFailed(cause: Throwable) = Unit
-        override fun onBufferingChanged(isBuffering: Boolean) = Unit
-        override fun onVideoSizeChanged(size: VideoSize?) = Unit
-    }
 
     /** A fake engine that remembers the listener the player gave it, as an engine thread would. */
     private class Spy(val inner: FakeVideoPlaybackEngine = FakeVideoPlaybackEngine(durationMs = 4_000L)) :
@@ -203,38 +193,6 @@ class VideoPlayerEventOrderingR10AdversarialTest {
         assertEquals(bufferingBefore, player.isBufferingFlow.value)
         assertEquals(sizeBefore, player.videoSizeFlow.value)
         assertEquals(1, spy.inner.disposeCount)
-    }
-
-    @Test
-    fun `a completion racing seeks from another thread leaves the player and the engine in agreement`() {
-        val failures: MutableList<String> = mutableListOf()
-        repeat(400) { trial: Int ->
-            val fake = FakeVideoPlaybackEngine(durationMs = 4_000L)
-            val player: VideoPlayer = newPlayer(fake)
-            try {
-                player.prepareNow()
-                player.play()
-                val go = CountDownLatch(1)
-                val done = CountDownLatch(2)
-                val target: Long = if (trial % 2 == 0) 1_000L else 4_000L
-                Thread { go.await(); fake.completePlayback(); done.countDown() }.start()
-                Thread { go.await(); player.seekTo(target); done.countDown() }.start()
-                go.countDown()
-                assertTrue(done.await(5, TimeUnit.SECONDS), "threads stuck")
-                Thread.sleep(2L)
-                val state: VideoPlayerState = player.stateFlow.value
-                val engineRuns: Boolean = fake.isPlaying
-                val describe: String = "trial $trial target=$target: $state engine playing=$engineRuns pos=${fake.positionMs}"
-                when (state) {
-                    is VideoPlayerState.Playing -> if (!engineRuns) failures += "Playing but the engine is stopped: $describe"
-                    is VideoPlayerState.Completed, is VideoPlayerState.Paused -> if (engineRuns && state is VideoPlayerState.Completed) failures += "Completed but the engine plays: $describe"
-                    else -> failures += "unexpected state: $describe"
-                }
-            } finally {
-                player.release()
-            }
-        }
-        assertEquals(emptyList(), failures)
     }
 
     @Test

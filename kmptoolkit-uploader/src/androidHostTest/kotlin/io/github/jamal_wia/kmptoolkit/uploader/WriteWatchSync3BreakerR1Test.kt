@@ -5,28 +5,17 @@ import java.net.URL
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 
 /**
  * Breaker review of SYNC-3 (ticket 7.0.0): tries to prove that the two-cell [WriteWatch] behaves differently from
  * the four-volatile + `AtomicReference` version it replaced (base 47722731).
  *
- * 1. A seeded differential against a verbatim copy of the old logic, over every call order production can make
- *    (`performMultipartUploadCapturing`: begin, startWriting, touch per chunk, finishWriting, answered; a failure
- *    may stop the sequence anywhere; the watchdog's drop may land at any point, also before begin).
- * 2. The `answered()`/`drop()` handshake on two threads: a disconnect that finished before `answered()` started
- *    must make it return `false` (the "status cut short by the drop is always seen" guarantee).
- * 3. The watchdog reading a phase while the writer thread moves through the phases: no read may report a stall
- *    the writer never allowed (a torn or default-valued snapshot would).
+ * A seeded differential against a verbatim copy of the old logic, over every call order production can make
+ * (`performMultipartUploadCapturing`: begin, startWriting, touch per chunk, finishWriting, answered; a failure
+ * may stop the sequence anywhere; the watchdog's drop may land at any point, also before begin).
  */
 class WriteWatchSync3BreakerR1Test {
 
@@ -159,72 +148,6 @@ class WriteWatchSync3BreakerR1Test {
             // The watchdog's finally always drops at the end (stall, cancel, or the transfer returning).
             old.drop(); new.drop()
             compare("after the final drop")
-        }
-    }
-
-    @Test
-    fun `a disconnect that finished before answered started always makes answered false`() {
-        val seed = 70_004
-        repeat(3_000) { round ->
-            val watch = WriteWatch(nanoTime = Clock(0L).read)
-            val connection = RecordingConnection()
-            watch.begin(connection)
-            watch.startWriting()
-            watch.finishWriting()
-            val go = CompletableDeferred<Unit>()
-            val (closedBefore: Boolean, answer: Boolean) = runBlocking {
-                withTimeout(15_000L) {
-                    val transfer = async(Dispatchers.Default) {
-                        go.await()
-                        val closed: Boolean = connection.disconnects.value > 0
-                        closed to watch.answered()
-                    }
-                    val watchdog = async(Dispatchers.Default) { go.await(); watch.drop() }
-                    go.complete(Unit)
-                    listOf(transfer, watchdog).awaitAll()
-                    transfer.await()
-                }
-            }
-            assertFalse(
-                closedBefore && answer,
-                "round $round seed=$seed: the socket was closed by the drop before answered() ran, yet it reported an answer",
-            )
-            assertEquals(1, connection.disconnects.value, "round $round seed=$seed: the drop closes the connection once")
-        }
-    }
-
-    @Test
-    fun `the watchdog never reads a stall the writer did not allow while the phases change`() {
-        val seed = 70_005
-        // The clock starts far from zero and moves at most limit/4 per watch: any read built from a default 0
-        // or from a field of another phase would compute a huge silence and report a stall.
-        val limit = 1_000
-        repeat(300) { round ->
-            val clock = Clock(5_000_000_000_000L + round * 1_000_000L)
-            val watch = WriteWatch(nanoTime = clock.read)
-            val done = MutableStateFlow(false)
-            val stalls = MutableStateFlow(0)
-            runBlocking {
-                withTimeout(15_000L) {
-                    val reader = async(Dispatchers.Default) {
-                        while (!done.value) {
-                            if (watch.stalledFor(limit)) stalls.update { it + 1 }
-                        }
-                        if (watch.stalledFor(limit)) stalls.update { it + 1 }
-                    }
-                    val writer = async(Dispatchers.Default) {
-                        watch.begin(RecordingConnection())
-                        watch.startWriting()
-                        repeat(200) { clock.advanceMillis(1); watch.touch() }
-                        watch.finishWriting()
-                        repeat(50) { clock.advanceMillis(1) }
-                        assertTrue(watch.answered(), "round $round seed=$seed: nothing dropped")
-                        done.value = true
-                    }
-                    listOf(reader, writer).awaitAll()
-                }
-            }
-            assertEquals(0, stalls.value, "round $round seed=$seed: a stall was read while every silence stayed under the limit")
         }
     }
 

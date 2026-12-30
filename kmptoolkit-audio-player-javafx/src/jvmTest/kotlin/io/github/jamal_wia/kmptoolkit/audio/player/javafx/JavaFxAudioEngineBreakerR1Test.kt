@@ -238,14 +238,19 @@ class JavaFxAudioEngineBreakerR1Test {
                 }
             }
             val engineClass: Class<*> = Class.forName("$VIDEO_JAVAFX.JavaFxVideoEngine")
-            val constructor = engineClass.declaredConstructors.single { it.parameterCount == 5 }
+            // The primary constructor (the one without the synthetic default-argument mask): runtime, class loader,
+            // frame rate, ready timeout, backend, transient-retry budget and retry listener. A budget of 0 is "no retry".
+            val constructor = engineClass.declaredConstructors.single { it.parameterCount == ENGINE_CONSTRUCTOR_PARAMETERS }
             val provider: () -> Any = { backend }
+            val noRetryListener: (Int, Throwable) -> Unit = { _: Int, _: Throwable -> }
             val video = constructor.newInstance(
                 runtime,
                 javaClass.classLoader,
                 30,
                 ENGINE_READY_TIMEOUT_MS,
                 provider,
+                0L,
+                noRetryListener,
             ) as VideoPlaybackEngine
             val player: AudioPlayer = createAudioPlayer(
                 javaFxAudioEngine(null, emptyList()) { _: ClassLoader, _: Long -> video },
@@ -380,6 +385,7 @@ class JavaFxAudioEngineBreakerR1Test {
 
     private companion object {
         const val BOUND_MS: Long = 10_000L
+        const val ENGINE_CONSTRUCTOR_PARAMETERS: Int = 7
         const val VIDEO_ROOT: String = "io.github.jamal_wia.kmptoolkit.video."
         const val VIDEO_JAVAFX: String = "io.github.jamal_wia.kmptoolkit.video.player.javafx"
         val JAVAFX_MARKERS: List<String> = listOf(

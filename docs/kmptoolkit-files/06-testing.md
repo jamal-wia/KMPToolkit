@@ -30,7 +30,9 @@ An in-memory `FileAccess` that runs the **real engine**: the atomic replace, the
 cross-volume copy, recursive delete, sweep and free-space algorithms are the production code, and only
 the file system underneath is simulated. It therefore cannot drift from the device behaviour the way a
 hand-written fake does. POSIX path syntax on every host — build its paths as strings (`"/data/x"`), not
-with `Paths` or `java.io.File`. Thread-safe.
+with `Paths` or `java.io.File`. `createAppDirectories(filesDirectory = "/files", files = FakeFileAccess())` works on a
+Windows host too: the directories follow the fake's POSIX paths, and `temporaryDirectory` becomes `/tmp` there.
+Thread-safe.
 
 ```kotlin
 val files = FakeFileAccess()
@@ -96,9 +98,10 @@ files.failNext(FakeOperation.Rename, FileError.AccessDenied("/d"), count = 2, pa
 `failNext(operation, error, count = 1, path = { true })`: the next `count` low-level `operation`s whose
 path satisfies the filter (the filter runs outside the fake's lock, so it may block or call back into the fake) fail with `error` and have **no effect**. The path is the one of
 `FakeOperationRecord.path`: for `Rename` the source, for `Link` the new name, for `Write`/`Sync`/`Close`
-the path the file was created at. The operations are `Metadata`, `List`, `CreateDirectory`,
+the path the file was created or opened at. The operations are `Metadata`, `List`, `CreateDirectory`,
 `CreateNew`, `OpenForRead`, `Write`, `Sync`, `Close`, `Rename`, `Link`, `Remove`, `SyncDirectory`,
-`UsableSpace`. `CrossDevice` is produced only by injecting it — `failNext(Rename, CrossDevice(..))` —
+`UsableSpace`, `OpenForWrite` (8.0.0: opening a writer; its writes, syncs and close are `Write`, `Sync`
+and `Close`, and `crashAfter` with `CrashKind.PowerLoss` keeps only what was synced). `CrossDevice` is produced only by injecting it — `failNext(Rename, CrossDevice(..))` —
 which sends `move` down its copy path.
 
 An exception thrown by `beforeOperation` is reported like any file-system failure (`FileError.Io` with
@@ -255,10 +258,10 @@ dependency; run it from whichever framework you use.
 
 and pins every crash, power-loss and fault-injection case above (`FakeCrashAndFaultTest`) plus the
 contract's ability to fail (a decorator that breaks the sort order, one that leaks a temporary file).
-`kmptoolkit-files`' own suite holds the pure rules (paths, names, keys, `KeyedMutex` storms), the
+`kmptoolkit-files`' own suite holds the pure rules (paths, names, keys, `KeyedMutex`), the
 real-file behaviour on every platform, the engine's crash behaviour over real files, and the Windows
-gate. The `android.system.Os` ops of API 24–25 devices are not covered by any host test (a host runtime at
-SDK 24 selects the NIO ops and runs the contract as "API 24 host runtime (NIO selected)"); see
+gate. A host runtime at SDK 24 selects the NIO ops and runs the contract as "API 24 host runtime (NIO selected)";
+the `android.system.Os` ops of API 24–25 devices are checked on a device, see
 [`05-platform-notes.md`](05-platform-notes.md#android-api-2425-the-legacy-path).
 
 One class of that suite is opt-in, because it depends on the host and on the process: `RealVolumeFailureR3Test` mounts

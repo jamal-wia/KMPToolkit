@@ -65,6 +65,32 @@ class CrashAndFaultTest {
     }
 
     @Test
+    fun `openWriter closes the file when its size cannot be read`() {
+        val target: String = seed("f", "old")
+        ops.failNext(Op.Size, FileError.Io("elsewhere", 5, null))
+        assertEquals(FileError.Io(target, 5, null), engine.openWriter(target).errorOrNull())
+        assertEquals(1, ops.log.count { it.op == Op.Close })
+    }
+
+    @Test
+    fun `writer failures name the writer path and leave the size`() {
+        val target: String = seed("f", "old")
+        val writer: FileWriter = assertNotNull(engine.openWriter(target).getOrNull())
+        val injected: FileError = FileError.NoSpace("elsewhere")
+        val expected: FileError = FileError.NoSpace(target)
+        ops.failNext(Op.Write, injected, count = 2)
+        assertEquals(expected, writer.append(byteArrayOf(1)).errorOrNull())
+        assertEquals(expected, writer.writeAt(0L, byteArrayOf(1)).errorOrNull())
+        assertEquals(3L, writer.size)
+        ops.failNext(Op.Sync, injected)
+        assertEquals(expected, writer.sync().errorOrNull())
+        ops.failNext(Op.Close, injected)
+        assertEquals(expected, writer.close().errorOrNull())
+        assertEquals(1, ops.log.count { it.op == Op.Close })
+        assertEquals("old", text(target))
+    }
+
+    @Test
     fun `durable createDirectories syncs only the levels it created deepest first with the full flush last`() {
         val existing: String = p("e")
         assertTrue(plain.createDirectories(existing).isSuccess)

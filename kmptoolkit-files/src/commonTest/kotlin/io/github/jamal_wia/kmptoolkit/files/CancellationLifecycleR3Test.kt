@@ -37,21 +37,18 @@ import kotlin.test.fail
 class CancellationLifecycleR3Test {
     private lateinit var root: String
     private lateinit var plain: FileAccess
-    private var descriptorsBefore: Long? = null
+    private val counting: CountingOps = CountingOps(TestEnv.realOps())
 
     @BeforeTest
     fun setUp() {
         root = TestEnv.newRoot()
-        plain = fileAccessOver(TestEnv.realOps())
-        descriptorsBefore = TestEnv.openDescriptorCount()
+        plain = fileAccessOver(counting)
     }
 
     @AfterTest
     fun tearDown() {
         TestEnv.deleteTree(root)
-        val before: Long? = descriptorsBefore
-        val after: Long? = TestEnv.openDescriptorCount()
-        if (before != null && after != null) assertTrue(after - before <= 3, "descriptors went from $before to $after")
+        assertEquals(0, counting.openHandles, "files left open")
     }
 
     private fun p(relative: String): String = TestPaths.join(root, relative)
@@ -99,7 +96,7 @@ class CancellationLifecycleR3Test {
         while (total < 0 || index <= total + 1) {
             TestEnv.deleteTree(root)
             root = TestEnv.newRoot()
-            val ops: FaultOps = FaultOps(TestEnv.realOps())
+            val ops: FaultOps = FaultOps(counting)
             fresh(ops)
             val files: FileAccess = fileAccessOver(ops)
             val dispatcher: TestDispatcher = StandardTestDispatcher(testScheduler)
@@ -236,7 +233,7 @@ class CancellationLifecycleR3Test {
         val thrown: IllegalStateException = assertFailsWith { plain.sweep(p("s"), 0L, CancellationCheck.Never) { if (++calls == 3) throw boom else false } }
         assertTrue(thrown === boom)
         assertEquals(listOf("a", "b", "c", "d"), plain.list(p("s")).getOrNull())
-        assertEquals(FileResult.Success(4), fileAccessOver(TestEnv.realOps()).sweep(p("s"), 0L, CancellationCheck.Never) { true })
+        assertEquals(FileResult.Success(4), fileAccessOver(counting).sweep(p("s"), 0L, CancellationCheck.Never) { true })
     }
 
     @Test
@@ -244,7 +241,7 @@ class CancellationLifecycleR3Test {
         val bytes: ByteArray = ByteArray(3 * 64 * 1024) { 5 }
         val from: String = put("from", bytes)
         for (throwAt: Int in 1..4) {
-            val ops: FaultOps = FaultOps(TestEnv.realOps())
+            val ops: FaultOps = FaultOps(counting)
             ops.failNext(Op.Rename, FileError.CrossDevice(from), count = 1) { it == from }
             var polls: Int = 0
             val result: FileResult<Unit> = fileAccessOver(ops).move(from, p("to")) { if (++polls == throwAt) throw IllegalStateException("check $throwAt") else false }
@@ -266,7 +263,7 @@ class CancellationLifecycleR3Test {
 
     @Test
     fun `a withIo block that throws propagates the exception and does not cancel the caller`() = runTest {
-        val files: FileAccess = fileAccessOver(TestEnv.realOps())
+        val files: FileAccess = fileAccessOver(counting)
         val dispatcher: TestDispatcher = StandardTestDispatcher(testScheduler)
         val thrown: IllegalArgumentException = assertFailsWith { files.withIo(dispatcher) { throw IllegalArgumentException("block") } }
         assertEquals("block", thrown.message)
@@ -293,7 +290,7 @@ class CancellationLifecycleR3Test {
         assertEquals(0, mutex.activeKeyCount)
         assertTrue(mutex.tryWithLock("k") { })
         // the action of a nested withIo that is cancelled releases the key too
-        val files: FileAccess = fileAccessOver(TestEnv.realOps())
+        val files: FileAccess = fileAccessOver(counting)
         val dispatcher: TestDispatcher = StandardTestDispatcher(testScheduler)
         val entered: CompletableDeferred<Unit> = CompletableDeferred()
         val job: Job = launch {

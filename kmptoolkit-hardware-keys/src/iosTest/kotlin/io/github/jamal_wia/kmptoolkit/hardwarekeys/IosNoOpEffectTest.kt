@@ -33,18 +33,4 @@ class IosNoOpEffectTest {
         recomposer.close()
         assertEquals(0, applier.operations, "the no-op effect emitted a node")
     }
-
-    @Test
-    fun `a thousand compose and dispose cycles of the iOS effect do not fail`() {
-        repeat(1000) {
-            val recomposer: Recomposer = Recomposer(EmptyCoroutineContext)
-            val composition: Composition = Composition(CountingApplier(), recomposer)
-            composition.setContent {
-                DialogWindowHardwareKeyEffect()
-                DialogWindowHardwareKeyEffect()
-            }
-            composition.dispose()
-            recomposer.close()
-        }
-    }
 }

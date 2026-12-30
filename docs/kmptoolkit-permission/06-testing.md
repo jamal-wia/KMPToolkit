@@ -36,18 +36,38 @@ public class FakePermissionController(
 | `openedSettings` | every permission passed to `openSettings` |
 | `settingsAvailable` | what `openSettings` reports; set `false` for the device that cannot open it |
 | `holdRequests` | while `true`, requests suspend as if the system UI were on screen |
-| `clearRecordings()` | drops the recordings, keeps the scripted statuses and outcomes |
+| `setAvailability(permission, availability)` / `defaultAvailability` | what `availability` answers: absent hardware, a service off |
+| `availabilityChecks` | every permission passed to `availability` |
+| `setRequestSurface(permission, surface)` | what a request shows: `SystemScreen` for a special access, `None` for nothing |
+| `openedServiceSettings` | every service passed to `openServiceSettings` |
+| `serviceSettingsAvailable` | what `openServiceSettings` reports, for every service (iOS answers `false` for Bluetooth) |
+| `clearRecordings()` | drops the recordings, keeps what was scripted |
 
 It works with every `Permission` — `CommonPermission` in shared tests, `AndroidPermission` and
 `IosPermission` in platform tests — and models the OS in the ways that matter, each asserted by its
-own tests:
+own tests. `IosPermission.Alarms` is scripted like any other entry: the fake needs no
+`IosAlarmAuthorization`.
 
 - **A request changes the status.** The `check` that follows a `request` agrees with what the request
   returned.
 - **A request the OS would not show is not shown here either.** From `Granted`, `PermanentlyDenied`,
-  `Restricted` or `Unavailable`, `request` returns that status and ignores the script. From `Limited`,
-  a scripted outcome applies (the platforms that do show something there) and an unscripted request
-  stays `Limited`.
+  `Restricted` or `Unavailable`, `request` returns that status and ignores the script. From `Limited`
+  nothing is shown unless `setRequestSurface` says otherwise, because only some platforms and permissions
+  can widen a limited grant: `scriptRequest` alone changes nothing there. To model a widening dialog,
+  call `setRequestSurface(permission, RequestSurface.SystemDialog)` too.
+- **"Ask every time" is opt-in.** After `setMayPromptWhenPermanentlyDenied(permission, true)` the fake
+  answers `mayPromptWhenPermanentlyDenied` with `true`, and a `request` from `PermanentlyDenied` takes the
+  `scriptRequest` answer (without one the status stays, as with a real permanent denial). Off by default.
+- **`requestSurface` agrees with `request`.** A status that shows no UI reads `None`; otherwise it is what
+  was scripted, or `SystemDialog` from `NotDetermined` and `Denied`.
+- **The device is scripted apart from the grant.** `setAvailability` changes no status, and it is per
+  permission although a real device shares one switch between several: a background-location test sets
+  `Location` and `LocationBackground` both. iOS reports a location permission as refused while Location
+  Services are off; to test that shape, set the status to `PermanentlyDenied` and the availability to
+  `ServiceDisabled(Location, canOpenSettings = true, readsAsRefusal = true)`.
+- **A channel value is its own entry.** The real controllers answer `NotificationChannel(id)` with the
+  status of `Notifications`; the fake does not. Script the channel value itself (and `Notifications`
+  too if your code reads both).
 - **Requests are serialized**, as the real controllers' are. With `holdRequests`, a test can look at
   your code while the system UI is "up", cancel the request then, or check that a second request
   waits.
@@ -81,19 +101,22 @@ fun `tapping record starts recording when the microphone is granted`() = runTest
 }
 ```
 
-### Denied once — your rationale must appear
+### Denied once — your explanation must appear
 
 ```kotlin
 @Test
-fun `a first refusal asks the screen for a rationale`() = runTest {
+fun `a first refusal asks the screen for an explanation`() = runTest {
     val controller = FakePermissionController()
     controller.setStatus(CommonPermission.Microphone, PermissionStatus.Denied(explainFirst = true))
     val presenter = RecorderPresenter(controller)
 
     presenter.onRecordTapped()
 
-    assertEquals(PermissionFlowState.AwaitingRationale, presenter.permissionState.value)
-    assertTrue(controller.requests.isEmpty(), "no dialog before the user has seen the rationale")
+    assertEquals(
+        PermissionFlowState.AwaitingExplanation(ExplanationMoment.AfterRefusal, ExplanationNext.SystemDialog),
+        presenter.permissionState.value,
+    )
+    assertTrue(controller.requests.isEmpty(), "no dialog before the user has seen the explanation")
 }
 ```
 
@@ -107,7 +130,7 @@ fun `a permanently denied microphone offers system settings instead of another p
     val presenter = RecorderPresenter(controller)
 
     presenter.onRecordTapped()
-    presenter.onOpenSettingsTapped()
+    presenter.onExplanationAccepted()
 
     assertEquals(listOf<Permission>(CommonPermission.Microphone), controller.openedSettings)
     assertTrue(controller.requests.isEmpty())
@@ -151,8 +174,46 @@ fun `a permission revoked while the app was away disables the feature`() = runTe
 }
 ```
 
-The same shape covers the settings trip: set the status to `Granted` after `openSettings()` and
-assert your screen enables itself.
+The same shape covers the settings trip: after accepting a settings explanation, set the status to
+`Granted`, call your screen's resume, and assert it enables itself.
+
+### Each explanation moment
+
+Script the obstacle, pass the policy that stops for it, and assert the moment and `next`:
+
+| Moment | Script | Policy |
+|---|---|---|
+| `BeforeFirstRequest` | nothing (`NotDetermined`) | `beforeFirstRequest = true` |
+| `AfterRefusal` | `setStatus(p, Denied(explainFirst = true))` | default |
+| `SettingsOnly` | `setStatus(p, PermanentlyDenied)` | default |
+| `StillMissingAfterSettings` | accept the settings moment, leave the status, `refresh()` | `stillMissingAfterSettings = true` |
+| `BeforeSettingsScreen` | `setRequestSurface(p, SystemScreen)` | default |
+| `PartialGrant` | `setStatus(p, Limited)`, plus `setRequestSurface(p, SystemDialog)` for a dialog | `partialGrant = true` |
+| `Restricted` | `setStatus(p, Restricted)` | `restricted = true` |
+| `ServiceDisabled` | `setStatus(p, Granted)`, `setAvailability(p, ServiceDisabled(Location, true))` | `serviceDisabled = Explain` |
+| `HardwareAbsent` | `setAvailability(p, HardwareAbsent)` | `hardwareAbsent = Explain` |
+| `NotificationChannelDisabled` | `setStatus(channel, Granted)`, `setAvailability(channel, NotificationChannelDisabled(false))` | `notificationChannelDisabled = Explain` |
+
+```kotlin
+@Test
+fun `a switched-off location service is explained and opens its settings`() = runTest {
+    val controller = FakePermissionController(defaultStatus = PermissionStatus.Granted)
+    controller.setAvailability(
+        CommonPermission.Location,
+        PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true),
+    )
+    val flow = PermissionRequestFlow(
+        CommonPermission.Location,
+        controller,
+        ExplanationPolicy(serviceDisabled = AvailabilityHandling.Explain),
+    )
+
+    flow.start()
+    flow.explanationAccepted()
+
+    assertEquals(listOf(DeviceService.Location), controller.openedServiceSettings)
+}
+```
 
 ### A batch
 
@@ -216,11 +277,11 @@ request queue meanwhile. Cancel pending requests (or the scope that runs them) b
   single warning, a refused prompt reading permanently denied, the re-read after a request, `observe`
   (activation, repeats, unregistering) and a caller cancelled while a prompt is up. The decision of
   the location prompt wait (which event ends it, that it ends once, cancellation included) runs against
-  a test of its own. What no test reaches, because it needs a device: the adapter's one-line
+  a test of its own. To check on a device: the adapter's one-line
   delegations, the timer and app-state notifications that drive that wait, the location and Bluetooth
   delegates, the real `Info.plist` lookup, the `canOpenURL` check before opening settings and
   `openURL`, the choice between EventKit's split (iOS 17+) and legacy requests and the matching
-  purpose-string keys (whose iOS 15/16 branch the current iOS 17+ simulator runtime never reaches), and the real prompt of every
+  purpose-string keys (the iOS 15/16 branch needs an iOS 15 or 16 runtime), and the real prompt of every
   entry.
 - **`kmptoolkit-permission-testing`**: the fixture's own contract, including each place it claims to
   model the OS.

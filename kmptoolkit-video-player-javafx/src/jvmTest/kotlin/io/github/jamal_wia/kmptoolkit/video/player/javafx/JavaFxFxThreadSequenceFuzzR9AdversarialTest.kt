@@ -80,7 +80,7 @@ class JavaFxFxThreadSequenceFuzzR9AdversarialTest {
     private fun runSequence(seed: Int, steps: Int, stuckBoundMs: Long, label: String): String? {
         val rnd = Random(seed)
         val log: MutableList<String> = mutableListOf()
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         val player: VideoPlayer = createVideoPlayer(engine)
         try {
             runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }
@@ -121,7 +121,7 @@ class JavaFxFxThreadSequenceFuzzR9AdversarialTest {
 
     @Test
     fun `random player calls from the FX thread and from a plain thread never leave the player stuck`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val from: Int = System.getProperty("kmptoolkit.test.r9.seed.from")?.toIntOrNull() ?: 1
         val count: Int = System.getProperty("kmptoolkit.test.r9.seeds")?.toIntOrNull() ?: 5
         val failures: List<String> = (from until from + count).mapNotNull { seed: Int -> runSequence(seed, steps = 22, stuckBoundMs = 3_500L, label = "single") }
@@ -130,7 +130,7 @@ class JavaFxFxThreadSequenceFuzzR9AdversarialTest {
 
     @Test
     fun `three players driven at once, calls from the FX thread among them, are not left stuck`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val from: Int = System.getProperty("kmptoolkit.test.r9.seed.from")?.toIntOrNull() ?: 1
         val rounds: Int = System.getProperty("kmptoolkit.test.r9.parallel.rounds")?.toIntOrNull() ?: 2
         val failures: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())

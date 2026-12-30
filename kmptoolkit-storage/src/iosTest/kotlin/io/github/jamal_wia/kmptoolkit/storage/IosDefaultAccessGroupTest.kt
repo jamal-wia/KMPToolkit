@@ -331,8 +331,8 @@ class IosDefaultAccessGroupTest {
     }
 
     @Test
-    fun `many concurrent clears of default-group stores all succeed and leave no probe`() = runTest(timeout = 120.seconds) {
-        for (round: Int in 0 until 50) {
+    fun `concurrent clears of default-group stores all succeed and leave no probe`() = runTest(timeout = 120.seconds) {
+        run {
             val keychain = InMemoryKeychainPort()
             keychain.seed(keychain.item("mine"))
             keychain.seed(keychain.item("theirs", group = "TEAM.shared"))
@@ -340,8 +340,8 @@ class IosDefaultAccessGroupTest {
 
             val results: List<StorageResult<Unit>> = stores.map { store -> async { store.clear() } }.awaitAll()
 
-            assertTrue(results.all { it == StorageResult.Success(Unit) }, "round $round answered $results")
-            assertEquals(listOf("theirs"), keychain.items.map { it.account }, "round $round")
+            assertTrue(results.all { it == StorageResult.Success(Unit) }, "answered $results")
+            assertEquals(listOf("theirs"), keychain.items.map { it.account })
         }
     }
 

@@ -12,16 +12,20 @@ import io.github.jamal_wia.kmptoolkit.uploader.UploadRequest
 import io.github.jamal_wia.kmptoolkit.uploader.UploadTransport
 import io.github.jamal_wia.kmptoolkit.uploader.UploaderEngine
 import io.github.jamal_wia.kmptoolkit.uploader.UploaderEngineRegistry
+import io.github.jamal_wia.kmptoolkit.uploader.UploaderItem
 import io.github.jamal_wia.kmptoolkit.uploader.createUploaderEngine
+import io.github.jamal_wia.kmptoolkit.uploader.spi.UploaderStore
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -29,19 +33,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.yield
 import org.junit.runner.RunWith
 
 /**
- * Round 5 (lifecycle chaos): callers of `cancel`, `cancelByTag` and a REPLACE enqueue that are cancelled while the
- * call runs, against the real SQLite storage, whose calls hop to the database thread and report a cancelled caller
- * when they return even though the write committed.
+ * Round 5 (lifecycle): a REPLACE enqueue whose caller is cancelled once the write has landed, against the real SQLite
+ * storage, whose calls hop to the database thread and report a cancelled caller when they return even though the
+ * write committed.
  */
 @RunWith(AndroidJUnit4::class)
 class UploaderStorageCancelledCallerRound5AdversarialTest {
-    private val seed: Long = testSeed(20261113L)
-    private val random: Random = Random(seed)
-
     private val storages: MutableList<UploaderStorage> = mutableListOf()
     private val engines: MutableList<UploaderEngine> = mutableListOf()
     private val jobs: MutableList<Job> = mutableListOf()
@@ -94,10 +94,22 @@ class UploaderStorageCancelledCallerRound5AdversarialTest {
         return createUploaderStorage(application(), UploaderDatabaseConfig(name)).also { storages += it }
     }
 
-    private fun engineOver(storage: UploaderStorage, handler: UploadHandler<*>, direct: Boolean = false): UploaderEngine {
+    /** The insert commits, then the caller is cancelled and told so on return: what a dispatcher hop does. */
+    private class CancelOnReturnStore(private val inner: UploaderStore) : UploaderStore by inner {
+        var caller: Job? = null
+
+        override suspend fun insertReplace(record: UploaderItem): UploaderItem? {
+            val old: UploaderItem? = inner.insertReplace(record)
+            caller?.cancel()
+            currentCoroutineContext().ensureActive()
+            return old
+        }
+    }
+
+    private fun engineOver(storage: UploaderStorage, store: UploaderStore, handler: UploadHandler<*>, direct: Boolean): UploaderEngine {
         val job = Job().also { jobs += it }
         return createUploaderEngine(
-            store = storage.store,
+            store = store,
             handlers = listOf(handler),
             scope = CoroutineScope(Dispatchers.Default + job),
             transactionRunner = if (direct) io.github.jamal_wia.kmptoolkit.uploader.spi.TransactionRunner.Direct else storage.transactionRunner,
@@ -120,88 +132,38 @@ class UploaderStorageCancelledCallerRound5AdversarialTest {
         }
     }
 
-    private suspend fun cancelSoon(body: suspend () -> Unit) {
-        coroutineScope {
-            val call: Job = launch(Dispatchers.Default) { body() }
-            repeat(random.nextInt(0, 40)) { yield() }
-            call.cancel()
-            call.join()
+    private suspend fun CoroutineScope.replaceWithCancelledCaller(direct: Boolean): Pair<List<String>, List<String>> {
+        val storage: UploaderStorage = open()
+        val transport = Transport()
+        val handler = SqlUploadHandler(transport)
+        val store = CancelOnReturnStore(storage.store)
+        val engine: UploaderEngine = engineOver(storage, store, handler, direct)
+        engine.start()
+        val old: String = engine.enqueue(handler, "old", uniqueKey = "k")!!
+        awaitLaunched(transport, 1)
+        val call: Job = launch(start = CoroutineStart.LAZY) {
+            engine.enqueue(handler, "new", uniqueKey = "k", conflictPolicy = ConflictPolicy.REPLACE)
         }
+        store.caller = call
+        call.join()
+        val gone: List<String> = listOf(old).filter { storage.store.getById(it) == null }
+        val stillRunning: List<String> = running(transport, gone)
+        engine.close()
+        return gone to stillRunning
     }
 
     @Test
-    fun `a cancel whose caller is cancelled while the call runs never leaves a withdrawn upload running over SQLite`() = realTest(120) {
-        repeat(4) { iteration ->
-            val storage: UploaderStorage = open()
-            val transport = Transport()
-            val handler = SqlUploadHandler(transport)
-            val engine: UploaderEngine = engineOver(storage, handler)
-            engine.start()
-            val ids: List<String> = List(120) { engine.enqueue(handler, "u$it")!! }
-            awaitLaunched(transport, ids.size)
-            ids.forEach { id -> cancelSoon { engine.cancel(id) } }
-            val gone: List<String> = ids.filter { storage.store.getById(it) == null }
-            assertEquals(
-                emptyList(),
-                running(transport, gone),
-                "iteration $iteration: ${gone.size} rows were deleted; these uploads still run (seed=$seed)",
-            )
-            engine.close()
-        }
+    fun `a REPLACE whose caller is cancelled while the call runs never leaves the superseded upload running over SQLite`() = realTest {
+        val (_, stillRunning) = replaceWithCancelledCaller(direct = false)
+
+        assertEquals(emptyList(), stillRunning, "the row was replaced; its upload still runs")
     }
 
     @Test
-    fun `a cancelByTag whose caller is cancelled while the call runs never leaves a wiped upload running over SQLite`() = realTest(120) {
-        repeat(4) { iteration ->
-            val storage: UploaderStorage = open()
-            val transport = Transport()
-            val handler = SqlUploadHandler(transport)
-            val engine: UploaderEngine = engineOver(storage, handler)
-            engine.start()
-            val ids: List<String> = List(120) { engine.enqueue(handler, "u$it", tag = "t$it")!! }
-            awaitLaunched(transport, ids.size)
-            ids.indices.forEach { n -> cancelSoon { engine.cancelByTag("t$n") } }
-            val gone: List<String> = ids.filter { storage.store.getById(it) == null }
-            assertEquals(emptyList(), running(transport, gone), "iteration $iteration: ${gone.size} rows were wiped; these uploads still run (seed=$seed)")
-            engine.close()
-        }
-    }
+    fun `a REPLACE through the default direct runner whose caller is cancelled while the call runs never leaves the superseded upload running over SQLite`() = realTest {
+        val (gone, stillRunning) = replaceWithCancelledCaller(direct = true)
 
-    @Test
-    fun `a REPLACE whose caller is cancelled while the call runs never leaves the superseded upload running over SQLite`() = realTest(120) {
-        repeat(4) { iteration ->
-            val storage: UploaderStorage = open()
-            val transport = Transport()
-            val handler = SqlUploadHandler(transport)
-            val engine: UploaderEngine = engineOver(storage, handler)
-            engine.start()
-            val ids: List<String> = List(120) { engine.enqueue(handler, "old$it", uniqueKey = "k$it")!! }
-            awaitLaunched(transport, ids.size)
-            ids.indices.forEach { n ->
-                cancelSoon { engine.enqueue(handler, "new$n", uniqueKey = "k$n", conflictPolicy = ConflictPolicy.REPLACE) }
-            }
-            val gone: List<String> = ids.filter { storage.store.getById(it) == null }
-            assertEquals(emptyList(), running(transport, gone), "iteration $iteration: ${gone.size} rows were replaced; these uploads still run (seed=$seed)")
-            engine.close()
-        }
-    }
-
-    @Test
-    fun `a REPLACE through the default direct runner whose caller is cancelled while the call runs never leaves the superseded upload running over SQLite`() = realTest(120) {
-        repeat(4) { iteration ->
-            val storage: UploaderStorage = open()
-            val transport = Transport()
-            val handler = SqlUploadHandler(transport)
-            val engine: UploaderEngine = engineOver(storage, handler, direct = true)
-            engine.start()
-            val ids: List<String> = List(120) { engine.enqueue(handler, "old$it", uniqueKey = "k$it")!! }
-            awaitLaunched(transport, ids.size)
-            ids.indices.forEach { n ->
-                cancelSoon { engine.enqueue(handler, "new$n", uniqueKey = "k$n", conflictPolicy = ConflictPolicy.REPLACE) }
-            }
-            val gone: List<String> = ids.filter { storage.store.getById(it) == null }
-            assertEquals(emptyList(), running(transport, gone), "iteration $iteration: ${gone.size} rows were replaced; these uploads still run (seed=$seed)")
-            engine.close()
-        }
+        assertEquals(1, gone.size, "the superseded row was not deleted")
+        assertEquals(emptyList(), stillRunning, "the row was replaced; its upload still runs")
     }
 }

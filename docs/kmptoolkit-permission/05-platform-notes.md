@@ -35,6 +35,8 @@ would terminate the app at the request.
 | `BluetoothConnect` | `BLUETOOTH_CONNECT` (API 31+) and `BLUETOOTH` with `android:maxSdkVersion="30"` | `NSBluetoothAlwaysUsageDescription` |
 | `BluetoothScan` | `BLUETOOTH_SCAN` (API 31+) **with `android:usesPermissionFlags="neverForLocation"`**; below API 31 `BLUETOOTH` and `BLUETOOTH_ADMIN` with `android:maxSdkVersion="30"`, plus the two `Location` permissions | `NSBluetoothAlwaysUsageDescription` |
 | `BluetoothAdvertise` | `BLUETOOTH_ADVERTISE` (API 31+) | `NSBluetoothAlwaysUsageDescription` |
+| `NotificationChannel(id)` | as `Notifications` | none |
+| `Nfc` | `NFC` | `NFCReaderUsageDescription`, plus the NFC tag reading entitlement |
 
 All Android names are `android.permission.*`. Where a row lists several Android strings, the
 controller asks only for the ones your manifest declares — `Contacts` without `WRITE_CONTACTS` asks for
@@ -84,12 +86,84 @@ one dialog.
 | `SpeechRecognition` | `NSSpeechRecognitionUsageDescription` |
 | `Reminders` | `NSRemindersFullAccessUsageDescription` (iOS 17+) and `NSRemindersUsageDescription` (below) |
 | `FocusStatus` | `NSFocusStatusUsageDescription`, and the Communication Notifications capability |
+| `Alarms` | `NSAlarmKitUsageDescription` (iOS 26+) |
 
 **App Store review looks at what the binary links, not at what it calls.** Linking this module links
 CoreLocation, CoreBluetooth, MediaPlayer, Photos, Contacts, EventKit, CoreMotion,
 AppTrackingTransparency, Speech and Intents into your iOS app even if you only ever request the
-microphone, and App Store Connect has been known to ask for the matching purpose strings on the
-strength of that alone. If it does, add the strings — they are shown only if a request is made.
+microphone (AlarmKit is not among them: the app supplies that call), and App Store Connect has been
+known to ask for the matching purpose strings on the strength of that alone. If it does, add the
+strings — they are shown only if a request is made.
+
+## Availability
+
+`availability(permission)` reads what the grant does not say. Every entry not listed, every
+`AndroidPermission` except `NearbyWifiDevices`, and every `IosPermission`, is `Available`.
+
+| Entry | Android | iOS |
+|---|---|---|
+| `Location`, `LocationBackground` | no `FEATURE_LOCATION`: `HardwareAbsent`; location services off: `ServiceDisabled(Location, canOpenSettings = true)` | Location Services off: `ServiceDisabled(Location, canOpenSettings = true, readsAsRefusal = true)` |
+| `Camera` | no `FEATURE_CAMERA_ANY`: `HardwareAbsent` | no video capture device (the Simulator): `HardwareAbsent` |
+| `Microphone` | no `FEATURE_MICROPHONE`: `HardwareAbsent` | always `Available` |
+| `BluetoothConnect` | no `FEATURE_BLUETOOTH` or no adapter: `HardwareAbsent`; radio off: `ServiceDisabled(Bluetooth, true)` | once Bluetooth is authorized (see below): powered off: `ServiceDisabled(Bluetooth, false)`; unsupported: `HardwareAbsent` |
+| `BluetoothAdvertise` | as `BluetoothConnect`, but `FEATURE_BLUETOOTH_LE` | as `BluetoothConnect` |
+| `BluetoothScan` | as `BluetoothConnect`; below API 31 location services off also count | as `BluetoothConnect` |
+| `MotionActivity` | `Available` | no motion hardware (the Simulator): `HardwareAbsent` |
+| `NearbyWifiDevices` | API 28 to 32: location services off: `ServiceDisabled(Location, true)` | — |
+| `NotificationChannel(id)` | API 28+ group switched off: `NotificationChannelDisabled(groupBlocked = true)`; API 26+ channel switched off: `NotificationChannelDisabled(false)`; below API 26, or no such channel (logged once): `Available` | always `Available` |
+| `Nfc` | no `FEATURE_NFC` or no adapter: `HardwareAbsent`; switched off: `ServiceDisabled(Nfc, true)` | no NFC reader (iPad, the Simulator): `HardwareAbsent` |
+
+A platform read that throws reads `Available` and is logged once.
+
+**Android, `BLUETOOTH` below API 31.** Reading whether the radio is on needs the install-time
+`BLUETOOTH` permission below API 31; declare it (`android:maxSdkVersion="30"`, as in the table above).
+Without it the radio reads `Available`. From API 31 the read needs nothing.
+
+**iOS, Bluetooth.** Reading the radio takes a `CBCentralManager`, and creating one before authorization
+would raise the prompt, so it is read only once Bluetooth is authorized and the purpose string is
+present, with the power alert off and a one second cap. Before that, and if no answer arrives, it reads
+`Available`. An app may not open the Bluetooth switch, so `canOpenSettings` is `false`.
+
+**iOS, Location Services off.** iOS reports the location permission as refused (or leaves it
+undetermined) while the services are off. The controller reports the service separately and marks it
+`readsAsRefusal`, and a [`PermissionRequestFlow`](03-guide.md#services-switched-off-and-missing-hardware)
+with the grant missing then reports the service instead of asking or sending the user to the app's page.
+`openServiceSettings(Location)` opens the app's page: iOS has no public link to the system switch.
+
+**Notification channels and NFC.** Neither read needs a permission. The channel is never created by this
+module. Opening settings for a switched-off channel opens its page
+(`ACTION_CHANNEL_NOTIFICATION_SETTINGS`); Android has no page for a group, so a switched-off group opens
+the app's notification page. So does any channel value while the app may not post at all: the missing grant
+is changed there.
+
+**iOS, NFC.** The module does not link CoreNFC: it asks `NFCReaderSession.readingAvailable` at run time,
+so an app that reads no tags carries no NFC framework. If the answer cannot be read it is `Available`
+and logged once. The entitlement is not checked.
+
+**Motion on iOS without the hardware.** `check` reads the real CoreMotion authorization (typically
+`NotDetermined`), and `request` shows nothing. Check `availability` first: it reads `HardwareAbsent`.
+
+## What a request shows
+
+`requestSurface(permission, status)` answers `None` when the status cannot show anything.
+
+- **Android, `SystemScreen`:** every special access and device admin; background location from API 30
+  and background body sensors from API 33, for an app targeting API 30 or higher (an older one gets a
+  dialog linking to Settings); any Health Connect permission (`BodySensors` included) from API 36.
+  Battery-optimization exemption is reported as a screen although Android shows an alert.
+- **Android, `None`:** a background permission without its foreground one (ask `Location`, or
+  `BodySensors`, first); notifications for an app targeting below API 33 on API 33+, which the system
+  asks about on its own terms.
+- **Android, `SystemDialog`:** everything else that can prompt, roles included, and `Limited` (the dialog
+  offers to widen it).
+- **iOS:** `SystemDialog` where a prompt shows; from `Limited` only for `Notifications`, `Calendar`, and
+  `Location` with `temporaryFullAccuracyPurposeKey`; otherwise `None`. A limited photo library or
+  contacts list therefore leads to the app's settings page.
+
+## Restrictions the controller cannot see
+
+Android reports `Restricted` only for a permission revoked by device policy. A block set by Family Link
+or a similar supervision tool looks like a refusal and reads as one.
 
 ## Android
 
@@ -105,10 +179,16 @@ the `ActivityAccess`, never retained) for the rationale hint, and two persisted 
 | no, revoked by policy | — | — | — | `Restricted` |
 | no | `true` | — | — | `Denied(explainFirst = true)`; "refused before" is recorded |
 | no | `false` | no | — | `NotDetermined` |
-| no | `false` | yes | yes | `PermanentlyDenied` |
+| no | `false` | yes | yes | `PermanentlyDenied`, or "Ask every time" (see below) |
 | no | `false` | yes | no | `NotDetermined` — a dismissed dialog, which Android 11+ shows again (an asked entry written before 1.5.0 reads `PermanentlyDenied`) |
 | no | no activity to ask | no | — | `NotDetermined` |
 | no | no activity to ask | yes | — | `Denied(explainFirst = false)` — nothing permanent is concluded without an answer |
+
+**"Ask every time"**, picked in system settings after a refusal (camera, microphone, location),
+reports exactly what a permanent denial reports, so it reads `PermanentlyDenied`. `request` therefore
+asks the system for a runtime permission in that state too: "Ask every time" shows the dialog, a
+permanent denial is answered at once with nothing on screen. In the second case the status stays
+`PermanentlyDenied` and nothing is stored.
 
 The dialog's answer arrives just before the requesting activity is resumed. A request whose
 continuation runs in that gap waits, up to a second, for the activity to be back before it reads the
@@ -202,7 +282,7 @@ right store.
   - **Below API 31:** scan results reach only an app holding location, so the entry is `Location`
     there in every respect.
   - **Not a permission, so not in the status:** Bluetooth switched on, and — below API 31 — location
-    services switched on.
+    services switched on. [`availability`](#availability) reports both.
 
 ### Android-only permissions
 
@@ -274,6 +354,14 @@ or from a `singleInstance` activity, it opens from the application context with
 
 The details are in
 [`kmptoolkit-activity` — System screens and tasks](../kmptoolkit-activity/05-platform-notes.md#system-screens-and-tasks).
+
+### Service screens
+
+`openServiceSettings(service)` hands the launcher one request with kind
+`ServiceSettingsScreen(service)`: for `Location`, `ACTION_LOCATION_SOURCE_SETTINGS`; for `Bluetooth`,
+`BluetoothAdapter.ACTION_REQUEST_ENABLE` (the in-place prompt) and then `ACTION_BLUETOOTH_SETTINGS`. The
+prompt needs `BLUETOOTH_CONNECT` from API 31; without it the settings screen is opened. For `Nfc`,
+`Settings.Panel.ACTION_NFC` (API 29+) and then `ACTION_NFC_SETTINGS`.
 
 ### Answers arrive before the resume
 
@@ -411,8 +499,14 @@ settings can change it. So the iOS controller never returns `Denied` for a refus
 "when in use", which iOS may still upgrade once (`Denied(explainFirst = true)`).
 
 The practical consequence for your UI: if a permission needs explaining, explain it *before*
-calling `request()`, while the status is still `NotDetermined`. See
-[`03-guide.md`](03-guide.md#explain-before-asking-on-ios).
+calling `request()`, while the status is still `NotDetermined` (`beforeFirstRequest` of a flow's
+policy). See [`03-guide.md`](03-guide.md#explain-before-asking-on-ios).
+
+### App Review and screens before a prompt
+
+Apple's App Review guidelines (5.1.1) restrict what a screen in front of a permission prompt may do. A
+screen the user can decline without ever reaching the system prompt is your app's risk to judge; the
+library only reports the moment and shows nothing itself.
 
 The deployment target is iOS 15. APIs introduced later — the iOS 17 EventKit access levels, the
 iOS 18 limited contacts status — are reached behind a runtime OS check.
@@ -432,12 +526,15 @@ iOS 18 limited contacts status — are reached behind a runtime OS check.
 | `Contacts` | `CNContactStore.authorizationStatus(for: .contacts)` + `requestAccess` | **Clean.** `.limited` (iOS 18+) is `Limited`. |
 | `Calendar` | `EKEventStore.authorizationStatus(for: .event)` + `requestFullAccessToEvents` (iOS 17+) or `requestAccess(to: .event)` | **Folded.** Write-only access is `Limited`; a request from it asks for full access. |
 | `CalendarWriteOnly` | the same status + `requestWriteOnlyAccessToEvents` (iOS 17+) or `requestAccess(to: .event)` | **Folded.** Write-only or full access is `Granted`. Below iOS 17 there is no write-only access: the request asks for, and grants, full access. |
-| `MotionActivity` | `CMMotionActivityManager.authorizationStatus()`; the request is an empty activity query, which raises the prompt | **Clean, indirectly requested.** No motion hardware (`isActivityAvailable() == false`, every simulator) is `Unavailable`. |
+| `MotionActivity` | `CMMotionActivityManager.authorizationStatus()`; the request is an empty activity query, which raises the prompt | **Clean, indirectly requested.** No motion hardware (`isActivityAvailable() == false`, every simulator) is `availability` `HardwareAbsent`, and a request shows nothing. |
 | `BluetoothConnect`, `BluetoothScan`, `BluetoothAdvertise` | `CBManager.authorization` + a `CBCentralManager` created to raise the prompt | **One authorization.** iOS has no "request Bluetooth permission" call: the prompt appears when the app first creates a manager, which `request` does with the power alert turned off. All three entries report the same status, and a request for one answers all three. |
+| `NotificationChannel(id)` | as `Notifications` | **Same as `Notifications`.** iOS has no per-category switch. |
+| `Nfc` | none; `availability` reads `NFCReaderSession.readingAvailable` | **No authorization.** `Granted` with the purpose string, `Unavailable` without; a request shows nothing. |
 | `Tracking` | `ATTrackingManager.trackingAuthorizationStatus` + `requestTrackingAuthorization` | **Clean.** Shown only while the app is active; with "Allow Apps to Request to Track" off, a refusal without a prompt. |
 | `SpeechRecognition` | `SFSpeechRecognizer.authorizationStatus()` + `requestAuthorization` | **Clean.** |
 | `Reminders` | `EKEventStore.authorizationStatus(for: .reminder)` + `requestFullAccessToReminders` (iOS 17+) or `requestAccess(to: .reminder)` | **Clean.** |
 | `FocusStatus` | `INFocusStatusCenter.default.authorizationStatus` + `requestAuthorization` | **Clean.** |
+| `Alarms` | the app's `IosAlarmAuthorization` over `AlarmManager.authorizationState` + `requestAuthorization()` | **Supplied by the app.** AlarmKit is Swift-only. iOS 26+; `Unavailable` below. |
 
 `openSettings` on iOS opens `UIApplicationOpenSettingsURLString` (or the notification page) on the
 main queue, so `true` means "handed to UIKit" rather than "the settings screen is up". There is no

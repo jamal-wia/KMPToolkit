@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalCoroutinesApi::class, ExperimentalAtomicApi::class)
+@file:OptIn(ExperimentalCoroutinesApi::class)
 
 package io.github.jamal_wia.kmptoolkit.location
 
@@ -15,7 +15,6 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.logging.LogLevel
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,7 +43,7 @@ import org.robolectric.shadows.ShadowSensor
  * permitted fix, and `null` with neither; accuracy; calibration; the minimum-change filter through real sensor
  * events; two concurrent collectors; and the release of every listener.
  *
- * The lifecycle attacks (cancel racing registration, a failing registration, a storm) are in
+ * The lifecycle attacks (cancel racing registration, a failing registration) are in
  * [HeadingAndroidAdversarialTest]. Time is injected, every random draw comes from `Random(HEADING_TEST_SEED)`.
  */
 @Suppress("DEPRECATION") // Robolectric shadows: the replacements are not in the pinned Robolectric

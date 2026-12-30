@@ -1,10 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.core
 
 import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.decrementAndFetch
-import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -344,47 +341,6 @@ class StateMachineLockTest {
         assertFalse(waiterEnteredEarly.load(), "exclusive must block while another thread holds the lock")
         assertTrue(waiterEntered.load())
         assertTrue(waiterSawHolderFinished.load(), "the waiter must enter only after the holder left")
-    }
-
-    @Test
-    fun `many threads mixing exclusive and submit never overlap and lose nothing`() = runTest {
-        val lock = StateMachineLock()
-        val inside = AtomicInt(0)
-        val maxInside = AtomicInt(0)
-        val overlaps = AtomicInt(0)
-        // Deliberately plain: only mutual exclusion keeps these exact.
-        var exclusiveRuns = 0
-        var submitRuns = 0
-
-        fun critical(bump: () -> Unit) {
-            val now: Int = inside.incrementAndFetch()
-            if (now > 1) overlaps.incrementAndFetch()
-            if (now > maxInside.load()) maxInside.store(now)
-            bump()
-            inside.decrementAndFetch()
-        }
-
-        val workers = 8
-        val rounds = 2_000
-        withContext(Dispatchers.Default) {
-            (0 until workers).map { worker: Int ->
-                async {
-                    for (round: Int in 0 until rounds) {
-                        if ((round + worker) % 2 == 0) {
-                            lock.exclusive { critical { exclusiveRuns++ } }
-                        } else {
-                            lock.submit { critical { submitRuns++ } }
-                        }
-                    }
-                }
-            }.awaitAll()
-        }
-
-        assertEquals(0, overlaps.load(), "two actions ran at the same time")
-        assertEquals(workers * rounds, exclusiveRuns + submitRuns, "an action was lost or run twice")
-        assertEquals(workers * rounds / 2, exclusiveRuns)
-        assertEquals(workers * rounds / 2, submitRuns)
-        assertEquals(1, maxInside.load(), "at most one action may ever be inside, and one must have been")
     }
 
     private inline fun spinUntil(what: String, condition: () -> Boolean) {

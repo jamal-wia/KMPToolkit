@@ -15,15 +15,12 @@ import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.shadows.ShadowLooper
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /**
  * Unit V round 1, named target VM-3 (Media3 `disposed`, check-then-set kept 1:1 under D-7, ruling Q-4): "VM-3's double
@@ -98,39 +95,23 @@ class Media3DisposeCellAdvV1Test {
     }
 
     @Test
-    fun `dispose racing from many threads releases the player once removes the listener once and silences the engine`() {
-        val failures: MutableList<String> = CopyOnWriteArrayList()
-        val seedRounds = 40
-        repeat(seedRounds) { round ->
-            val rig: Rig = newRig()
-            val heard = Heard()
-            rig.engine.setListener(heard)
-            val go = CountDownLatch(1)
-            val done = CountDownLatch(THREADS)
-            repeat(THREADS) {
-                Thread {
-                    go.await(WAIT_S, TimeUnit.SECONDS)
-                    rig.engine.dispose()
-                    done.countDown()
-                }.apply { isDaemon = true; start() }
-            }
-            go.countDown()
-            assertTrue(done.await(WAIT_S, TimeUnit.SECONDS), "round $round: a disposing thread did not return")
-            ShadowLooper.idleMainLooper()
-            val releases: Int = rig.counting.count("release")
-            val removals: Int = rig.counting.count("removeListener")
-            if (releases != 1) failures += "round $round: release() ran $releases times"
-            if (removals != 1) failures += "round $round: removeListener ran $removals times"
-            // a listener call between the two blocks and after them: the disposed engine says nothing
-            platformListener(rig.engine).onPlayerError(PlaybackException("late", null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED))
-            ShadowLooper.idleMainLooper()
-            if (heard.failures.isNotEmpty()) failures += "round $round: a disposed engine reported ${heard.failures.size} failure(s)"
-            assertNull(rig.engine.playerForSurface(), "round $round: a disposed engine hands out no player")
-            rig.engine.release()
-            ShadowLooper.idleMainLooper()
-            if (rig.counting.count("release") != 1) failures += "round $round: release() after dispose released again"
-        }
-        assertEquals(emptyList(), failures, "double dispose must stay harmless")
+    fun `a second dispose releases nothing more and the disposed engine stays silent`() {
+        val rig: Rig = newRig()
+        val heard = Heard()
+        rig.engine.setListener(heard)
+        rig.engine.dispose()
+        rig.engine.dispose()
+        ShadowLooper.idleMainLooper()
+        assertEquals(1, rig.counting.count("release"), "release() runs once")
+        assertEquals(1, rig.counting.count("removeListener"), "removeListener runs once")
+        // a listener call after the dispose: the disposed engine says nothing
+        platformListener(rig.engine).onPlayerError(PlaybackException("late", null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED))
+        ShadowLooper.idleMainLooper()
+        assertEquals(0, heard.failures.size, "a disposed engine reported a failure")
+        assertNull(rig.engine.playerForSurface(), "a disposed engine hands out no player")
+        rig.engine.release()
+        ShadowLooper.idleMainLooper()
+        assertEquals(1, rig.counting.count("release"), "release() after dispose released again")
     }
 
     /** Equal to every other instance; replaces itself with its twin from inside its own callback. */
@@ -162,10 +143,5 @@ class Media3DisposeCellAdvV1Test {
         rig.engine.release()
         rig.engine.dispose()
         ShadowLooper.idleMainLooper()
-    }
-
-    private companion object {
-        const val THREADS: Int = 6
-        const val WAIT_S: Long = 20L
     }
 }

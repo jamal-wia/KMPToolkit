@@ -14,23 +14,24 @@ import org.junit.runner.RunWith
  * This module's own `AndroidManifest.xml` declares **no** permission, and every permission that
  * does reach a consumer's merged manifest is pinned here by name.
  *
- * The pinning is the point. A permission merged from a dependency shows up in the consumer's Play
- * Store listing and app-info screen, attributed to them, with nothing in their own source to
- * explain it — and this module cannot be depended on without inheriting `androidx.biometric`, whose
- * manifest contributes three. They are not this library's to remove: `USE_BIOMETRIC` is what the
- * framework's own `BiometricPrompt` requires from API 28 up, `USE_FINGERPRINT` is its pre-28
- * predecessor, and `REORDER_TASKS` is used by the device-credential flow to bring the task forward.
- * Stripping any of them with `tools:node="remove"` would trade a documented permission for a
- * runtime `SecurityException` on somebody's device.
+ * The pinning is the point. A permission merged from a dependency shows up in the consumer's app,
+ * with nothing in their own source to explain it, and this module cannot be depended on without
+ * inheriting `androidx.biometric` and the AndroidX libraries behind it. They contribute:
  *
- * So the guarantee this test defends is the one that can be kept: **nothing beyond those three, and
- * nothing this module added itself.** A new dependency, or an `androidx.biometric` upgrade that
- * starts asking for something new, fails here — where it is a decision to make and document in
- * `docs/kmptoolkit-biometric/05-platform-notes.md`, rather than being discovered by a consumer in a
- * store listing.
+ * - `USE_BIOMETRIC` and `USE_FINGERPRINT`, from `androidx.biometric`: the framework's own
+ *   `BiometricPrompt` requires the first from API 28 up, and the second is its pre-28 predecessor;
+ * - `<applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, from `androidx.core`: an app-private
+ *   signature permission that guards receivers registered as not exported.
  *
- * All three are install-time permissions with no runtime prompt, which is why this module never
- * asks the user for anything.
+ * `REORDER_TASKS` is in the set as well, but it comes from `androidx.test` on the test classpath and
+ * reaches no consumer.
+ *
+ * So the guarantee this test defends is: **nothing beyond these, and nothing this module added
+ * itself.** A new dependency, or an upgrade that starts asking for something new, fails here, where
+ * it is a decision to make and document in `docs/kmptoolkit-biometric/05-platform-notes.md`, rather
+ * than being discovered by a consumer.
+ *
+ * None of them has a runtime prompt, which is why this module never asks the user for anything.
  */
 @RunWith(AndroidJUnit4::class)
 class LibraryManifestTest {
@@ -45,12 +46,13 @@ class LibraryManifestTest {
             ?: emptyList()
 
     @Test
-    fun `the merged manifest contains exactly the androidx biometric permissions and nothing else`() {
+    fun `the merged manifest contains exactly the known permissions and nothing else`() {
         @Suppress("DEPRECATION")
         val expected: Set<String> = setOf(
             Manifest.permission.USE_BIOMETRIC,
             Manifest.permission.USE_FINGERPRINT,
             Manifest.permission.REORDER_TASKS,
+            "${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
         )
 
         assertEquals(

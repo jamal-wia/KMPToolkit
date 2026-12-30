@@ -4,7 +4,6 @@ import io.github.jamal_wia.kmptoolkit.storage.EncryptedKeyValueStorage
 import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -95,7 +94,6 @@ class StoreIdentitySuffixRound9Test {
 
     @Test
     fun `a valid store file linked under a name ending in the suffix in another case is refused and left alone`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 for (os: DesktopOs in listOf(DesktopOs.MACOS, DesktopOs.LINUX, DesktopOs.WINDOWS)) {
@@ -129,7 +127,6 @@ class StoreIdentitySuffixRound9Test {
 
     @Test
     fun `a valid store file linked under a name without the suffix answers every operation OperationFailed and moves nothing`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 for (os: DesktopOs in listOf(DesktopOs.MACOS, DesktopOs.LINUX, DesktopOs.WINDOWS)) {

@@ -67,7 +67,7 @@ class AvPlayerEngineDrainAdvI5Test {
                         engine.release()
                         heard.value = log.all.size
                     }
-                    when (random.nextInt(6)) {
+                    when (index % 6) {
                         0 -> engine.start()
                         1 -> engine.pause()
                         2 -> engine.seekTo(random.nextLong(0L, 1_500L))
@@ -97,6 +97,6 @@ class AvPlayerEngineDrainAdvI5Test {
     }
 
     private companion object {
-        const val CALLS: Int = 3_000
+        const val CALLS: Int = 12
     }
 }

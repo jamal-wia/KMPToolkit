@@ -40,17 +40,20 @@ class IosInfoPlistKeyTableDocsTest {
         CommonPermission.BluetoothConnect to listOf(setOf("NSBluetoothAlwaysUsageDescription")),
         CommonPermission.BluetoothScan to listOf(setOf("NSBluetoothAlwaysUsageDescription")),
         CommonPermission.BluetoothAdvertise to listOf(setOf("NSBluetoothAlwaysUsageDescription")),
+        CommonPermission.Nfc to listOf(setOf("NFCReaderUsageDescription")),
         IosPermission.Tracking to listOf(setOf("NSUserTrackingUsageDescription")),
         IosPermission.SpeechRecognition to listOf(setOf("NSSpeechRecognitionUsageDescription")),
         IosPermission.Reminders to listOf(setOf("NSRemindersFullAccessUsageDescription", "NSRemindersUsageDescription")),
         IosPermission.FocusStatus to listOf(setOf("NSFocusStatusUsageDescription")),
+        IosPermission.Alarms to listOf(setOf("NSAlarmKitUsageDescription")),
     )
 
     private val asked: MutableList<String> = mutableListOf()
 
     private fun controller(hasKey: (String) -> Boolean): PermissionController {
         val port = ChaosIosAuthorizationPort()
-        return IosPermissionController(NoopLogger, IosPermissionOptions(), { key -> asked += key; hasKey(key) }, port)
+        val options = IosPermissionOptions(alarmAuthorization = port.alarmAuthorization)
+        return IosPermissionController(NoopLogger, options, { key -> asked += key; hasKey(key) }, port, hasAlarmKit = true)
     }
 
     @Test
@@ -83,7 +86,9 @@ class IosInfoPlistKeyTableDocsTest {
     fun `a request never raises a prompt for an entry whose key is missing`() = runTest {
         documented.keys.forEach { permission ->
             val port = ChaosIosAuthorizationPort()
-            val bare: PermissionController = IosPermissionController(NoopLogger, IosPermissionOptions(), { false }, port)
+            val options = IosPermissionOptions(alarmAuthorization = port.alarmAuthorization)
+            val bare: PermissionController =
+                IosPermissionController(NoopLogger, options, { false }, port, hasAlarmKit = true)
             assertEquals(PermissionStatus.Unavailable, bare.request(permission), "$permission")
             assertEquals(0, port.promptCount(), "$permission prompted without its purpose string")
         }

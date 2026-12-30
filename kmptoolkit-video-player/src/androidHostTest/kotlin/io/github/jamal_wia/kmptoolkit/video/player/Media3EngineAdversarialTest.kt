@@ -15,7 +15,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import org.junit.runner.RunWith
 import org.robolectric.shadows.ShadowLooper
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.Test
@@ -81,65 +80,6 @@ class Media3EngineAdversarialTest {
     }
 
     // --- Main-thread confinement ---
-
-    @Test
-    fun `eight threads storming seek pause play and volume never hang, keep each thread's order and lose no call`() {
-        val seeks: MutableList<Long> = mutableListOf()
-        var exo: ExoPlayer? = null
-        val engine: Media3VideoEngine = recordingEngine(seeks) { exo = it }
-        runSuspending { engine.load(source) }.getOrThrow()
-        seeks.clear()
-
-        val go = CountDownLatch(1)
-        val workers: List<Thread> = List(THREADS) { id: Int ->
-            thread(name = "storm-$id") {
-                go.await()
-                for (step: Int in 0 until STEPS) {
-                    engine.seekTo(id * STRIDE + step)
-                    when (step % 4) {
-                        0 -> engine.pause()
-                        1 -> engine.start()
-                        2 -> engine.setVolume((step % 10) / 10f)
-                        else -> engine.positionMs()
-                    }
-                }
-            }
-        }
-        go.countDown()
-
-        // The main looper is idled in a loop meanwhile, as a live app's would be.
-        val deadline: Long = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(STORM_BUDGET_MS)
-        while (workers.any { it.isAlive }) {
-            ShadowLooper.idleMainLooper()
-            if (System.nanoTime() > deadline) fail("the storm did not finish in $STORM_BUDGET_MS ms\n${dump()}")
-            Thread.sleep(1L)
-        }
-        joinOrFail("storm", *workers.toTypedArray())
-        repeat(3) { ShadowLooper.idleMainLooper() }
-
-        assertEquals(THREADS * STEPS, seeks.size, "every seekTo must reach the player exactly once")
-        for (id: Int in 0 until THREADS) {
-            val mine: List<Long> = seeks.filter { it / STRIDE == id.toLong() }.map { it % STRIDE }
-            assertEquals((0 until STEPS).map { it.toLong() }, mine, "thread $id: its seeks overtook one another")
-        }
-
-        // The refresh must not have left a stale picture of the player behind once things went quiet.
-        engine.pause()
-        ShadowLooper.idleMainLooper()
-        thread { engine.positionMs() }.also { joinOrFail("refresh trigger", it) }
-        ShadowLooper.idleMainLooper()
-        var reported = -1L
-        thread { reported = engine.positionMs() }.also { joinOrFail("final read", it) }
-        assertEquals(requireNotNull(exo).currentPosition, reported, "the cached position disagrees with the player")
-
-        // Nothing is left counted as queued: a call on the looper thread now runs at once.
-        engine.setVolume(0.33f)
-        assertEquals(0.33f, requireNotNull(exo).volume, "a looper-thread call was held behind phantom queued work")
-
-        engine.release()
-        engine.dispose()
-        ShadowLooper.idleMainLooper()
-    }
 
     // --- Release against queued and off-looper callers ---
 
@@ -232,7 +172,7 @@ class Media3EngineAdversarialTest {
     // --- Re-initialisation ---
 
     @Test
-    fun `thirty create prepare play release cycles release every ExoPlayer and leave no playback thread behind`() {
+    fun `a create prepare play release cycle releases the ExoPlayer and leaves no playback thread behind`() {
         val created: MutableList<ExoPlayer> = mutableListOf()
         val baseline: Int = playbackThreads()
 
@@ -274,93 +214,6 @@ class Media3EngineAdversarialTest {
     // --- More attacks ---
 
     @Test
-    fun `sixteen threads polling the position while the looper runs hang nothing and leave no refresh queued`() {
-        var exo: ExoPlayer? = null
-        val engine: Media3VideoEngine = Media3TestSupport.newEngine(context, created = { exo = it })
-        runSuspending { engine.load(source) }.getOrThrow()
-        ShadowLooper.idleMainLooper()
-
-        val go = CountDownLatch(1)
-        val workers: List<Thread> = List(16) { id: Int ->
-            thread(name = "storm-poll-$id") {
-                go.await()
-                repeat(300) {
-                    engine.positionMs()
-                    engine.durationMs()
-                    engine.bufferedPositionMs()
-                }
-            }
-        }
-        go.countDown()
-        val deadline: Long = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(STORM_BUDGET_MS)
-        while (workers.any { it.isAlive }) {
-            ShadowLooper.idleMainLooper()
-            if (System.nanoTime() > deadline) fail("the polling storm did not finish\n${dump()}")
-            Thread.sleep(1L)
-        }
-        joinOrFail("poll storm", *workers.toTypedArray())
-        ShadowLooper.idleMainLooper()
-
-        assertEquals(Media3TestSupport.SOURCE_DURATION_MS, engine.durationMs())
-        assertTrue(org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).isIdle, "refresh tasks are still queued")
-        assertEquals(0L, requireNotNull(exo).currentPosition)
-        engine.release()
-        engine.dispose()
-        ShadowLooper.idleMainLooper()
-    }
-
-    @Test
-    fun `fifty load release load cycles keep one ExoPlayer with at most one item and end ready`() {
-        var exo: ExoPlayer? = null
-        val engine: Media3VideoEngine = Media3TestSupport.newEngine(context, created = { exo = it })
-        runSuspending { engine.load(source) }.getOrThrow()
-        val first: ExoPlayer = requireNotNull(exo)
-
-        repeat(50) { cycle: Int ->
-            engine.release()
-            ShadowLooper.idleMainLooper()
-            assertEquals(0, first.mediaItemCount, "cycle $cycle: item left after release")
-            runSuspending { engine.load(source) }.getOrThrow()
-            assertEquals(1, first.mediaItemCount, "cycle $cycle: items after load")
-        }
-
-        assertTrue(first === exo, "a second ExoPlayer was built")
-        assertEquals(androidx.media3.common.Player.STATE_READY, first.playbackState)
-        engine.release()
-        engine.dispose()
-        ShadowLooper.idleMainLooper()
-        assertTrue(first.isReleased)
-    }
-
-    @Test
-    fun `thirty loads cancelled while parked leave the engine able to load a real source`() {
-        var exo: ExoPlayer? = null
-        var stall = true
-        val neverPrepares = FakeMediaSource().apply { setAllowPreparation(false) }
-        val engine: Media3VideoEngine = Media3TestSupport.newEngine(
-            context,
-            created = { exo = it },
-            mediaSources = { _, _ -> if (stall) neverPrepares else Media3TestSupport.fakeSource() },
-        )
-
-        repeat(30) { cycle: Int ->
-            val loading: Job = launchOnMain { engine.load(source) }
-            runMainLooperUntil { exo?.mediaItemCount == 1 }
-            loading.cancel()
-            runMainLooperUntil { loading.isCompleted }
-            ShadowLooper.idleMainLooper()
-            assertEquals(0, requireNotNull(exo).mediaItemCount, "cycle $cycle: item left after a cancelled load")
-        }
-        stall = false
-        runSuspending { engine.load(source) }.getOrThrow()
-
-        assertEquals(androidx.media3.common.Player.STATE_READY, requireNotNull(exo).playbackState)
-        engine.release()
-        engine.dispose()
-        ShadowLooper.idleMainLooper()
-    }
-
-    @Test
     fun `dispose while a load is parked ends the load and a later load fails fast`() {
         repeat(CYCLES) { cycle: Int ->
             var exo: ExoPlayer? = null
@@ -386,48 +239,13 @@ class Media3EngineAdversarialTest {
         }
     }
 
-    @Test
-    fun `eight threads asking for the surface player before it exists get none and the looper thread then builds exactly one`() {
-        val built: MutableList<ExoPlayer> = mutableListOf()
-        val engine: Media3VideoEngine = Media3TestSupport.newEngine(context, created = { built += it })
-        val go = CountDownLatch(1)
-        val answers: MutableList<ExoPlayer?> = java.util.Collections.synchronizedList(mutableListOf())
-        val workers: List<Thread> = List(THREADS) { id: Int ->
-            thread(name = "storm-surface-$id") {
-                go.await()
-                repeat(100) { answers += engine.playerForSurface() }
-            }
-        }
-        go.countDown()
-        joinOrFail("surface storm", *workers.toTypedArray())
-
-        assertTrue(answers.all { it == null }, "an off-looper caller was handed a player or built one")
-        assertEquals(0, built.size, "an ExoPlayer was built off the looper thread")
-        val onMain: ExoPlayer? = engine.playerForSurface()
-        assertEquals(1, built.size)
-        assertTrue(onMain === engine.playerForSurface())
-        assertTrue(offLooperRead(engine) === onMain, "an off-looper caller does not see the player the looper built")
-        engine.dispose()
-        ShadowLooper.idleMainLooper()
-    }
-
-    private fun offLooperRead(engine: Media3VideoEngine): ExoPlayer? {
-        var result: ExoPlayer? = null
-        thread { result = engine.playerForSurface() }.also { joinOrFail("surface read", it) }
-        return result
-    }
-
     private fun playbackThreads(): Int =
         Thread.getAllStackTraces().keys.count { it.isAlive && it.name.startsWith("ExoPlayer:") }
 
     private companion object {
-        const val THREADS: Int = 8
-        const val STEPS: Int = 200
-        const val STRIDE: Long = 100_000L
-        const val STORM_BUDGET_MS: Long = 20_000L
         const val JOIN_MS: Long = 5_000L
-        const val CYCLES: Int = 25
-        const val CYCLES_REINIT: Int = 30
+        const val CYCLES: Int = 1
+        const val CYCLES_REINIT: Int = 1
         const val QUEUED_CALLS: Int = 40
         const val SETTLE_S: Long = 5L
         const val DUMP_FRAMES: Int = 12

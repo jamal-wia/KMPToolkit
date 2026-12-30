@@ -26,8 +26,8 @@ import kotlinx.coroutines.withTimeout
 class JavaFxSpeedAndSeekOrderR7AdversarialTest {
 
     private fun newPlayer(): Pair<JavaFxVideoEngine, VideoPlayer> {
-        assumeJavaFxMedia()
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        assumeRealVideo()
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         return engine to createVideoPlayer(engine)
     }
 
@@ -161,10 +161,25 @@ class JavaFxSpeedAndSeekOrderR7AdversarialTest {
                 // The wrap deferred the speed of 4; the newer speed must win, however soon it comes.
                 player.setPlaybackSpeed(2f)
                 // JavaFX restarts a looping source after about a second (the playhead reads 0 meanwhile) and the
-                // deferred speed is given back about 300 ms after the playhead moves: 1.9 s covers both.
-                Thread.sleep(1_900L)
-                val rate: Double? = runBlocking { engine.inspectPlayback()?.rate }
-                if (rate != 2.0) failures += "trial $trial: the rate property reads $rate after a speed of 2 was given right after the wrap"
+                // deferred speed is given back once the playhead has moved on: how long that takes is the platform's and the
+                // machine's, so the wait ends on the property reading 2.0, with a hang bound, and not on a fixed sleep.
+                var rate: Double? = null
+                // timing-hygiene-ignore: TH2 bound the wait ends on the rate reading 2.0; this is the hang bound only
+                val settleUntil: Long = System.nanoTime() + RATE_SETTLE_BOUND_NANOS
+                // timing-hygiene-ignore: TH2 bound the wait ends on the rate reading 2.0; this is the hang bound only
+                while (System.nanoTime() < settleUntil) {
+                    rate = runBlocking { engine.inspectPlayback()?.rate }
+                    if (rate == 2.0) break
+                    Thread.sleep(20L)
+                }
+                // The status and two playhead reads tell a player that stopped moving from a speed that was never given.
+                if (rate != 2.0) {
+                    val inspected = runBlocking { engine.inspectPlayback() }
+                    val from: Long = engine.positionMs()
+                    val moved: Boolean = runCatching { awaitTrue(500L, { "" }) { engine.positionMs() != from } }.isSuccess
+                    failures += "trial $trial: the rate property reads $rate after a speed of 2 was given right after the wrap; " +
+                        "status ${inspected?.status}, playhead at $from ms, moving within 500 ms: $moved"
+                }
             } finally {
                 player.release()
             }
@@ -190,7 +205,16 @@ class JavaFxSpeedAndSeekOrderR7AdversarialTest {
                         failures += "delay $delayMs trial $trial: the playhead stood at ${engine.positionMs()} from $at after a speed of 2"
                     } else if (player.stateFlow.value !is VideoPlayerState.Completed) {
                         val rate: Double? = runBlocking { engine.inspectPlayback()?.rate }
-                        if (rate != 2.0) failures += "delay $delayMs trial $trial: the rate property reads $rate"
+                        // Where the playhead is now and a second later tells a playhead that runs without the speed from one that stopped.
+                        if (rate != 2.0) {
+                            val from: Long = engine.positionMs()
+                            val late: Boolean = runCatching {
+                                awaitTrue(1_000L, { "" }) { runBlocking { engine.inspectPlayback()?.rate } == 2.0 }
+                            }.isSuccess
+                            failures += "delay $delayMs trial $trial: the rate property reads $rate; playhead $at at the speed call, " +
+                                "$from at the check, ${engine.positionMs()} ms after waiting, speed arrived within 1 s more: $late, " +
+                                "status ${runBlocking { engine.inspectPlayback()?.status }}"
+                        }
                     }
                 } finally {
                     player.release()
@@ -234,5 +258,8 @@ class JavaFxSpeedAndSeekOrderR7AdversarialTest {
 
     private companion object {
         val TRIALS: Int = System.getProperty("kmptoolkit.test.r7.trials")?.toIntOrNull() ?: 6
+
+        /** A hang bound, not a verdict: the wait for the held speed ends on the property reading it. */
+        const val RATE_SETTLE_BOUND_NANOS: Long = 15_000_000_000L
     }
 }

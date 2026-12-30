@@ -6,6 +6,28 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.jamal-wia:kmptoolkit-audio-player>
+final enum class io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage> { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage|null[0]
+    enum entry MEDIA // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.MEDIA|null[0]
+    enum entry VOICE_COMMUNICATION // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.VOICE_COMMUNICATION|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage> // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage> // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.values|values#static(){}[0]
+}
+
+final enum class io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy> { // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy|null[0]
+    enum entry PAUSE_UNTIL_THRESHOLD // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy.PAUSE_UNTIL_THRESHOLD|null[0]
+    enum entry PLAY_SILENCE // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy.PLAY_SILENCE|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy> // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy> // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy.values|values#static(){}[0]
+}
+
 final enum class io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode> { // io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode|null[0]
     enum entry Off // io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode.Off|null[0]
     enum entry One // io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode.One|null[0]
@@ -15,6 +37,49 @@ final enum class io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode : kotlin
 
     final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode // io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode> // io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode.values|values#static(){}[0]
+}
+
+abstract interface io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer : kotlin/AutoCloseable { // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer|null[0]
+    abstract val bufferedFrames // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.bufferedFrames|{}bufferedFrames[0]
+        abstract fun <get-bufferedFrames>(): kotlinx.coroutines.flow/StateFlow<kotlin/Long> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.bufferedFrames.<get-bufferedFrames>|<get-bufferedFrames>(){}[0]
+    abstract val events // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.events|{}events[0]
+        abstract fun <get-events>(): kotlinx.coroutines.flow/Flow<io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.events.<get-events>|<get-events>(){}[0]
+    abstract val state // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.state|{}state[0]
+        abstract fun <get-state>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.state.<get-state>|<get-state>(){}[0]
+
+    abstract fun flush(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.flush|flush(){}[0]
+    abstract fun pause(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.pause|pause(){}[0]
+    abstract fun release() // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.release|release(){}[0]
+    abstract fun resume(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.resume|resume(){}[0]
+    abstract fun start(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.start|start(){}[0]
+    abstract fun write(kotlin/FloatArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Int> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.write|write(kotlin.FloatArray;kotlin.Int;kotlin.Int){}[0]
+    abstract fun write(kotlin/ShortArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Int> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.write|write(kotlin.ShortArray;kotlin.Int;kotlin.Int){}[0]
+    abstract fun writePcm16(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Int> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.writePcm16|writePcm16(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+    abstract suspend fun drain(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.drain|drain(){}[0]
+    abstract suspend fun writeAll(kotlin/FloatArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.writeAll|writeAll(kotlin.FloatArray;kotlin.Int;kotlin.Int){}[0]
+    abstract suspend fun writeAll(kotlin/ShortArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.writeAll|writeAll(kotlin.ShortArray;kotlin.Int;kotlin.Int){}[0]
+    abstract suspend fun writeAllPcm16(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.writeAllPcm16|writeAllPcm16(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+    open fun close() // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.close|close(){}[0]
+}
+
+abstract interface io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine { // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine|null[0]
+    abstract fun close() // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine.close|close(){}[0]
+    abstract fun flush() // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine.flush|flush(){}[0]
+    abstract fun open(io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat, io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage, kotlin/Float): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine.open|open(io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat;io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackUsage;kotlin.Float){}[0]
+    abstract fun pause(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine.pause|pause(){}[0]
+    abstract fun setRenderSource(io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource) // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine.setRenderSource|setRenderSource(io.github.jamal_wia.kmptoolkit.audio.player.live.LiveRenderSource){}[0]
+    abstract fun start(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine.start|start(){}[0]
+    abstract suspend fun drain() // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine.drain|drain(){}[0]
+    open fun setBuiltInOutput(io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine.setBuiltInOutput|setBuiltInOutput(io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput){}[0]
+    open fun setOtherApps(io.github.jamal_wia.kmptoolkit.core.audio/OtherAppsAudio?): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine.setOtherApps|setOtherApps(io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio?){}[0]
+}
+
+abstract interface io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource { // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource|null[0]
+    abstract fun onFailed(io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError) // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource.onFailed|onFailed(io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackError){}[0]
+    abstract fun onInterrupted() // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource.onInterrupted|onInterrupted(){}[0]
+    abstract fun onInterruptionEnded(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource.onInterruptionEnded|onInterruptionEnded(kotlin.Boolean){}[0]
+    abstract fun onRouteChanged(io.github.jamal_wia.kmptoolkit.core.audio/AudioOutputKind) // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource.onRouteChanged|onRouteChanged(io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind){}[0]
+    abstract fun render(kotlin/FloatArray, kotlin/Int, kotlin/Int): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource.render|render(kotlin.FloatArray;kotlin.Int;kotlin.Int){}[0]
 }
 
 abstract interface io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer : kotlin/AutoCloseable { // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer|null[0]
@@ -34,6 +99,8 @@ abstract interface io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer : kot
         abstract fun <get-stateFlow>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.audio.player/PlayerState> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.stateFlow.<get-stateFlow>|<get-stateFlow>(){}[0]
     abstract val volumeFlow // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.volumeFlow|{}volumeFlow[0]
         abstract fun <get-volumeFlow>(): kotlinx.coroutines.flow/StateFlow<kotlin/Float> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.volumeFlow.<get-volumeFlow>|<get-volumeFlow>(){}[0]
+    open val playRefusalFlow // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playRefusalFlow|{}playRefusalFlow[0]
+        open fun <get-playRefusalFlow>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException?> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playRefusalFlow.<get-playRefusalFlow>|<get-playRefusalFlow>(){}[0]
     open val playbackSpeed // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackSpeed|{}playbackSpeed[0]
         open fun <get-playbackSpeed>(): kotlin/Float // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackSpeed.<get-playbackSpeed>|<get-playbackSpeed>(){}[0]
 
@@ -76,6 +143,254 @@ abstract interface io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineLis
     abstract fun onBufferingChanged(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener.onBufferingChanged|onBufferingChanged(kotlin.Boolean){}[0]
     abstract fun onCompleted() // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener.onCompleted|onCompleted(){}[0]
     abstract fun onFailed(kotlin/Throwable) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener.onFailed|onFailed(kotlin.Throwable){}[0]
+    open fun onStartRefused(io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener.onStartRefused|onStartRefused(io.github.jamal_wia.kmptoolkit.audio.player.PlaybackRefusedException){}[0]
+}
+
+sealed interface <#A: out kotlin/Any?> io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult { // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult|null[0]
+    final class <#A1: out kotlin/Any?> Success : io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<#A1> { // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Success|null[0]
+        constructor <init>(#A1) // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Success.<init>|<init>(1:0){}[0]
+
+        final val value // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Success.value|{}value[0]
+            final fun <get-value>(): #A1 // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Success.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): #A1 // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Success.component1|component1(){}[0]
+        final fun copy(#A1 = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Success<#A1> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Success.copy|copy(1:0){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Success.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Success.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Success.toString|toString(){}[0]
+    }
+
+    final class Failure : io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Nothing> { // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Failure|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError) // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Failure.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackError){}[0]
+
+        final val error // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Failure.error|{}error[0]
+            final fun <get-error>(): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Failure.error.<get-error>|<get-error>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Failure.component1|component1(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Failure // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Failure.copy|copy(io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackError){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Failure.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Failure.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult.Failure.toString|toString(){}[0]
+    }
+}
+
+sealed interface io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError|null[0]
+    final class EngineFailure : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.EngineFailure|null[0]
+        constructor <init>(kotlin/Throwable?) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.EngineFailure.<init>|<init>(kotlin.Throwable?){}[0]
+
+        final val cause // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.EngineFailure.cause|{}cause[0]
+            final fun <get-cause>(): kotlin/Throwable? // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.EngineFailure.cause.<get-cause>|<get-cause>(){}[0]
+
+        final fun component1(): kotlin/Throwable? // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.EngineFailure.component1|component1(){}[0]
+        final fun copy(kotlin/Throwable? = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.EngineFailure // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.EngineFailure.copy|copy(kotlin.Throwable?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.EngineFailure.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.EngineFailure.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.EngineFailure.toString|toString(){}[0]
+    }
+
+    final class IllegalState : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.IllegalState|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.IllegalState.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackState){}[0]
+
+        final val state // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.IllegalState.state|{}state[0]
+            final fun <get-state>(): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.IllegalState.state.<get-state>|<get-state>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.IllegalState.component1|component1(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.IllegalState // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.IllegalState.copy|copy(io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackState){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.IllegalState.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.IllegalState.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.IllegalState.toString|toString(){}[0]
+    }
+
+    final class OutputUnavailable : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.OutputUnavailable|null[0]
+        constructor <init>(kotlin/Int?) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.OutputUnavailable.<init>|<init>(kotlin.Int?){}[0]
+
+        final val platformCode // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.OutputUnavailable.platformCode|{}platformCode[0]
+            final fun <get-platformCode>(): kotlin/Int? // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.OutputUnavailable.platformCode.<get-platformCode>|<get-platformCode>(){}[0]
+
+        final fun component1(): kotlin/Int? // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.OutputUnavailable.component1|component1(){}[0]
+        final fun copy(kotlin/Int? = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.OutputUnavailable // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.OutputUnavailable.copy|copy(kotlin.Int?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.OutputUnavailable.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.OutputUnavailable.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.OutputUnavailable.toString|toString(){}[0]
+    }
+
+    final class SessionRefused : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused|null[0]
+        constructor <init>(kotlin/String?, kotlin/Long?) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.<init>|<init>(kotlin.String?;kotlin.Long?){}[0]
+
+        final val code // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.code|{}code[0]
+            final fun <get-code>(): kotlin/Long? // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.code.<get-code>|<get-code>(){}[0]
+        final val domain // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.domain|{}domain[0]
+            final fun <get-domain>(): kotlin/String? // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.domain.<get-domain>|<get-domain>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.toString|toString(){}[0]
+    }
+
+    final class UnsupportedFormat : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat, io.github.jamal_wia.kmptoolkit.core.audio/Unsupported) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat;io.github.jamal_wia.kmptoolkit.core.audio.Unsupported){}[0]
+
+        final val format // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.format|{}format[0]
+            final fun <get-format>(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.format.<get-format>|<get-format>(){}[0]
+        final val reason // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.reason|{}reason[0]
+            final fun <get-reason>(): io.github.jamal_wia.kmptoolkit.core.audio/Unsupported // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.toString|toString(){}[0]
+    }
+
+    final class UnsupportedOtherApps : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOtherApps|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.core.audio/OtherAppsAudio, io.github.jamal_wia.kmptoolkit.core.audio/Unsupported) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOtherApps.<init>|<init>(io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio;io.github.jamal_wia.kmptoolkit.core.audio.Unsupported){}[0]
+
+        final val otherApps // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOtherApps.otherApps|{}otherApps[0]
+            final fun <get-otherApps>(): io.github.jamal_wia.kmptoolkit.core.audio/OtherAppsAudio // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOtherApps.otherApps.<get-otherApps>|<get-otherApps>(){}[0]
+        final val reason // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOtherApps.reason|{}reason[0]
+            final fun <get-reason>(): io.github.jamal_wia.kmptoolkit.core.audio/Unsupported // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOtherApps.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.core.audio/OtherAppsAudio // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOtherApps.component1|component1(){}[0]
+        final fun component2(): io.github.jamal_wia.kmptoolkit.core.audio/Unsupported // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOtherApps.component2|component2(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.core.audio/OtherAppsAudio = ..., io.github.jamal_wia.kmptoolkit.core.audio/Unsupported = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOtherApps // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOtherApps.copy|copy(io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio;io.github.jamal_wia.kmptoolkit.core.audio.Unsupported){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOtherApps.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOtherApps.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOtherApps.toString|toString(){}[0]
+    }
+
+    final class UnsupportedOutput : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOutput|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput, io.github.jamal_wia.kmptoolkit.core.audio/Unsupported) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOutput.<init>|<init>(io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput;io.github.jamal_wia.kmptoolkit.core.audio.Unsupported){}[0]
+
+        final val output // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOutput.output|{}output[0]
+            final fun <get-output>(): io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOutput.output.<get-output>|<get-output>(){}[0]
+        final val reason // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOutput.reason|{}reason[0]
+            final fun <get-reason>(): io.github.jamal_wia.kmptoolkit.core.audio/Unsupported // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOutput.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOutput.component1|component1(){}[0]
+        final fun component2(): io.github.jamal_wia.kmptoolkit.core.audio/Unsupported // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOutput.component2|component2(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput = ..., io.github.jamal_wia.kmptoolkit.core.audio/Unsupported = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOutput // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOutput.copy|copy(io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput;io.github.jamal_wia.kmptoolkit.core.audio.Unsupported){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOutput.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOutput.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedOutput.toString|toString(){}[0]
+    }
+
+    final object AlreadyReleased : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.AlreadyReleased|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.AlreadyReleased.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.AlreadyReleased.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.AlreadyReleased.toString|toString(){}[0]
+    }
+}
+
+sealed interface io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent|null[0]
+    abstract val position // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.position|{}position[0]
+        abstract fun <get-position>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.position.<get-position>|<get-position>(){}[0]
+
+    final class Interrupted : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Interrupted|null[0]
+        constructor <init>(kotlin/Long) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Interrupted.<init>|<init>(kotlin.Long){}[0]
+
+        final val position // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Interrupted.position|{}position[0]
+            final fun <get-position>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Interrupted.position.<get-position>|<get-position>(){}[0]
+
+        final fun component1(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Interrupted.component1|component1(){}[0]
+        final fun copy(kotlin/Long = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Interrupted // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Interrupted.copy|copy(kotlin.Long){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Interrupted.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Interrupted.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Interrupted.toString|toString(){}[0]
+    }
+
+    final class InterruptionEnded : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded|null[0]
+        constructor <init>(kotlin/Long, kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.<init>|<init>(kotlin.Long;kotlin.Boolean){}[0]
+
+        final val position // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.position|{}position[0]
+            final fun <get-position>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.position.<get-position>|<get-position>(){}[0]
+        final val resumed // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.resumed|{}resumed[0]
+            final fun <get-resumed>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.resumed.<get-resumed>|<get-resumed>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.toString|toString(){}[0]
+    }
+
+    final class OutputChanged : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged|null[0]
+        constructor <init>(kotlin/Long, io.github.jamal_wia.kmptoolkit.core.audio/AudioOutputKind) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.<init>|<init>(kotlin.Long;io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind){}[0]
+
+        final val output // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.output|{}output[0]
+            final fun <get-output>(): io.github.jamal_wia.kmptoolkit.core.audio/AudioOutputKind // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.output.<get-output>|<get-output>(){}[0]
+        final val position // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.position|{}position[0]
+            final fun <get-position>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.position.<get-position>|<get-position>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.toString|toString(){}[0]
+    }
+
+    final class Underrun : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun|null[0]
+        constructor <init>(kotlin/Long, kotlin/Long) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.<init>|<init>(kotlin.Long;kotlin.Long){}[0]
+
+        final val frames // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.frames|{}frames[0]
+            final fun <get-frames>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.frames.<get-frames>|<get-frames>(){}[0]
+        final val position // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.position|{}position[0]
+            final fun <get-position>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.position.<get-position>|<get-position>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.toString|toString(){}[0]
+    }
+}
+
+sealed interface io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState|null[0]
+    final class Failed : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Failed|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Failed.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackError){}[0]
+
+        final val error // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Failed.error|{}error[0]
+            final fun <get-error>(): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Failed.error.<get-error>|<get-error>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Failed.component1|component1(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Failed // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Failed.copy|copy(io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackError){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Failed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Failed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Failed.toString|toString(){}[0]
+    }
+
+    final object Buffering : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Buffering|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Buffering.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Buffering.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Buffering.toString|toString(){}[0]
+    }
+
+    final object Draining : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Draining|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Draining.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Draining.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Draining.toString|toString(){}[0]
+    }
+
+    final object Ended : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Ended|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Ended.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Ended.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Ended.toString|toString(){}[0]
+    }
+
+    final object Idle : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Idle|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Idle.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Idle.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Idle.toString|toString(){}[0]
+    }
+
+    final object Paused : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Paused|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Paused.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Paused.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Paused.toString|toString(){}[0]
+    }
+
+    final object Playing : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Playing|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Playing.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Playing.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Playing.toString|toString(){}[0]
+    }
+
+    final object Released : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Released|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Released.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Released.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackState.Released.toString|toString(){}[0]
+    }
 }
 
 sealed interface io.github.jamal_wia.kmptoolkit.audio.player/AudioSource { // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource|null[0]
@@ -198,6 +513,44 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.player/PlayerState { // io
     }
 }
 
+final class io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat { // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int) // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
+
+    final val channelCount // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat.channelCount|{}channelCount[0]
+        final fun <get-channelCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat.channelCount.<get-channelCount>|<get-channelCount>(){}[0]
+    final val sampleRate // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat.sampleRate|{}sampleRate[0]
+        final fun <get-sampleRate>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat.sampleRate.<get-sampleRate>|<get-sampleRate>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat.toString|toString(){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig|null[0]
+    constructor <init>(io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat, kotlin.time/Duration = ..., kotlin.time/Duration = ..., io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage = ..., io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy = ..., kotlin/Float = ..., io.github.jamal_wia.kmptoolkit.core.audio/OtherAppsAudio? = ..., io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput = ...) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat;kotlin.time.Duration;kotlin.time.Duration;io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackUsage;io.github.jamal_wia.kmptoolkit.audio.player.live.UnderrunPolicy;kotlin.Float;io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio?;io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput){}[0]
+
+    final val bufferCapacity // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.bufferCapacity|{}bufferCapacity[0]
+        final fun <get-bufferCapacity>(): kotlin.time/Duration // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.bufferCapacity.<get-bufferCapacity>|<get-bufferCapacity>(){}[0]
+    final val builtInOutput // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.builtInOutput|{}builtInOutput[0]
+        final fun <get-builtInOutput>(): io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.builtInOutput.<get-builtInOutput>|<get-builtInOutput>(){}[0]
+    final val format // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.format|{}format[0]
+        final fun <get-format>(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.format.<get-format>|<get-format>(){}[0]
+    final val otherApps // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.otherApps|{}otherApps[0]
+        final fun <get-otherApps>(): io.github.jamal_wia.kmptoolkit.core.audio/OtherAppsAudio? // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.otherApps.<get-otherApps>|<get-otherApps>(){}[0]
+    final val startThreshold // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.startThreshold|{}startThreshold[0]
+        final fun <get-startThreshold>(): kotlin.time/Duration // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.startThreshold.<get-startThreshold>|<get-startThreshold>(){}[0]
+    final val underrun // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.underrun|{}underrun[0]
+        final fun <get-underrun>(): io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.underrun.<get-underrun>|<get-underrun>(){}[0]
+    final val usage // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.usage|{}usage[0]
+        final fun <get-usage>(): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.usage.<get-usage>|<get-usage>(){}[0]
+    final val volume // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.volume|{}volume[0]
+        final fun <get-volume>(): kotlin/Float // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.volume.<get-volume>|<get-volume>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig.toString|toString(){}[0]
+}
+
 final class io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig { // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig|null[0]
     constructor <init>(kotlin/Long = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin.time/Duration = ...) // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.<init>|<init>(kotlin.Long;kotlin.Float;kotlin.Float;kotlin.time.Duration){}[0]
 
@@ -238,9 +591,20 @@ final class io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerReleasedExcep
     constructor <init>() // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerReleasedException.<init>|<init>(){}[0]
 }
 
+final class io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException : kotlin/IllegalStateException { // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException|null[0]
+    constructor <init>(kotlin/String? = ..., kotlin/Long? = ..., kotlin/Throwable? = ...) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException.<init>|<init>(kotlin.String?;kotlin.Long?;kotlin.Throwable?){}[0]
+
+    final val code // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException.code|{}code[0]
+        final fun <get-code>(): kotlin/Long? // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException.code.<get-code>|<get-code>(){}[0]
+    final val domain // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException.domain|{}domain[0]
+        final fun <get-domain>(): kotlin/String? // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException.domain.<get-domain>|<get-domain>(){}[0]
+}
+
 final const val io.github.jamal_wia.kmptoolkit.audio.player/DEFAULT_SEEK_AMOUNT_MS // io.github.jamal_wia.kmptoolkit.audio.player/DEFAULT_SEEK_AMOUNT_MS|{}DEFAULT_SEEK_AMOUNT_MS[0]
     final fun <get-DEFAULT_SEEK_AMOUNT_MS>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player/DEFAULT_SEEK_AMOUNT_MS.<get-DEFAULT_SEEK_AMOUNT_MS>|<get-DEFAULT_SEEK_AMOUNT_MS>(){}[0]
 
+final val io.github.jamal_wia.kmptoolkit.audio.player.live/isSuccess // io.github.jamal_wia.kmptoolkit.audio.player.live/isSuccess|@io.github.jamal_wia.kmptoolkit.audio.player.live.LiveResult<*>{}isSuccess[0]
+    final fun (io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<*>).<get-isSuccess>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/isSuccess.<get-isSuccess>|<get-isSuccess>@io.github.jamal_wia.kmptoolkit.audio.player.live.LiveResult<*>(){}[0]
 final val io.github.jamal_wia.kmptoolkit.audio.player/duration // io.github.jamal_wia.kmptoolkit.audio.player/duration|@io.github.jamal_wia.kmptoolkit.audio.player.PlayerState{}duration[0]
     final fun (io.github.jamal_wia.kmptoolkit.audio.player/PlayerState).<get-duration>(): kotlin/Long? // io.github.jamal_wia.kmptoolkit.audio.player/duration.<get-duration>|<get-duration>@io.github.jamal_wia.kmptoolkit.audio.player.PlayerState(){}[0]
 final val io.github.jamal_wia.kmptoolkit.audio.player/isPlayable // io.github.jamal_wia.kmptoolkit.audio.player/isPlayable|@io.github.jamal_wia.kmptoolkit.audio.player.PlayerState{}isPlayable[0]
@@ -252,5 +616,9 @@ final val io.github.jamal_wia.kmptoolkit.audio.player/playbackPosition // io.git
 final val io.github.jamal_wia.kmptoolkit.audio.player/progress // io.github.jamal_wia.kmptoolkit.audio.player/progress|@io.github.jamal_wia.kmptoolkit.audio.player.PlayerState{}progress[0]
     final fun (io.github.jamal_wia.kmptoolkit.audio.player/PlayerState).<get-progress>(): kotlin/Float // io.github.jamal_wia.kmptoolkit.audio.player/progress.<get-progress>|<get-progress>@io.github.jamal_wia.kmptoolkit.audio.player.PlayerState(){}[0]
 
-final fun io.github.jamal_wia.kmptoolkit.audio.player/createAudioPlayer(io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig = ..., platform.Foundation/NSBundle = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/Boolean = ..., kotlin.coroutines/CoroutineContext = ...): io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer // io.github.jamal_wia.kmptoolkit.audio.player/createAudioPlayer|createAudioPlayer(io.github.jamal_wia.kmptoolkit.audio.player.AudioPlayerConfig;platform.Foundation.NSBundle;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.coroutines.CoroutineContext){}[0]
+final fun <#A: kotlin/Any?> (io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<#A>).io.github.jamal_wia.kmptoolkit.audio.player.live/errorOrNull(): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError? // io.github.jamal_wia.kmptoolkit.audio.player.live/errorOrNull|errorOrNull@io.github.jamal_wia.kmptoolkit.audio.player.live.LiveResult<0:0>(){0§<kotlin.Any?>}[0]
+final fun <#A: kotlin/Any?> (io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<#A>).io.github.jamal_wia.kmptoolkit.audio.player.live/getOrNull(): #A? // io.github.jamal_wia.kmptoolkit.audio.player.live/getOrNull|getOrNull@io.github.jamal_wia.kmptoolkit.audio.player.live.LiveResult<0:0>(){0§<kotlin.Any?>}[0]
+final fun io.github.jamal_wia.kmptoolkit.audio.player.live/createLiveAudioPlayer(io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine, io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig, kotlin.coroutines/CoroutineContext = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer // io.github.jamal_wia.kmptoolkit.audio.player.live/createLiveAudioPlayer|createLiveAudioPlayer(io.github.jamal_wia.kmptoolkit.audio.player.live.LiveOutputEngine;io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackConfig;kotlin.coroutines.CoroutineContext){}[0]
+final fun io.github.jamal_wia.kmptoolkit.audio.player.live/createLiveAudioPlayer(io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackConfig, kotlin/Boolean = ..., kotlin.coroutines/CoroutineContext = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer // io.github.jamal_wia.kmptoolkit.audio.player.live/createLiveAudioPlayer|createLiveAudioPlayer(io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackConfig;kotlin.Boolean;kotlin.coroutines.CoroutineContext){}[0]
+final fun io.github.jamal_wia.kmptoolkit.audio.player/createAudioPlayer(io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig = ..., platform.Foundation/NSBundle = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/Boolean = ..., kotlin.coroutines/CoroutineContext = ..., kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer // io.github.jamal_wia.kmptoolkit.audio.player/createAudioPlayer|createAudioPlayer(io.github.jamal_wia.kmptoolkit.audio.player.AudioPlayerConfig;platform.Foundation.NSBundle;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.coroutines.CoroutineContext;kotlin.Boolean){}[0]
 final fun io.github.jamal_wia.kmptoolkit.audio.player/createAudioPlayer(io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine, io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig = ..., kotlin.coroutines/CoroutineContext = ...): io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer // io.github.jamal_wia.kmptoolkit.audio.player/createAudioPlayer|createAudioPlayer(io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngine;io.github.jamal_wia.kmptoolkit.audio.player.AudioPlayerConfig;kotlin.coroutines.CoroutineContext){}[0]

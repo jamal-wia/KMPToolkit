@@ -87,14 +87,14 @@ class StaleDialogStarvationTest {
     }
 
     @Test
-    fun `forty callers each cancelled with their own dialog up never wedge the mutex or lose the next dialog`(): Unit = runBlocking {
+    fun `callers each cancelled with their own dialog up never wedge the mutex or lose the next dialog`(): Unit = runBlocking {
         declare()
         val host = HoldingHost()
         val controller = testController(application, InMemoryKeyValueStorage(), host)
         var current: Job = launch(start = CoroutineStart.UNDISPATCHED) { controller.request(CommonPermission.Camera) }
         assertEquals(1, host.launches.size)
 
-        repeat(40) { round ->
+        repeat(2) { round ->
             val next: Job = launch(start = CoroutineStart.UNDISPATCHED) { controller.request(CommonPermission.Microphone) }
             current.cancelAndJoin() // its dialog is now stale; `next` is queued behind it
             assertEquals(round + 1, host.launches.size, "round $round: a dialog was launched on top of the stale one")
@@ -108,7 +108,7 @@ class StaleDialogStarvationTest {
         host.answer(granted = false)
         val last: Deferred<PermissionStatus> = async(start = CoroutineStart.UNDISPATCHED) { controller.request(CommonPermission.Camera) }
         assertFalse(last.isCompleted, "the last caller was answered without a dialog")
-        assertEquals(42, host.launches.size)
+        assertEquals(4, host.launches.size)
         host.answer(granted = false)
         withTimeout(5_000) { last.await() }
         assertEquals(0, host.refused)

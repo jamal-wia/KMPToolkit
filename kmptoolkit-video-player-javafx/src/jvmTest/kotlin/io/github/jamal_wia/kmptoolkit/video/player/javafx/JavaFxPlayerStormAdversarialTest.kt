@@ -56,7 +56,7 @@ class JavaFxPlayerStormAdversarialTest {
     @Test
     fun `twelve players on twelve threads under prepare unload seek rate storms are all released and the FX thread drains`() {
         val players: List<VideoPlayer> = List(12) {
-            createVideoPlayer(JavaFxVideoEngine(readyTimeoutMs = 10_000L), VideoPlayerConfig(positionUpdateIntervalMs = 10L), Dispatchers.Default)
+            createVideoPlayer(realMediaEngine(readyTimeoutMs = 10_000L), VideoPlayerConfig(positionUpdateIntervalMs = 10L), Dispatchers.Default)
         }
         val deadline: Long = System.nanoTime() + 6_000_000_000L
         val drivers = players.mapIndexed { n, player -> thread(name = "storm-$n") { drive(player, Random(n * 31L), deadline) } }
@@ -82,7 +82,7 @@ class JavaFxPlayerStormAdversarialTest {
     @Test
     fun `thirty two threads asking whether the toolkit runs while twelve players play never see an exit or a slow answer`() {
         val players: List<VideoPlayer> = List(12) {
-            createVideoPlayer(JavaFxVideoEngine(readyTimeoutMs = 10_000L), VideoPlayerConfig(positionUpdateIntervalMs = 10L), Dispatchers.Default)
+            createVideoPlayer(realMediaEngine(readyTimeoutMs = 10_000L), VideoPlayerConfig(positionUpdateIntervalMs = 10L), Dispatchers.Default)
         }
         try {
             runBlocking { players.forEach { withTimeout(15_000L) { it.prepare(VideoSource.Asset(TestClip.AUDIO_ASSET)) } } }
@@ -112,10 +112,10 @@ class JavaFxPlayerStormAdversarialTest {
 
     @Test
     fun `a stall of the FX thread shorter than the silence bound never fails a load or a probe`() {
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         try {
             Platform.runLater { Thread.sleep(1_200L) }
-            runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
+            runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
             assertTrue(isJavaFxMediaAvailable())
             Platform.runLater { Thread.sleep(1_200L) }
             assertTrue(isJavaFxMediaAvailable(), "a 1.2 s stall was taken for an exit")
@@ -127,19 +127,19 @@ class JavaFxPlayerStormAdversarialTest {
 
     @Test
     fun `after a stall that was taken for an exit the next load works once the thread answers`() {
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         try {
             val stalled = CountDownLatch(1)
             Platform.runLater { Thread.sleep(2_600L); stalled.countDown() }
             val outcome: Result<Unit> =
-                runCatching { runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } } }
+                runCatching { runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } } }
             outcome.exceptionOrNull()?.let {
                 assertTrue(it is JavaFxVideoPlayerException.RuntimeUnavailable, "unexpected $it")
             }
             assertTrue(stalled.await(10L, TimeUnit.SECONDS))
             drainFxThread()
             engine.release()
-            runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
+            runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
             assertTrue(isJavaFxMediaAvailable(), "a recovered thread must count as running again")
         } finally {
             engine.release()
@@ -149,6 +149,7 @@ class JavaFxPlayerStormAdversarialTest {
 
     @Test
     fun `eight players alternating a video and an audio only source under the same storm end clean`() {
+        assumeRealVideo()
         // Real video players created and disposed at this rate can hit the OpenJFX macOS display link race
         // (see `docs/kmptoolkit-video-player-javafx/05-platform-notes.md`, section "Known issue: releasing a video player on macOS can crash the JVM"), so the scenario runs in a child JVM; a known CoreVideo
         // crash of the child is retried (up to 3 attempts), anything else fails.

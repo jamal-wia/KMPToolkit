@@ -292,7 +292,7 @@ class AvPlayerVideoEngineTest {
             // A non-routable address: the connection neither succeeds nor fails for far longer than
             // this test waits, so the load is certainly still suspended when it is cancelled. The
             // header also proves AVURLAsset accepts the header option (what reaches the server
-            // cannot be observed here).
+            // is outside this test).
             val loading: Job = launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     engine.load(

@@ -6,6 +6,17 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.jamal-wia:kmptoolkit-scheduler>
+final enum class io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback : kotlin/Enum<io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback> { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback|null[0]
+    enum entry Fail // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback.Fail|null[0]
+    enum entry Standard // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback.Standard|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback> // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback> // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback.values|values#static(){}[0]
+}
+
 final enum class io.github.jamal_wia.kmptoolkit.scheduler/InexactReason : kotlin/Enum<io.github.jamal_wia.kmptoolkit.scheduler/InexactReason> { // io.github.jamal_wia.kmptoolkit.scheduler/InexactReason|null[0]
     enum entry EXACT_ALARM_PERMISSION_MISSING // io.github.jamal_wia.kmptoolkit.scheduler/InexactReason.EXACT_ALARM_PERMISSION_MISSING|null[0]
     enum entry EXACT_ALARM_PERMISSION_REVOKED // io.github.jamal_wia.kmptoolkit.scheduler/InexactReason.EXACT_ALARM_PERMISSION_REVOKED|null[0]
@@ -21,6 +32,11 @@ abstract fun interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmSoundResolv
     abstract fun soundFor(kotlin/String): kotlin/String? // io.github.jamal_wia.kmptoolkit.scheduler/AlarmSoundResolver.soundFor|soundFor(kotlin.String){}[0]
 }
 
+abstract interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockEngine { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockEngine|null[0]
+    abstract suspend fun cancel(kotlin.collections/List<kotlin/String>) // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockEngine.cancel|cancel(kotlin.collections.List<kotlin.String>){}[0]
+    abstract suspend fun schedule(io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm): io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable? // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockEngine.schedule|schedule(io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm){}[0]
+}
+
 abstract interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmHandler { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmHandler|null[0]
     abstract val type // io.github.jamal_wia.kmptoolkit.scheduler/AlarmHandler.type|{}type[0]
         abstract fun <get-type>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmHandler.type.<get-type>|<get-type>(){}[0]
@@ -34,7 +50,86 @@ abstract interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduler { // 
     abstract suspend fun schedule(io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm): io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduler.schedule|schedule(io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm){}[0]
 }
 
+sealed interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable|null[0]
+    final class PlatformError : io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PlatformError|null[0]
+        constructor <init>(kotlin/String?) // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PlatformError.<init>|<init>(kotlin.String?){}[0]
+
+        final val message // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PlatformError.message|{}message[0]
+            final fun <get-message>(): kotlin/String? // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PlatformError.message.<get-message>|<get-message>(){}[0]
+
+        final fun component1(): kotlin/String? // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PlatformError.component1|component1(){}[0]
+        final fun copy(kotlin/String? = ...): io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PlatformError // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PlatformError.copy|copy(kotlin.String?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PlatformError.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PlatformError.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PlatformError.toString|toString(){}[0]
+    }
+
+    final object LimitReached : io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.LimitReached|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.LimitReached.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.LimitReached.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.LimitReached.toString|toString(){}[0]
+    }
+
+    final object NotConfigured : io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.NotConfigured|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.NotConfigured.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.NotConfigured.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.NotConfigured.toString|toString(){}[0]
+    }
+
+    final object PermissionDenied : io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PermissionDenied|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PermissionDenied.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PermissionDenied.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PermissionDenied.toString|toString(){}[0]
+    }
+
+    final object PermissionNotRequested : io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PermissionNotRequested|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PermissionNotRequested.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PermissionNotRequested.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.PermissionNotRequested.toString|toString(){}[0]
+    }
+
+    final object UnsupportedOsVersion : io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.UnsupportedOsVersion|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.UnsupportedOsVersion.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.UnsupportedOsVersion.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable.UnsupportedOsVersion.toString|toString(){}[0]
+    }
+}
+
+sealed interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery|null[0]
+    final class AlarmClock : io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.AlarmClock|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback = ...) // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.AlarmClock.<init>|<init>(io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockFallback){}[0]
+
+        final val whenUnavailable // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.AlarmClock.whenUnavailable|{}whenUnavailable[0]
+            final fun <get-whenUnavailable>(): io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.AlarmClock.whenUnavailable.<get-whenUnavailable>|<get-whenUnavailable>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.AlarmClock.component1|component1(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockFallback = ...): io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.AlarmClock // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.AlarmClock.copy|copy(io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockFallback){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.AlarmClock.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.AlarmClock.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.AlarmClock.toString|toString(){}[0]
+    }
+
+    final object Standard : io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.Standard|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.Standard.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.Standard.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery.Standard.toString|toString(){}[0]
+    }
+}
+
 sealed interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure|null[0]
+    final class AlarmClockNotAvailable : io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure.AlarmClockNotAvailable|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable) // io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure.AlarmClockNotAvailable.<init>|<init>(io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockUnavailable){}[0]
+
+        final val reason // io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure.AlarmClockNotAvailable.reason|{}reason[0]
+            final fun <get-reason>(): io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable // io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure.AlarmClockNotAvailable.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable // io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure.AlarmClockNotAvailable.component1|component1(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable = ...): io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure.AlarmClockNotAvailable // io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure.AlarmClockNotAvailable.copy|copy(io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockUnavailable){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure.AlarmClockNotAvailable.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure.AlarmClockNotAvailable.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure.AlarmClockNotAvailable.toString|toString(){}[0]
+    }
+
     final class PlatformError : io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure.PlatformError|null[0]
         constructor <init>(kotlin/String?) // io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure.PlatformError.<init>|<init>(kotlin.String?){}[0]
 
@@ -62,6 +157,10 @@ sealed interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure { // io.g
 }
 
 sealed interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult|null[0]
+    sealed interface Armed : io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Armed|null[0]
+
+    sealed interface StandardArmed : io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Armed // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.StandardArmed|null[0]
+
     final class Failed : io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Failed|null[0]
         constructor <init>(io.github.jamal_wia.kmptoolkit.scheduler/AlarmFailure) // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Failed.<init>|<init>(io.github.jamal_wia.kmptoolkit.scheduler.AlarmFailure){}[0]
 
@@ -75,7 +174,23 @@ sealed interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult { 
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Failed.toString|toString(){}[0]
     }
 
-    final class Inexact : io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Inexact|null[0]
+    final class FellBack : io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Armed { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.FellBack|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable, io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.StandardArmed) // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.FellBack.<init>|<init>(io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockUnavailable;io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduleResult.StandardArmed){}[0]
+
+        final val armed // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.FellBack.armed|{}armed[0]
+            final fun <get-armed>(): io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.StandardArmed // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.FellBack.armed.<get-armed>|<get-armed>(){}[0]
+        final val reason // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.FellBack.reason|{}reason[0]
+            final fun <get-reason>(): io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.FellBack.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.FellBack.component1|component1(){}[0]
+        final fun component2(): io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.StandardArmed // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.FellBack.component2|component2(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable = ..., io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.StandardArmed = ...): io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.FellBack // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.FellBack.copy|copy(io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockUnavailable;io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduleResult.StandardArmed){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.FellBack.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.FellBack.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.FellBack.toString|toString(){}[0]
+    }
+
+    final class Inexact : io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.StandardArmed { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Inexact|null[0]
         constructor <init>(io.github.jamal_wia.kmptoolkit.scheduler/InexactReason) // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Inexact.<init>|<init>(io.github.jamal_wia.kmptoolkit.scheduler.InexactReason){}[0]
 
         final val reason // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Inexact.reason|{}reason[0]
@@ -88,7 +203,13 @@ sealed interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult { 
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Inexact.toString|toString(){}[0]
     }
 
-    final object Exact : io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Exact|null[0]
+    final object AlarmClock : io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Armed { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.AlarmClock|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.AlarmClock.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.AlarmClock.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.AlarmClock.toString|toString(){}[0]
+    }
+
+    final object Exact : io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.StandardArmed { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Exact|null[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Exact.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Exact.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduleResult.Exact.toString|toString(){}[0]
@@ -141,8 +262,10 @@ final class io.github.jamal_wia.kmptoolkit.scheduler/AlarmSchedulerConfig { // i
 }
 
 final class io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm { // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm|null[0]
-    constructor <init>(kotlin/String, kotlin/String, kotlin/Long, io.github.jamal_wia.kmptoolkit.scheduler/AlarmNotification, kotlin.collections/Map<kotlin/String, kotlin/String> = ...) // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.<init>|<init>(kotlin.String;kotlin.String;kotlin.Long;io.github.jamal_wia.kmptoolkit.scheduler.AlarmNotification;kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/Long, io.github.jamal_wia.kmptoolkit.scheduler/AlarmNotification, kotlin.collections/Map<kotlin/String, kotlin/String> = ..., io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery = ...) // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.<init>|<init>(kotlin.String;kotlin.String;kotlin.Long;io.github.jamal_wia.kmptoolkit.scheduler.AlarmNotification;kotlin.collections.Map<kotlin.String,kotlin.String>;io.github.jamal_wia.kmptoolkit.scheduler.AlarmDelivery){}[0]
 
+    final val delivery // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.delivery|{}delivery[0]
+        final fun <get-delivery>(): io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.delivery.<get-delivery>|<get-delivery>(){}[0]
     final val fireAtEpochMillis // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.fireAtEpochMillis|{}fireAtEpochMillis[0]
         final fun <get-fireAtEpochMillis>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.fireAtEpochMillis.<get-fireAtEpochMillis>|<get-fireAtEpochMillis>(){}[0]
     final val id // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.id|{}id[0]
@@ -159,11 +282,13 @@ final class io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm { // io.gith
     final fun component3(): kotlin/Long // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.component3|component3(){}[0]
     final fun component4(): io.github.jamal_wia.kmptoolkit.scheduler/AlarmNotification // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.component4|component4(){}[0]
     final fun component5(): kotlin.collections/Map<kotlin/String, kotlin/String> // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.component5|component5(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/Long = ..., io.github.jamal_wia.kmptoolkit.scheduler/AlarmNotification = ..., kotlin.collections/Map<kotlin/String, kotlin/String> = ...): io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.copy|copy(kotlin.String;kotlin.String;kotlin.Long;io.github.jamal_wia.kmptoolkit.scheduler.AlarmNotification;kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
+    final fun component6(): io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.component6|component6(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/Long = ..., io.github.jamal_wia.kmptoolkit.scheduler/AlarmNotification = ..., kotlin.collections/Map<kotlin/String, kotlin/String> = ..., io.github.jamal_wia.kmptoolkit.scheduler/AlarmDelivery = ...): io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.copy|copy(kotlin.String;kotlin.String;kotlin.Long;io.github.jamal_wia.kmptoolkit.scheduler.AlarmNotification;kotlin.collections.Map<kotlin.String,kotlin.String>;io.github.jamal_wia.kmptoolkit.scheduler.AlarmDelivery){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm.toString|toString(){}[0]
 }
 
 final fun (kotlin.collections/Collection<io.github.jamal_wia.kmptoolkit.scheduler/AlarmHandler>).io.github.jamal_wia.kmptoolkit.scheduler/handlerFor(kotlin/String): io.github.jamal_wia.kmptoolkit.scheduler/AlarmHandler? // io.github.jamal_wia.kmptoolkit.scheduler/handlerFor|handlerFor@kotlin.collections.Collection<io.github.jamal_wia.kmptoolkit.scheduler.AlarmHandler>(kotlin.String){}[0]
-final fun io.github.jamal_wia.kmptoolkit.scheduler/createAlarmScheduler(io.github.jamal_wia.kmptoolkit.scheduler/AlarmSoundResolver = ..., io.github.jamal_wia.kmptoolkit.scheduler/AlarmSchedulerConfig = ...): io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduler // io.github.jamal_wia.kmptoolkit.scheduler/createAlarmScheduler|createAlarmScheduler(io.github.jamal_wia.kmptoolkit.scheduler.AlarmSoundResolver;io.github.jamal_wia.kmptoolkit.scheduler.AlarmSchedulerConfig){}[0]
+final fun io.github.jamal_wia.kmptoolkit.scheduler/createAlarmScheduler(io.github.jamal_wia.kmptoolkit.scheduler/AlarmSoundResolver = ..., io.github.jamal_wia.kmptoolkit.scheduler/AlarmSchedulerConfig = ..., io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockEngine? = ...): io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduler // io.github.jamal_wia.kmptoolkit.scheduler/createAlarmScheduler|createAlarmScheduler(io.github.jamal_wia.kmptoolkit.scheduler.AlarmSoundResolver;io.github.jamal_wia.kmptoolkit.scheduler.AlarmSchedulerConfig;io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockEngine?){}[0]
+final suspend fun io.github.jamal_wia.kmptoolkit.scheduler/replacePendingNotification(kotlin/String, kotlin.coroutines/SuspendFunction0<io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable?>): io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable? // io.github.jamal_wia.kmptoolkit.scheduler/replacePendingNotification|replacePendingNotification(kotlin.String;kotlin.coroutines.SuspendFunction0<io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockUnavailable?>){}[0]

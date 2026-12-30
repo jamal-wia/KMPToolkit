@@ -121,8 +121,8 @@ class DownloaderEngineUnitDownloadTest {
             engine.ensureAvailable(badUnit)
         }
 
-        assertTrue(thrown.error is DownloadError.Unknown)
         assertFalse(thrown.error is DownloadError.Corrupted)
+        assertTrue(thrown.error is DownloadError.Unknown)
         assertFalse(storage.isResourceAvailable(badUnit), "the unit must not have been committed")
         assertFalse(downloader.enqueueCalled, "an integrity-style retry would start a new transfer")
     }

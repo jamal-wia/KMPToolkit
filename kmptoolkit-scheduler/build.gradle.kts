@@ -26,10 +26,18 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // The only dependency: the Android receiver bridges a broadcast to a suspend handler,
+            // The only common dependency: the Android receiver bridges a broadcast to a suspend handler,
             // and the iOS scheduler awaits UNUserNotificationCenter's completion handlers. Neither
             // is expressible without coroutines, and the public API is suspend regardless.
             implementation(libs.kotlinx.coroutines.core)
+        }
+        androidMain.dependencies {
+            // api: @ToolkitInternalApi marks the hook kmptoolkit-scheduler-ringing drops a cancelled delivery through.
+            api(project(":kmptoolkit-core"))
+        }
+        iosMain.dependencies {
+            // api: @ToolkitInternalApi marks the hook kmptoolkit-scheduler-ringing replaces a notification through.
+            api(project(":kmptoolkit-core"))
         }
         commonTest.dependencies {
             // Test scope only (never in the published POM): the fidelity differential runs the real

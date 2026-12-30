@@ -1,18 +1,26 @@
 package io.github.jamal_wia.kmptoolkit.permission
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
+import android.location.LocationManager
 import android.net.Uri
+import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.location.LocationManagerCompat
 import io.github.jamal_wia.kmptoolkit.activity.ActivityAccess
 import io.github.jamal_wia.kmptoolkit.activity.ActivitySubscription
 import io.github.jamal_wia.kmptoolkit.activity.SystemScreenKind
@@ -64,6 +72,9 @@ private val MIRRORABLE_ENTRIES: List<Permission> = CommonPermission.entries + li
     AndroidPermission.BodySensorsBackground,
 )
 
+/** How every Health Connect permission's name starts. */
+private const val HEALTH_PERMISSION_PREFIX: String = "android.permission.health."
+
 /** The value written under a [rationaleSeenKey]. Its presence is the flag; the text is for a human reading a dump. */
 private const val FLAG_SET: String = "true"
 
@@ -109,10 +120,11 @@ private const val LEGACY_ASKED: String = "true"
  *   `SystemScreenLauncher.SeparateTask` or its own launcher — see `kmptoolkit-activity`.
  *
  * Every screen the controller opens — a special access's page, a page from
- * [PermissionController.openSettings] — reaches [systemScreenLauncher] as exactly one
- * [SystemScreenRequest] whose `kind` is a [PermissionScreen] naming the permission, with one or more
- * candidate intents, most specific first, without launch flags. A launcher that returns `false` or
- * throws is logged, and the call reports nothing opened.
+ * [PermissionController.openSettings] or [PermissionController.openServiceSettings] — reaches
+ * [systemScreenLauncher] as exactly one [SystemScreenRequest], with one or more candidate intents,
+ * most specific first, without launch flags. Its `kind` is a [PermissionScreen] naming the
+ * permission, or for a device service a [ServiceSettingsScreen] naming the service. A launcher that
+ * returns `false` or throws is logged, and the call reports nothing opened.
  *
  * The controller declares no permission of its own; every permission it can request must be in
  * **your** `AndroidManifest.xml`, or it reads [PermissionStatus.Unavailable] and a request shows
@@ -179,6 +191,76 @@ public data class PermissionScreen(
     /** The permission whose Settings screen this is. */
     public val permission: Permission,
 ) : SystemScreenKind
+
+/**
+ * The screen that turns [service] on, as the `kind` of the [SystemScreenRequest] that
+ * [PermissionController.openServiceSettings] hands the `SystemScreenLauncher`.
+ *
+ * For [DeviceService.Location] the candidate is the location settings screen. For
+ * [DeviceService.Bluetooth] the candidates are the in-place "turn on Bluetooth" prompt
+ * (`BluetoothAdapter.ACTION_REQUEST_ENABLE`) and then the Bluetooth settings screen. For
+ * [DeviceService.Nfc] they are the in-place NFC panel (`Settings.Panel.ACTION_NFC`, Android 10+) and then
+ * the NFC settings screen.
+ */
+public data class ServiceSettingsScreen(
+    /** The device service this screen turns on. */
+    public val service: DeviceService,
+) : SystemScreenKind
+
+/** A radio's switch (Bluetooth, NFC), as far as [AndroidPermissionController.availability] reads it. */
+internal enum class RadioState { On, Off }
+
+/** A notification channel as [AndroidPermissionController.availability] reads it. */
+internal enum class ChannelState {
+    /** No channel with that id: nothing the user switched off. */
+    Missing,
+    On,
+
+    /** The channel is switched off. */
+    Off,
+
+    /** The channel's group is switched off (Android 9+), whatever the channel's own switch says. */
+    GroupOff,
+}
+
+/** The radio's state, or `null` when the device has no Bluetooth adapter. */
+@SuppressLint("MissingPermission") // BLUETOOTH below API 31 is the app's to declare; a refusal is caught.
+private fun Context.bluetoothState(): RadioState? {
+    val adapter: BluetoothAdapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        ?: return null
+    return if (adapter.isEnabled) RadioState.On else RadioState.Off
+}
+
+/** The NFC switch, or `null` when the device has no NFC adapter. Needs no permission. */
+private fun Context.nfcState(): RadioState? {
+    val adapter: NfcAdapter = NfcAdapter.getDefaultAdapter(this) ?: return null
+    return if (adapter.isEnabled) RadioState.On else RadioState.Off
+}
+
+/**
+ * The app's channel [channelId]; needs no permission. [ChannelState.On] below Android 8, which has no
+ * channels. The "muted" rule is the one `kmptoolkit-notification` posts by (`Notifier.android.kt`,
+ * `isBlocked`), repeated here because that module depends on this one and not the other way round.
+ */
+private fun Context.channelState(channelId: String): ChannelState {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return ChannelState.On
+    val manager: NotificationManager =
+        getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return ChannelState.On
+    val channel: NotificationChannel = manager.getNotificationChannel(channelId) ?: return ChannelState.Missing
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val groupId: String? = channel.group
+        if (groupId != null && manager.getNotificationChannelGroup(groupId)?.isBlocked == true) {
+            return ChannelState.GroupOff
+        }
+    }
+    return if (channel.importance == NotificationManager.IMPORTANCE_NONE) ChannelState.Off else ChannelState.On
+}
+
+/** `true` when there is no location manager to ask: nothing then says the service is off. */
+private fun Context.isLocationServiceEnabled(): Boolean {
+    val manager: LocationManager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return true
+    return LocationManagerCompat.isLocationEnabled(manager)
+}
 
 /**
  * The permissions this app's manifest declares, or `null` when they cannot be read — in which case
@@ -340,6 +422,16 @@ internal class AndroidPermissionController(
      * own launch is attempted; see [staleDialog].
      */
     private val staleDialogTimeout: Duration = STALE_DIALOG_TIMEOUT,
+    /** Whether the device has a `PackageManager.FEATURE_*`. May throw. */
+    private val hasSystemFeature: (String) -> Boolean = { feature -> context.packageManager.hasSystemFeature(feature) },
+    /** Whether location services are on. May throw. */
+    private val locationEnabled: () -> Boolean = { context.isLocationServiceEnabled() },
+    /** The Bluetooth radio's state, `null` with no adapter. May throw. */
+    private val bluetoothState: () -> RadioState? = { context.bluetoothState() },
+    /** The NFC switch, `null` with no adapter. May throw. */
+    private val nfcState: () -> RadioState? = { context.nfcState() },
+    /** The app's notification channel by id. May throw. */
+    private val channelState: (String) -> ChannelState = { channelId -> context.channelState(channelId) },
 ) : PermissionController {
 
     /**
@@ -374,6 +466,9 @@ internal class AndroidPermissionController(
      * host is done with it, so no request launches while it is up. Guarded like [staleDialog].
      */
     private var staleDialogGaveUp: Boolean = false
+
+    /** Channel ids already reported as missing, so a status read on every resume warns once. */
+    private val reportedMissingChannels: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
 
     /** Permissions already reported as undeclared, so a status observed on every resume warns once. */
     private val reportedUndeclared: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
@@ -506,15 +601,8 @@ internal class AndroidPermissionController(
     override fun openSettings(permission: Permission): Boolean {
         val source: Permission = permission.statusSource()
         val candidates: List<Intent> = when {
-            source == CommonPermission.Notifications -> buildList {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    add(
-                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-                    )
-                }
-                add(appDetails())
-            }
+            permission is CommonPermission.NotificationChannel -> channelSettings(permission.channelId)
+            source == CommonPermission.Notifications -> notificationSettings()
 
             source is AndroidPermission.SpecialAccess -> specialAccesses.candidates(source)
             source is AndroidPermission.Role -> listOf(resultGrants.defaultAppsSettings(), appDetails())
@@ -527,6 +615,203 @@ internal class AndroidPermissionController(
             return false
         }
         return openScreen(SystemScreenRequest(candidates, context, PermissionScreen(permission)), permission)
+    }
+
+    /** The app's notification page, which has the switches of the app and of its channel groups. */
+    private fun notificationSettings(): List<Intent> = buildList {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            add(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+            )
+        }
+        add(appDetails())
+    }
+
+    /**
+     * The channel's own page when the channel is what is switched off and the app may post at all.
+     * Otherwise the app's notification page: a missing grant is changed there, and a group has no page of
+     * its own.
+     */
+    private fun channelSettings(channelId: String): List<Intent> {
+        if (sdkInt < Build.VERSION_CODES.O || !canPostNotifications() || readChannel(channelId) != ChannelState.Off) {
+            return notificationSettings()
+        }
+        val channelPage: Intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+        return listOf(channelPage) + notificationSettings()
+    }
+
+    /** Whether the notification grant is usable; writes nothing. */
+    private fun canPostNotifications(): Boolean =
+        notificationsEnabled() &&
+            (sdkInt < Build.VERSION_CODES.TIRAMISU || isGranted(Manifest.permission.POST_NOTIFICATIONS))
+
+    /** Read as on when the read throws; a missing channel is logged once. Android 8+ only. */
+    private fun readChannel(channelId: String): ChannelState {
+        if (sdkInt < Build.VERSION_CODES.O) return ChannelState.On
+        val state: ChannelState =
+            platformRead("notification channel $channelId", ChannelState.On) { channelState(channelId) }
+        if (state == ChannelState.Missing && reportedMissingChannels.markReported(channelId)) {
+            logger.w { "Notification channel '$channelId' does not exist yet; it reads as available" }
+        }
+        return state
+    }
+
+    private fun channelAvailability(channelId: String): PermissionAvailability = when (readChannel(channelId)) {
+        ChannelState.On, ChannelState.Missing -> PermissionAvailability.Available
+        ChannelState.Off -> PermissionAvailability.NotificationChannelDisabled(groupBlocked = false)
+        ChannelState.GroupOff -> PermissionAvailability.NotificationChannelDisabled(groupBlocked = true)
+    }
+
+    private fun nfc(): PermissionAvailability {
+        if (lacks(PackageManager.FEATURE_NFC)) return PermissionAvailability.HardwareAbsent
+        // Read as on when the read throws; `null` from a read that worked means there is no adapter.
+        return when (platformRead<RadioState?>("NFC switch", RadioState.On) { nfcState() }) {
+            null -> PermissionAvailability.HardwareAbsent
+            RadioState.Off -> PermissionAvailability.ServiceDisabled(DeviceService.Nfc, canOpenSettings = true)
+            RadioState.On -> PermissionAvailability.Available
+        }
+    }
+
+    override suspend fun availability(permission: Permission): PermissionAvailability = when (permission) {
+        is CommonPermission.NotificationChannel -> channelAvailability(permission.channelId)
+        CommonPermission.Nfc -> nfc()
+
+        CommonPermission.Location, CommonPermission.LocationBackground ->
+            if (lacks(PackageManager.FEATURE_LOCATION)) PermissionAvailability.HardwareAbsent else locationService()
+
+        CommonPermission.Camera -> hardware(PackageManager.FEATURE_CAMERA_ANY)
+        CommonPermission.Microphone -> hardware(PackageManager.FEATURE_MICROPHONE)
+        CommonPermission.BluetoothConnect -> bluetooth(PackageManager.FEATURE_BLUETOOTH)
+        CommonPermission.BluetoothAdvertise -> bluetooth(PackageManager.FEATURE_BLUETOOTH_LE)
+        CommonPermission.BluetoothScan -> {
+            val radio: PermissionAvailability = bluetooth(PackageManager.FEATURE_BLUETOOTH)
+            // Below API 31 a scan delivers nothing while location services are off.
+            if (radio == PermissionAvailability.Available && sdkInt < Build.VERSION_CODES.S) locationService() else radio
+        }
+
+        // Below API 33 it is location, and from API 28 a Wi-Fi scan returns nothing with the service off.
+        AndroidPermission.NearbyWifiDevices ->
+            if (sdkInt in Build.VERSION_CODES.P..Build.VERSION_CODES.S_V2) {
+                locationService()
+            } else {
+                PermissionAvailability.Available
+            }
+
+        else -> PermissionAvailability.Available
+    }
+
+    /** `false` when the lookup throws: nothing then says the hardware is missing. */
+    private fun lacks(feature: String): Boolean =
+        !platformRead("system feature $feature", true) { hasSystemFeature(feature) }
+
+    private fun hardware(feature: String): PermissionAvailability =
+        if (lacks(feature)) PermissionAvailability.HardwareAbsent else PermissionAvailability.Available
+
+    private fun locationService(): PermissionAvailability =
+        if (platformRead("location service switch", true) { locationEnabled() }) {
+            PermissionAvailability.Available
+        } else {
+            PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
+        }
+
+    private fun bluetooth(feature: String): PermissionAvailability {
+        if (lacks(feature)) return PermissionAvailability.HardwareAbsent
+        // Read as on when the read throws; `null` from a read that worked means there is no adapter.
+        return when (platformRead<RadioState?>("Bluetooth switch", RadioState.On) { bluetoothState() }) {
+            null -> PermissionAvailability.HardwareAbsent
+            RadioState.Off -> PermissionAvailability.ServiceDisabled(DeviceService.Bluetooth, canOpenSettings = true)
+            RadioState.On -> PermissionAvailability.Available
+        }
+    }
+
+    /**
+     * A role and a runtime dialog show over the app; a special access and a device admin take the user
+     * to a screen, and so do the runtime permissions Android answers in Settings ([opensScreen]).
+     * [RequestSurface.None] where the system refuses without showing anything: a background permission
+     * without its foreground one, and notifications for an app targeting below API 33.
+     */
+    override fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface {
+        if (!status.mayShowDialog()) return RequestSurface.None
+        return when (val source: Permission = permission.statusSource()) {
+            is AndroidPermission.SpecialAccess, is AndroidPermission.DeviceAdmin -> RequestSurface.SystemScreen
+            is AndroidPermission.Role -> RequestSurface.SystemDialog
+            else -> runtimeSurface(source)
+        }
+    }
+
+    /**
+     * A runtime permission asked in a dialog over the app. "Ask every time" in system settings reads
+     * like a permanent denial (no grant, no rationale, a remembered refusal), so only asking tells them
+     * apart; a permanent one is answered at once with nothing on screen.
+     */
+    override fun mayPromptWhenPermanentlyDenied(permission: Permission): Boolean =
+        runtimeSurface(permission.statusSource()) == RequestSurface.SystemDialog
+
+    private fun runtimeSurface(source: Permission): RequestSurface {
+        val dialog: RuntimeRule.Dialog = ruleOf(source) as? RuntimeRule.Dialog ?: return RequestSurface.None
+        val strings: List<String> = dialog.androidPermissions
+        // Such an app cannot ask for notifications: the system shows its own prompt, on its own terms.
+        if (Manifest.permission.POST_NOTIFICATIONS in strings && targetSdk < Build.VERSION_CODES.TIRAMISU) {
+            return RequestSurface.None
+        }
+        val foreground: Permission? = foregroundOf(source) ?: rawForegroundOf(strings)
+        return when {
+            foreground != null && !isHeld(foreground) -> RequestSurface.None
+            opensScreen(strings) -> RequestSurface.SystemScreen
+            else -> RequestSurface.SystemDialog
+        }
+    }
+
+    /**
+     * Whether Android answers a request for [strings] on a Settings screen: any Health Connect
+     * permission from API 36; background location from API 30 and background body sensors from
+     * API 33, for an app targeting API 30 or higher (an older one gets a dialog linking to Settings).
+     */
+    private fun opensScreen(strings: List<String>): Boolean {
+        if (sdkInt >= Build.VERSION_CODES.BAKLAVA && strings.any { it.startsWith(HEALTH_PERMISSION_PREFIX) }) return true
+        if (targetSdk < Build.VERSION_CODES.R) return false
+        return (sdkInt >= Build.VERSION_CODES.R && Manifest.permission.ACCESS_BACKGROUND_LOCATION in strings) ||
+            (sdkInt >= Build.VERSION_CODES.TIRAMISU && Manifest.permission.BODY_SENSORS_BACKGROUND in strings)
+    }
+
+    /**
+     * The foreground entry of a background permission asked by its raw name, where the system rejects
+     * it without any UI unless that one is granted. A raw health permission has no single foreground
+     * entry: any health read permission serves.
+     */
+    private fun rawForegroundOf(strings: List<String>): Permission? = when {
+        sdkInt >= Build.VERSION_CODES.R && Manifest.permission.ACCESS_BACKGROUND_LOCATION in strings ->
+            CommonPermission.Location
+
+        sdkInt in Build.VERSION_CODES.TIRAMISU..Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+            Manifest.permission.BODY_SENSORS_BACKGROUND in strings -> AndroidPermission.BodySensors
+
+        else -> null
+    }
+
+    /** Whether the grants of [permission], a runtime entry, make it usable right now; writes nothing. */
+    private fun isHeld(permission: Permission): Boolean {
+        val dialog: RuntimeRule.Dialog = ruleOf(permission.statusSource()) as? RuntimeRule.Dialog ?: return true
+        return dialog.grantOf(declaredQuietly(dialog.androidPermissions).associateWith(::isGranted)) != Grant.None
+    }
+
+    override fun openServiceSettings(service: DeviceService): Boolean {
+        val candidates: List<Intent> = when (service) {
+            DeviceService.Location -> listOf(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            DeviceService.Bluetooth -> listOf(
+                Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
+            )
+
+            DeviceService.Nfc -> buildList {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(Intent(Settings.Panel.ACTION_NFC))
+                add(Intent(Settings.ACTION_NFC_SETTINGS))
+            }
+        }
+        return openScreen(SystemScreenRequest(candidates, context, ServiceSettingsScreen(service)), service)
     }
 
     // --- requests -------------------------------------------------------------------------------
@@ -566,7 +851,7 @@ internal class AndroidPermissionController(
     }
 
     /**
-     * Shows one system dialog for every runtime permission in [permissions] that can still prompt, and
+     * Shows one system dialog for every runtime permission in [permissions] that may still prompt, and
      * returns the status each of those sources reached, keyed by status source; the others are left to
      * [requestOne].
      *
@@ -578,19 +863,22 @@ internal class AndroidPermissionController(
         waits: CallWaits,
     ): Map<Permission, PermissionStatus> {
         val dialogs: MutableMap<Permission, List<String>> = linkedMapOf()
+        val before: MutableMap<Permission, PermissionStatus> = mutableMapOf()
         for (permission in permissions) {
             val source: Permission = permission.statusSource()
             if (foregroundOf(source) != null || source in dialogs) continue
             val dialog: RuntimeRule.Dialog = ruleOf(source) as? RuntimeRule.Dialog ?: continue
-            if (!runtimeStatus(source).mayShowDialog() || source.isScanWithoutDisavowal()) continue
+            val status: PermissionStatus = runtimeStatus(source)
+            if (!status.mayAskRuntime() || source.isScanWithoutDisavowal()) continue
+            before[source] = status
             dialogs[source] = declared(source, dialog.androidPermissions)
         }
         if (dialogs.size < 2) return emptyMap()
 
         val answers: Map<String, Boolean> = launchDialog(dialogs.values.flatten().distinct(), waits)
-            ?: return dialogs.mapValues { (source, _) -> runtimeStatus(source) }
+            ?: return dialogs.mapValues { (source, strings) -> undecided(source, before.getValue(source), strings) }
         return dialogs.mapValues { (source, strings) ->
-            settle(source, strings, answers.filterKeys { it in strings }, waits)
+            settle(source, before.getValue(source), strings, answers.filterKeys { it in strings }, waits)
                 .also { announceResolved(source) }
         }
     }
@@ -602,7 +890,7 @@ internal class AndroidPermissionController(
         waits: CallWaits,
     ): PermissionStatus {
         val current: PermissionStatus = runtimeStatus(permission)
-        if (!current.mayShowDialog()) {
+        if (!current.mayAskRuntime()) {
             logger.d {
                 val entry: String = if (requested == permission) "$permission" else "$requested (as $permission)"
                 "Not showing a dialog for $entry: already $current"
@@ -620,24 +908,31 @@ internal class AndroidPermissionController(
         val dialog: RuntimeRule.Dialog = ruleOf(permission) as? RuntimeRule.Dialog ?: return current
         val strings: List<String> = declared(permission, dialog.androidPermissions)
         val answers: Map<String, Boolean> = launchDialog(strings, waits) ?: return current
-        return settle(permission, strings, answers, waits)
+        return settle(permission, current, strings, answers, waits)
     }
 
     /**
-     * Records and reports the outcome of a dialog that showed [strings] for [permission].
+     * Records and reports the outcome of a dialog that showed [strings] for [permission], which read
+     * [before] when it was launched.
+     *
+     * A refusal of a permission already [PermissionStatus.PermanentlyDenied] records nothing: the system
+     * may have answered at once without showing anything, and the refusal that made it permanent is
+     * already stored. A dialog the user did see and refuse shows in the rationale, which the status read
+     * records.
      *
      * [waits] carries the call's "already waited for an activity" mark: a batch of refused permissions
      * in a backgrounded app waits once, not once per permission.
      */
     private suspend fun settle(
         permission: Permission,
+        before: PermissionStatus,
         strings: List<String>,
         answers: Map<String, Boolean>,
         waits: CallWaits,
     ): PermissionStatus {
         // The platform answers an interrupted request with no entries: nothing was decided, so nothing
         // is recorded, and the status is whatever it was.
-        if (answers.isEmpty()) return runtimeStatus(permission)
+        if (answers.isEmpty()) return undecided(permission, before, strings)
         val dialog: RuntimeRule.Dialog = ruleOf(permission) as RuntimeRule.Dialog
         return when (dialog.grantOf(answers)) {
             Grant.Full -> {
@@ -650,7 +945,10 @@ internal class AndroidPermissionController(
                 PermissionStatus.Limited
             }
 
-            Grant.None -> {
+            Grant.None -> if (before == PermissionStatus.PermanentlyDenied) {
+                awaitRationaleOnce(strings, waits)
+                undecided(permission, before, strings)
+            } else {
                 // Recorded only now, after the dialog actually resolved. Recording it before launching
                 // would turn a dialog that never appeared into a permanent denial the user never made.
                 markAsked(permission)
@@ -658,10 +956,25 @@ internal class AndroidPermissionController(
                 // The answer arrives just before the activity is resumed again, and a continuation that
                 // runs in that gap finds no activity to ask for the rationale. Waiting for the resume
                 // turns "cannot tell" back into an answer in all but a backgrounded app.
-                if (rationaleFor(strings) == null && waits.rationale.compareAndSet(expect = false, update = true)) awaitActivity()
+                awaitRationaleOnce(strings, waits)
                 runtimeStatus(permission)
             }
         }
+    }
+
+    /**
+     * The status after a request that recorded nothing. From `PermanentlyDenied` with no activity to read
+     * the rationale from it stays [before]: nothing was learned, so not the "cannot tell" refusal.
+     */
+    private suspend fun undecided(permission: Permission, before: PermissionStatus, strings: List<String>): PermissionStatus =
+        if (before == PermissionStatus.PermanentlyDenied && rationaleFor(strings) == null) {
+            before
+        } else {
+            runtimeStatus(permission)
+        }
+
+    private suspend fun awaitRationaleOnce(strings: List<String>, waits: CallWaits) {
+        if (rationaleFor(strings) == null && waits.rationale.compareAndSet(expect = false, update = true)) awaitActivity()
     }
 
     /**
@@ -801,14 +1114,15 @@ internal class AndroidPermissionController(
     /** Wraps an [ActivitySubscription] so a cell compares it by identity, whatever the consumer's `equals` does. */
     private class ListenerHandle(val subscription: ActivitySubscription)
 
-    private fun openScreen(request: SystemScreenRequest, permission: Permission): Boolean {
+    /** [what] the screen is for, a permission or a device service, is only for the log. */
+    private fun openScreen(request: SystemScreenRequest, what: Any): Boolean {
         val opened: Boolean = try {
             launchScreen(request)
         } catch (cause: Exception) {
-            logger.w(cause) { "The system screen launcher threw while opening settings for $permission" }
+            logger.w(cause) { "The system screen launcher threw while opening settings for $what" }
             return false
         }
-        if (!opened) logger.w { "Could not open settings for $permission" }
+        if (!opened) logger.w { "Could not open settings for $what" }
         return opened
     }
 
@@ -948,6 +1262,14 @@ internal class AndroidPermissionController(
     private fun PermissionStatus.mayShowDialog(): Boolean =
         this is PermissionStatus.NotDetermined || this is PermissionStatus.Denied || this is PermissionStatus.Limited
 
+    /**
+     * Whether a runtime request from this status is worth launching: also from `PermanentlyDenied`,
+     * which "Ask every time" reads as. Only for the status of a [RuntimeRule.Dialog]; the notification
+     * switch reads `PermanentlyDenied` too and has no dialog to launch.
+     */
+    private fun PermissionStatus.mayAskRuntime(): Boolean =
+        mayShowDialog() || this is PermissionStatus.PermanentlyDenied
+
     /** The strings of [androidPermissions] the manifest declares, without reporting; all of them when it cannot be read. */
     private fun declaredQuietly(androidPermissions: List<String>): List<String> {
         val declared: Set<String> = declaredPermissions() ?: return androidPermissions
@@ -974,7 +1296,13 @@ internal class AndroidPermissionController(
 
             // Nothing to ask, nothing to remember: the app holds it or cannot get it from any prompt.
             is RuntimeRule.StatusOnly ->
-                if (isGranted(rule.androidPermission)) PermissionStatus.Granted else PermissionStatus.Unavailable
+                if (isGranted(rule.androidPermission)) {
+                    PermissionStatus.Granted
+                } else {
+                    // NFC is the manifest's to declare: say so once.
+                    if (permission == CommonPermission.Nfc) declared(permission, listOf(rule.androidPermission))
+                    PermissionStatus.Unavailable
+                }
 
             is RuntimeRule.Dialog -> dialogStatus(permission, rule)
         }

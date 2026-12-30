@@ -54,10 +54,30 @@ internal class ScriptedBackend(
         return ScriptedNativeSource(uri)
     }
 
+    /**
+     * The first [failingPlayers] players fail with [failingCause] (through the player) [FAILURE_DELAY_MS] after they are
+     * created, before they are ready, as a decoder that gives no picture does; the ones after them play. Set before the load.
+     */
+    var failingPlayers: Int by stateCell(0)
+
+    /**
+     * When not null, only a player whose source uri contains this text can be one of the [failingPlayers]; a load of another source
+     * always plays, whatever the count (a newer load of another file replaces a retrying one with no flag to flip in between).
+     */
+    var failingUriContains: String? by stateCell(null)
+
+    /** What the failing players report. */
+    var failingCause: Throwable by stateCell(IllegalStateException("scripted transient load failure"))
+
     override fun create(source: NativeSource): NativePlayer {
         check(source is ScriptedNativeSource) { "A scripted backend builds players only of its own sources, was $source" }
-        val player = ScriptedNativePlayer(host, clip, script.copy())
+        val playerScript: StatusScript = script.copy()
+        val failsHere: Boolean = failingUriContains?.let { source.uri.contains(it) } ?: true
+        if (failsHere && created.size < failingPlayers) playerScript.failAt(FAILURE_DELAY_MS, failingCause, FailureVia.PLAYER)
+        val player = ScriptedNativePlayer(host, clip, playerScript)
         created += player
         return player
     }
 }
+
+private const val FAILURE_DELAY_MS: Double = 5.0

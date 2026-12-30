@@ -1,7 +1,11 @@
 package io.github.jamal_wia.kmptoolkit.video.player.vlcj
 
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
+import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
+import java.nio.file.Files
 import java.io.FileNotFoundException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,12 +24,14 @@ class VlcResolverContractR5AdversarialTest {
     @Test
     fun `an unreadable file fails with FileNotFoundException and a readable one does not`() {
         val file: File = File.createTempFile("kmptoolkit-unreadable", ".mp4").also { it.deleteOnExit() }
-        // path-hygiene-ignore: PH2 guarded: the next line assumes the file is no longer readable, so a host without POSIX modes (Windows) skips the test
-        file.setReadable(false)
-        Assume.assumeFalse("the file is still readable here (root, or a platform without POSIX modes)", file.canRead())
-        assertFailsWith<FileNotFoundException> { VlcMediaResolver.resolve(VideoSource.File(file.absolutePath), loader) }
-        // path-hygiene-ignore: PH2 guarded: only reached after the assumption above held, so the POSIX modes were honoured; this restores the read bit
-        file.setReadable(true)
+        val restore: AutoCloseable = TestFs.makeUnreadable(file)
+        restore.use {
+            // A POSIX super-user reads everything; a Windows deny entry binds administrators too.
+            if (TestHost.pathSyntax == PathSyntax.POSIX) {
+                Assume.assumeFalse("the file is still readable here (root)", Files.isReadable(file.toPath()))
+            }
+            assertFailsWith<FileNotFoundException> { VlcMediaResolver.resolve(VideoSource.File(file.absolutePath), loader) }
+        }
         assertEquals(file.absolutePath, VlcMediaResolver.resolve(VideoSource.File(file.absolutePath), loader).mrl)
     }
 

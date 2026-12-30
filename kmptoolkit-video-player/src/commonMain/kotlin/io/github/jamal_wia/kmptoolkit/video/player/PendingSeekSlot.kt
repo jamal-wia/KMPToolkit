@@ -27,6 +27,9 @@ internal class PendingSeekSlot {
     val targetMs: Long?
         get() = latest.value?.targetMs
 
+    /** Whether [token] is still the latest seek, not completed and not replaced. */
+    fun isLatest(token: Token): Boolean = latest.value === token
+
     /** Makes [targetMs] the pending seek, replacing whatever was pending. */
     fun begin(targetMs: Long): Token = Token(targetMs).also { token -> latest.value = token }
 

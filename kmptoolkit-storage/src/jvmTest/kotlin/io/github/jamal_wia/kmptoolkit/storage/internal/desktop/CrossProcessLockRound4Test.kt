@@ -5,7 +5,6 @@ import io.github.jamal_wia.kmptoolkit.files.FileError
 import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.createFileAccess
-import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import java.io.File
 import java.net.URL
 import java.net.URLClassLoader
@@ -54,20 +53,20 @@ class CrossProcessLockRound4Test {
                 assertNotSame(CrossProcessLock::class.java, loader.loadClass(CrossProcessLock::class.java.name), "control: a second copy")
                 // Warm-up on a free lock file: loading the second copy's classes opens jar files, which must not be counted below.
                 assertTrue(contend(loader, File(directory, "warm.properties.lock")).contains("Held"), "control: a free lock is taken")
-                val withHolder: Long = TestFs.requireOpenDescriptorCount()
+                val withHolder: Long = openHandleCount(directory)
 
                 assertEquals("TimedOut", contend(loader), "control: the second copy found the lock busy")
-                val parked: Long = TestFs.requireOpenDescriptorCount()
+                val parked: Long = openHandleCount(directory)
                 assertEquals(withHolder + 1, parked, "the contender's channel is kept open (one descriptor), not closed")
 
                 assertEquals("TimedOut", contend(loader))
-                assertEquals(parked, TestFs.requireOpenDescriptorCount(), "a second contention reuses the parked channel: no further descriptor")
+                assertEquals(parked, openHandleCount(directory), "a second contention reuses the parked channel: no further descriptor")
 
                 holder.close()
-                assertEquals(parked - 1, TestFs.requireOpenDescriptorCount(), "the holder's own channel is closed as always")
+                assertEquals(parked - 1, openHandleCount(directory), "the holder's own channel is closed as always")
 
                 assertTrue(contend(loader).contains("Held"), "the second copy locks through its parked channel once the lock is free")
-                assertEquals(parked - 1, TestFs.requireOpenDescriptorCount(), "taking and releasing the lock through the parked channel opens and closes nothing")
+                assertEquals(parked - 1, openHandleCount(directory), "taking and releasing the lock through the parked channel opens and closes nothing")
             }
             // The first copy still locks and unlocks normally and leaves nothing open beyond the parked channel.
             val again: LockAcquisition.Held = assertIs(CrossProcessLock().acquire(lockFile, prefix), "the lock is free for the first copy")

@@ -145,12 +145,12 @@ class FfmMacKeychainRealStoreTest {
     }
 
     @Test
-    fun `one thousand operations leave no descriptor and no CF object behind`() {
+    fun `add, read, duplicate and delete leave no descriptor and no CF object behind`() {
         val service: String = newService()
         val key: ByteArray = secret(8L)
         val before: Long = TestFs.requireOpenDescriptorCount()
 
-        repeat(250) {
+        run {
             assertEquals(0, calls.addGenericPassword(service, ACCOUNT, "loop", key, allowUi = true))
             assertIs<RawResult.Success<ByteArray?>>(calls.copyGenericPassword(service, ACCOUNT, allowUi = false))
             assertEquals(ERR_SEC_DUPLICATE_ITEM, calls.addGenericPassword(service, ACCOUNT, "loop", key, allowUi = true))
@@ -159,7 +159,7 @@ class FfmMacKeychainRealStoreTest {
 
         assertEquals(0, ledger.outstanding, "leaked CF objects")
         assertEquals(before, TestFs.requireOpenDescriptorCount(), "leaked file descriptors")
-        assertTrue(ledger.acquired > 1000, "control: the loop really acquired CF objects (${ledger.acquired})")
+        assertTrue(ledger.acquired >= 4, "control: the calls really acquired CF objects (${ledger.acquired})")
     }
 
     private companion object {

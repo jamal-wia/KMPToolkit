@@ -8,15 +8,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Coordinates the access of one process to paths, for the Windows ops: a rename cannot replace a target that is open,
- * so readers hold a shared permit while their file is open and a replace holds an exclusive permit on both of its
- * paths. Blocking, because FileAccess is blocking. The registry holds an entry only while somebody holds or awaits it,
+ * and a name that is being removed or replaced refuses a new open or reports itself absent for a moment. So readers
+ * hold a shared permit while their file is open (and a stat for its call), and a replace, a link or a removal holds an
+ * exclusive permit on its paths. A second instance coordinates directories the other way round: renames share the
+ * parents of their paths, a listing holds its directory exclusively, because NTFS can leave a name that is replaced
+ * during a listing out of it. A thread takes permits of the path gate before those of the directory gate. Blocking, because FileAccess is blocking. The registry holds an entry only while somebody holds or awaits it,
  * so it does not grow with the paths ever used. Keys fold by [PathKey] with [CaseFolding.Always] (NTFS is
  * case-insensitive). Locks are fair: a waiting exclusive holder blocks later shared requests, so continuous readers
  * cannot starve a replace. A permit may be released by any thread: it is made of semaphore permits, which no thread
- * owns, so a close on another thread than the open can never leak it. The engine never holds a shared permit (an open
- * ReadableFile) while it asks for an exclusive one, which keeps the gate free of deadlock. The waits are unbounded
- * (a holder inside the process is expected to finish) but interruptible: an interrupted wait leaves nothing held and
- * throws [InterruptedException] with the interrupt flag cleared, for the caller to turn into a failure.
+ * owns, so a close on another thread than the open can never leak it. The engine never asks for a permit while it holds
+ * a shared one (an open ReadableFile) on that path, which keeps the gate free of deadlock. The waits are unbounded
+ * (a holder inside the process is expected to finish). An interruptible wait that is interrupted leaves nothing held
+ * and throws [InterruptedException] with the interrupt flag cleared, for the caller to turn into a failure.
  */
 internal class PathAccessGate {
 
@@ -55,36 +58,32 @@ internal class PathAccessGate {
     }
 
     /**
-     * Waits until no exclusive permit is held or awaited on [path], then holds a shared one.
-     * @throws InterruptedException when the waiting thread is interrupted; nothing is held then.
+     * Waits until no exclusive permit is held or awaited on any of [paths] (distinct keys, taken in ascending key
+     * order), then holds a shared one on each.
+     * @throws InterruptedException when [interruptible] and the waiting thread is interrupted; nothing is held then.
      */
-    fun shared(path: String): Permit {
-        val key: String = PathKey.of(path, CaseFolding.Always)
-        val entry: Entry = join(key)
-        try {
-            entry.permits.acquire(1)
-        } catch (t: Throwable) {
-            leave(key)
-            throw t
-        }
-        return OncePermit {
-            entry.permits.release(1)
-            leave(key)
-        }
-    }
+    fun shared(vararg paths: String, interruptible: Boolean = true): Permit = acquire(paths, 1, interruptible)
 
     /**
      * Waits for every holder of every one of [paths] (distinct keys, taken in ascending key order), then holds all.
-     * @throws InterruptedException when the waiting thread is interrupted; nothing is held then.
+     * @throws InterruptedException when [interruptible] and the waiting thread is interrupted; nothing is held then.
      */
-    fun exclusive(vararg paths: String): Permit {
+    fun exclusive(vararg paths: String, interruptible: Boolean = true): Permit =
+        acquire(paths, ALL_PERMITS, interruptible)
+
+    /** How many threads wait for a permit on [path] right now: what a test waits on to know a caller has parked. */
+    fun waitingOn(path: String): Int =
+        entries[PathKey.of(path, CaseFolding.Always)]?.permits?.queueLength ?: 0
+
+    private fun acquire(paths: Array<out String>, count: Int, interruptible: Boolean): Permit {
         val keys: List<String> = paths.map { PathKey.of(it, CaseFolding.Always) }.distinct().sorted()
         val taken: MutableList<Pair<String, Entry>> = mutableListOf()
         try {
             for (key: String in keys) {
                 val entry: Entry = join(key)
                 try {
-                    entry.permits.acquire(ALL_PERMITS)
+                    // An uninterruptible wait leaves the interrupt flag of the thread as it was.
+                    if (interruptible) entry.permits.acquire(count) else entry.permits.acquireUninterruptibly(count)
                 } catch (t: Throwable) {
                     leave(key)
                     throw t
@@ -92,15 +91,15 @@ internal class PathAccessGate {
                 taken += key to entry
             }
         } catch (t: Throwable) {
-            release(taken)
+            release(taken, count)
             throw t
         }
-        return OncePermit { release(taken) }
+        return OncePermit { release(taken, count) }
     }
 
-    private fun release(taken: List<Pair<String, Entry>>) {
+    private fun release(taken: List<Pair<String, Entry>>, count: Int) {
         for ((key: String, entry: Entry) in taken.asReversed()) {
-            entry.permits.release(ALL_PERMITS)
+            entry.permits.release(count)
             leave(key)
         }
     }

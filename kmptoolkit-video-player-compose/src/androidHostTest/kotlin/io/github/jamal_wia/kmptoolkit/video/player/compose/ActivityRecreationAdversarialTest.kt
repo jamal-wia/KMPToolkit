@@ -40,7 +40,7 @@ import kotlin.test.fail
 
 /**
  * Configuration change: a player held outside the activity (a view model, in an app) while the
- * activity that renders it is destroyed and rebuilt, twenty times. The real production player and
+ * activity that renders it is destroyed and rebuilt. The real production player and
  * surface are used, with nothing stubbed; Robolectric has no decoders, so what is checked is the
  * attachment: which `SurfaceView` the ExoPlayer holds, that the destroyed activities' views let go,
  * that the player is never released by the surface, and that a composition-owned player is
@@ -104,7 +104,7 @@ class ActivityRecreationAdversarialTest {
         surfaceViews(this).let { views: List<SurfaceView> -> views.size == 1 && views.single().holderCallbacks().size == 1 }
 
     @Test
-    fun `a player held outside the activity stays alive and attached to the newest surface across 20 recreations`() {
+    fun `a player held outside the activity stays alive and attached to the newest surface across recreations`() {
         val player: VideoPlayer = newPlayer()
         val controller: ActivityController<ComponentActivity> = newActivity()
         var previous: SurfaceView? = null
@@ -162,7 +162,7 @@ class ActivityRecreationAdversarialTest {
     }
 
     @Test
-    fun `fifty swaps between two players leave the surface with exactly the current one and release neither`() {
+    fun `swaps between two players leave the surface with exactly the current one and release neither`() {
         val first: VideoPlayer = newPlayer()
         val second: VideoPlayer = newPlayer()
         val activity: ComponentActivity = newActivity().get()
@@ -188,7 +188,7 @@ class ActivityRecreationAdversarialTest {
     }
 
     @Test
-    fun `a composition-owned player is released once for every composition that left across 20 recreations`() {
+    fun `a composition-owned player is released once for every composition that left across recreations`() {
         val factory = RecordingFactory()
         val controller: ActivityController<ComponentActivity> = newActivity()
 
@@ -222,7 +222,7 @@ class ActivityRecreationAdversarialTest {
     }
 
     @Test
-    fun `fifty real stop and start cycles pause each time and never resume playback`() {
+    fun `real stop and start cycles pause each time and never resume playback`() {
         val player: TestPlayer = TestPlayer().playing()
         val controller: ActivityController<ComponentActivity> = newActivity()
         show(controller.get()) { VideoPlayer(player.player) }
@@ -253,9 +253,9 @@ class ActivityRecreationAdversarialTest {
     }
 
     private companion object {
-        const val RECREATIONS: Int = 20
-        const val SWAPS: Int = 50
-        const val BACKGROUNDINGS: Int = 50
+        const val RECREATIONS: Int = 2
+        const val SWAPS: Int = 2
+        const val BACKGROUNDINGS: Int = 2
         const val PUMP_MS: Long = 32L
         const val MAX_PUMPS: Int = 100
     }

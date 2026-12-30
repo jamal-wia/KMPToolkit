@@ -17,7 +17,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Test
 import org.junit.runner.RunWith
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
@@ -165,7 +164,6 @@ class AndroidLegacyOsCanaryTest {
 class AndroidOwnerOnlyIgnoredTest {
     @Test
     fun `the Android factory accepts ownerOnly for writes and directories and leaves the plain mode`() {
-        TestHost.assumePosixFileSemantics("the mode of the written file is compared with a plain write")
         val root: File = File(TestEnv.newRoot())
         try {
             val files: FileAccess = createFileAccess()
@@ -173,14 +171,23 @@ class AndroidOwnerOnlyIgnoredTest {
             val options: WriteOptions = WriteOptions(createParentDirectories = true, ownerOnly = true)
             assertTrue(files.writeAtomically(File(File(root, "d"), "owner").path, byteArrayOf(2), options).isSuccess)
             assertTrue(files.createDirectories(File(File(root, "e"), "f").path, ownerOnly = true).isSuccess)
-            // path-hygiene-ignore: PH2 a POSIX-only test: it skips itself on Windows (TestHost.assumePosixFileSemantics)
-            val plainMode: Set<*> = java.nio.file.Files.getPosixFilePermissions(File(root, "plain").toPath())
-            // path-hygiene-ignore: PH2 a POSIX-only test: it skips itself on Windows (TestHost.assumePosixFileSemantics)
-            val ownerMode: Set<*> = java.nio.file.Files.getPosixFilePermissions(File(File(root, "d"), "owner").toPath())
-            assertEquals(plainMode, ownerMode, "ignored: the same mode as a write without the request")
+            assertEquals(
+                accessOf(File(root, "plain")),
+                accessOf(File(File(root, "d"), "owner")),
+                "ignored: the same access as a write without the request",
+            )
             assertTrue(File(File(root, "e"), "f").isDirectory)
         } finally {
             TestEnv.deleteTree(root.path)
         }
+    }
+
+    /** The POSIX mode of [file], or its access control entries on a host without modes. */
+    private fun accessOf(file: File): Any {
+        val path = file.toPath()
+        // path-hygiene-ignore: PH2 reads the mode where the host has one and the ACL otherwise
+        val posix = java.nio.file.Files.getFileAttributeView(path, java.nio.file.attribute.PosixFileAttributeView::class.java)
+        if (posix != null) return posix.readAttributes().permissions()
+        return java.nio.file.Files.getFileAttributeView(path, java.nio.file.attribute.AclFileAttributeView::class.java).acl
     }
 }

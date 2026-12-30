@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     // JVM only: libVLC is a desktop runtime. See build-logic's JvmLibraryConventionPlugin.
     id("kmptoolkit.library.jvm")
@@ -41,6 +43,8 @@ kotlin {
             // The video modules' own types, for the failure-mapping table and the engine-level real-media tests.
             implementation(project(":kmptoolkit-video-player"))
             implementation(project(":kmptoolkit-video-player-testing"))
+            // Not published; which file names the host can hold.
+            implementation(project(":test-support"))
         }
     }
 }
@@ -81,9 +85,10 @@ val testPackage: String = "io.github.jamal_wia.kmptoolkit.audio.player.vlcj"
 
 val realMediaClasses: List<String> = listOf(
     "VlcAudioPlaybackRealMediaTest",
-    "VlcAudioChurnRealMediaTest",
+    "VlcAudioPrepareUnloadRealMediaTest",
     "VlcAudioLoadTimeoutRealMediaTest",
     "VlcAudioFakeVersusRealMediaTest",
+    "VlcAudioRefusedOptionRealMediaTest",
 ).map { "$testPackage.$it" }
 
 /**
@@ -125,6 +130,9 @@ tasks.register<Test>("jvmRealMediaTest") {
     testClassesDirs = gate.testClassesDirs
     classpath = gate.classpath
     maxParallelForks = 1
+    // A libVLC that wedges its JVM in native code cannot be interrupted from Java; the task timeout ends the task (and
+    // stops its worker) instead of letting a build wait for ever.
+    timeout.set(Duration.ofMinutes(20))
     // Its verdict depends on the machine (the installed VLC), which no task input records: a cached or up-to-date
     // result would stand in for a run.
     doNotTrackState("Real-media tier: its verdict depends on the machine, never reuse an earlier result")

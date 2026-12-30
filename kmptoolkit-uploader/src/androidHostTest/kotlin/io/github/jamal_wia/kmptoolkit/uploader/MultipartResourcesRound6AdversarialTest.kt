@@ -1,8 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.uploader
 
-import com.sun.management.UnixOperatingSystemMXBean
 import java.io.File
-import java.lang.management.ManagementFactory
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -10,17 +8,18 @@ import java.net.Socket
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
-import org.junit.Assume.assumeTrue
 
 /**
  * Round 6 (resource accounting): file descriptors and threads after the multipart transfer succeeded, was answered with
  * an error, was refused, was cut by the server, was cancelled mid-body and lost its source. Counted on the process
- * (`UnixOperatingSystemMXBean`), after a warm-up, over many repetitions of every outcome, so a single leaked descriptor
- * per outcome shows as dozens.
+ * (`TestFs.openHandles`; only files on Windows), after a warm-up, over many repetitions of every outcome, so a
+ * single leaked descriptor per outcome shows as dozens. The sockets are checked on every host from the server's
+ * side ([ServerSideSockets]): the client must close every connection it made.
  */
 class MultipartResourcesRound6AdversarialTest {
 
@@ -36,29 +35,24 @@ class MultipartResourcesRound6AdversarialTest {
     }
 
     // path-hygiene-ignore: PH2 guarded by the assumption at the start of each test that counts descriptors
-    private fun openFds(): Long = (ManagementFactory.getOperatingSystemMXBean() as UnixOperatingSystemMXBean).openFileDescriptorCount
+    private fun openFds(): Long = TestFs.openHandles(dir)
 
     private fun url(): String = "http://127.0.0.1:${server.localPort}/upload"
 
+    private val sockets = ServerSideSockets()
+
     private fun serve() {
-        thread(isDaemon = true) {
-            while (!server.isClosed) {
-                val socket: Socket = runCatching { server.accept() }.getOrNull() ?: return@thread
-                thread(isDaemon = true) {
-                    socket.use {
-                        it.soTimeout = 10_000
-                        val input = it.getInputStream()
-                        val buffer = ByteArray(16 * 1024)
-                        var tail = ""
-                        while (!tail.endsWith("0\r\n\r\n")) {
-                            val read: Int = runCatching { input.read(buffer) }.getOrDefault(-1)
-                            if (read < 0) return@thread
-                            tail = (tail + String(buffer, 0, read, Charsets.ISO_8859_1)).takeLast(16)
-                        }
-                        runCatching { respond.get()(it) }
-                    }
-                }
+        sockets.serve(server) {
+            it.soTimeout = 10_000
+            val input = it.getInputStream()
+            val buffer = ByteArray(16 * 1024)
+            var tail = ""
+            while (!tail.endsWith("0\r\n\r\n")) {
+                val read: Int = runCatching { input.read(buffer) }.getOrDefault(-1)
+                if (read < 0) return@serve
+                tail = (tail + String(buffer, 0, read, Charsets.ISO_8859_1)).takeLast(16)
             }
+            runCatching { respond.get()(it) }
         }
     }
 
@@ -119,26 +113,23 @@ class MultipartResourcesRound6AdversarialTest {
 
     @Test
     fun `descriptors and threads do not grow over many transfers of every outcome`() {
-        // path-hygiene-ignore: PH2 the assumption itself: skips the test on a JVM without a Unix descriptor count
-        assumeTrue(ManagementFactory.getOperatingSystemMXBean() is UnixOperatingSystemMXBean)
         serve()
         val modes: List<String> = listOf("ok", "error-body", "silent-close", "chunked", "cancel-mid-body", "source-vanished", "refused", "server-reset-after-headers")
         repeat(3) { modes.forEach(::run) } // warm-up: pools, class loading, the keep-alive timer
-        Thread.sleep(1_500)
+        sockets.assertAllClosed(server)
         val fdsBefore: Long = openFds()
         val threadsBefore: Int = Thread.getAllStackTraces().size
-        repeat(25) { modes.forEach(::run) }
-        Thread.sleep(2_500) // the server's handler threads and a stack's idle connections wind down
+        // One more round than the slack, so a leak in a single outcome fails.
+        repeat(ROUNDS) { modes.forEach(::run) }
+        sockets.assertAllClosed(server) // every socket, on every host; a stack's idle connections wind down here
         val fdsAfter: Long = openFds()
         val threadsAfter: Int = Thread.getAllStackTraces().size
-        assertTrue(fdsAfter - fdsBefore <= 8, "open descriptors grew from $fdsBefore to $fdsAfter over 200 transfers")
-        assertTrue(threadsAfter - threadsBefore <= 8, "threads grew from $threadsBefore to $threadsAfter over 200 transfers")
+        assertTrue(fdsAfter - fdsBefore <= 8, "open descriptors grew from $fdsBefore to $fdsAfter over ${ROUNDS * modes.size} transfers")
+        assertTrue(threadsAfter - threadsBefore <= 8, "threads grew from $threadsBefore to $threadsAfter over ${ROUNDS * modes.size} transfers")
     }
 
     @Test
     fun `a transfer through the watchdog releases its descriptors and its watcher thread`() {
-        // path-hygiene-ignore: PH2 the assumption itself: skips the test on a JVM without a Unix descriptor count
-        assumeTrue(ManagementFactory.getOperatingSystemMXBean() is UnixOperatingSystemMXBean)
         serve()
         respond.set { it.send("HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n") }
         fun one() = kotlinx.coroutines.runBlocking {
@@ -147,12 +138,16 @@ class MultipartResourcesRound6AdversarialTest {
             }
         }
         repeat(3) { one() }
-        Thread.sleep(1_500)
+        sockets.assertAllClosed(server)
         val fdsBefore: Long = openFds()
         val threadsBefore: Int = Thread.getAllStackTraces().size
-        repeat(30) { one() }
-        Thread.sleep(2_500)
-        assertTrue(openFds() - fdsBefore <= 8, "descriptors grew from $fdsBefore to ${openFds()} over 30 watched transfers")
-        assertTrue(Thread.getAllStackTraces().size - threadsBefore <= 8, "threads grew over 30 watched transfers")
+        repeat(10) { one() }
+        sockets.assertAllClosed(server)
+        assertTrue(openFds() - fdsBefore <= 8, "descriptors grew from $fdsBefore to ${openFds()} over 10 watched transfers")
+        assertTrue(Thread.getAllStackTraces().size - threadsBefore <= 8, "threads grew over 10 watched transfers")
+    }
+
+    private companion object {
+        const val ROUNDS: Int = 9
     }
 }

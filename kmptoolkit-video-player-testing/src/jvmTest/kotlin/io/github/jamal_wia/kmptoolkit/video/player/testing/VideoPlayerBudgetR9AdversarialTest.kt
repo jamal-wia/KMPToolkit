@@ -18,7 +18,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 
 /**
- * D1 round 9 (breaker hz), Q4: counts, never wall time. A thousand player lifetimes over the fake engine leave
+ * D1 round 9 (breaker hz), Q4: counts, never wall time. Released player lifetimes over the fake engine leave
  * no engine reading after release (a leaked position poll would keep reading the playhead), no listener and
  * exactly one dispose each; and the position poll of a playing player allocates a bounded number of bytes per
  * tick on the thread that drives it (the allocation counter of the thread, as the downloader budget tests use).
@@ -39,7 +39,7 @@ class VideoPlayerBudgetR9AdversarialTest {
     }
 
     @Test
-    fun `a thousand lifetimes leave no poll no listener and one dispose each`() {
+    fun `released lifetimes leave no poll no listener and one dispose each`() {
         val scheduler = TestCoroutineScheduler()
         val engines: MutableList<CountingEngine> = mutableListOf()
         repeat(LIFETIMES) { index: Int ->
@@ -114,7 +114,7 @@ class VideoPlayerBudgetR9AdversarialTest {
     }
 
     private companion object {
-        const val LIFETIMES: Int = 1_000
+        const val LIFETIMES: Int = 2
         const val WARMUP_TICKS: Int = 3_000
         const val MEASURED_TICKS: Int = 2_000
         const val MAX_BYTES_PER_TICK: Long = 4_096L

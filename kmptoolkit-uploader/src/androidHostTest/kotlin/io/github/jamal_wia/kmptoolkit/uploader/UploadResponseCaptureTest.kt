@@ -215,6 +215,7 @@ class UploadResponseCaptureTest {
                     // Answers without reading the request, then closes with the body still unread.
                     socket.getOutputStream().write(http("413 Payload Too Large", emptyList(), "too big".encodeToByteArray()))
                     socket.getOutputStream().flush()
+                    socket.finishEarlyAnswer()
                 }
             }
             val outcome: MultipartOutcome = performMultipartUploadCapturing(

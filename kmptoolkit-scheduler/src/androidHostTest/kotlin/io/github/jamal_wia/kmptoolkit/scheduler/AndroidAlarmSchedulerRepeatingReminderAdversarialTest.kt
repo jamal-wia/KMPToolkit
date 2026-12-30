@@ -73,7 +73,7 @@ class AndroidAlarmSchedulerRepeatingReminderAdversarialTest {
     }
 
     @Test
-    fun `an alarm that re-arms itself from onFire stays one alarm in one slot for hundreds of cycles`() {
+    fun `an alarm that re-arms itself from onFire stays one alarm in one slot cycle after cycle`() {
         val scheduler: AlarmScheduler = AndroidAlarmScheduler(context, keys)
         val reminder = Reminder(scheduler, "T", "daily")
         AlarmDispatch.install(keys, listOf(reminder))
@@ -104,6 +104,7 @@ class AndroidAlarmSchedulerRepeatingReminderAdversarialTest {
     }
 
     private companion object {
-        const val CYCLES: Int = 300
+        /** More than the slot count, so every slot is reused. */
+        const val CYCLES: Int = AlarmIntents.SLOT_COUNT + 2
     }
 }

@@ -60,8 +60,16 @@ class AdvA10ShadowMediaPlayer : ShadowMediaPlayer() {
     @Implementation
     override fun setOnCompletionListener(listener: MediaPlayer.OnCompletionListener?) {
         if (listener != null) completion.set(listener)
-        super.setOnCompletionListener(listener)
+        current.set(listener)
+        // The scheduled end of the shadow calls its listener field without a null check, and the engine clears that
+        // field on another thread while it does: a platform ignores an end that nobody listens to, so the shadow always
+        // holds a listener that forwards to the one the engine set last (or to none).
+        super.setOnCompletionListener(forwarder)
     }
+
+    private val current: AtomicReference<MediaPlayer.OnCompletionListener?> = AtomicReference(null)
+    private val forwarder: MediaPlayer.OnCompletionListener =
+        MediaPlayer.OnCompletionListener { player: MediaPlayer -> current.get()?.onCompletion(player) }
 
     @Implementation
     override fun setOnSeekCompleteListener(listener: MediaPlayer.OnSeekCompleteListener?) {

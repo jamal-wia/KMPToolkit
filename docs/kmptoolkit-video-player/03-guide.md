@@ -68,6 +68,22 @@ its own; rethrowing it inside a coroutine cancels that coroutine silently, so in
 `retry()`, because the source to retry with (perhaps with a refreshed token) is information only
 you have.
 
+### A play the system refuses
+
+On iOS the system may refuse to start a loaded source, during a phone call for example. That is not an `Error`: the
+player is `Paused`, the source stays loaded, and `playRefusalFlow` holds the `PlaybackRefusedException`. Offer `play()`
+again. The state can read `Playing` for a moment before the refusal arrives, so react to `playRefusalFlow`, not to the
+state right after `play()`.
+
+```kotlin
+player.playRefusalFlow.collect { refusal: PlaybackRefusedException? ->
+    if (refusal != null) showPlayUnavailable()
+}
+```
+
+For a playlist, keep one player and `prepare` the next source: the session and the music of other apps are then left as
+they are between two videos.
+
 ## The release contract
 
 A player owns a decoder, a surface binding and a polling coroutine; garbage collection reclaims none
@@ -143,6 +159,18 @@ calls owns the state from then on (`Preparing`, then its own result).
 LaunchedEffect(url) {
     player.prepare(VideoSource.Remote(url))   // cancelled cleanly when url changes
     if (autoPlay) player.play()
+}
+```
+
+On iOS a cancelled `prepare` also lets the audio session go, so other apps' music comes back for a moment. Where the
+next source follows at once (a playlist), do not cancel: keep one coroutine and let the newer `prepare` replace the
+older one.
+
+```kotlin
+LaunchedEffect(player) {
+    snapshotFlow { url }.collect { next ->   // url is Compose state
+        launch { player.prepare(VideoSource.Remote(next)) }
+    }
 }
 ```
 

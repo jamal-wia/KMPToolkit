@@ -47,8 +47,6 @@ internal actual object TestEnv {
         return TestFs.makeUnwritable(File(directory))
     }
 
-    actual fun openDescriptorCount(): Long? = TestFs.openDescriptorCount()
-
     actual val isLinuxHost: Boolean = System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)
 
     actual fun skip(reason: String): Nothing {

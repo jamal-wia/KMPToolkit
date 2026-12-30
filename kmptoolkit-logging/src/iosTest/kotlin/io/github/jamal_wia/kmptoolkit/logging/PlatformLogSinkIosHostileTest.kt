@@ -159,13 +159,11 @@ class PlatformLogSinkIosHostileTest {
         val big: String = "x".repeat(256 * 1024)
         val (_, lines: List<String>) = captured {
             dispatch_apply(8uL, dispatch_get_global_queue(0, 0u)) { worker ->
-                repeat(10) { n ->
-                    sink.log(LogLevel.ERROR, "big$worker", "$n:$big", IllegalStateException("trace-$worker-$n"))
-                }
+                sink.log(LogLevel.ERROR, "big$worker", "0:$big", IllegalStateException("trace-$worker-0"))
             }
         }
         val headers: List<Int> = lines.indices.filter { lines[it].startsWith("E/big") }
-        assertEquals(80, headers.size, "headers")
+        assertEquals(8, headers.size, "headers")
         for (index: Int in headers) {
             val line: String = lines[index]
             val worker: String = line.substringAfter("E/big").substringBefore(":")

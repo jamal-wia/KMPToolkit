@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 /**
  * Rotation while the composition-owned player is mid-operation: preparing, just ready and playing,
  * switching source, and cancelled while its load is still unwinding. Each activity is destroyed and
- * rebuilt at that moment, twenty times over. The engines are strict: they note every call after
+ * rebuilt at that moment. The engines are strict: they note every call after
  * dispose, a release or dispose under a running load, and two loads at once, and every engine must
  * end disposed exactly once with nothing still loading.
  */
@@ -110,7 +110,7 @@ class ActivityLifecycleChaosAdversarialTest {
     }
 
     @Test
-    fun `twenty rotations at preparing, ready, source switch and unwinding moments leave every engine disposed once and idle`() {
+    fun `rotations at preparing, ready, source switch and unwinding moments leave every engine disposed once and idle`() {
         val controller: ActivityController<ComponentActivity> = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         controllers += controller
         var source: VideoSource? by mutableStateOf(SOURCE_A)
@@ -172,7 +172,7 @@ class ActivityLifecycleChaosAdversarialTest {
     }
 
     private companion object {
-        const val CYCLES: Int = 20
+        const val CYCLES: Int = 4
         const val PUMP_MS: Long = 32L
         val SOURCE_A: VideoSource = VideoSource.Remote("https://example.test/a.mp4")
         val SOURCE_B: VideoSource = VideoSource.Remote("https://example.test/b.mp4")

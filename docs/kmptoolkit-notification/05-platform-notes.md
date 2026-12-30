@@ -55,16 +55,18 @@ if you need it, set the interruption level yourself in platform code.
 **This module declares no Android permission**, and a `LibraryManifestTest` asserts it against a real
 `PackageManager` on every build (see [`docs/01-architecture.md`](../01-architecture.md#asserting-the-no-permissions-invariant)).
 
-**No dependency merges one either.** `androidx.core` and `androidx.media` (plus `kmptoolkit-permission`), the module's Android dependencies, contribute no
-`<uses-permission>`. The only entries the assertion has to subtract come from the *test* harness and
-never reach a published artifact:
+**The dependencies merge one, and it is private to your app.** `androidx.core` declares and uses
+`<applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, a signature permission that guards
+receivers registered as not exported; `androidx.media` and `kmptoolkit-permission` add none. The
+assertion subtracts it, together with one entry of the *test* harness that reaches no published
+artifact:
 
 | Entry | Source |
 |---|---|
-| `android.permission.REORDER_TASKS` | `androidx.test`'s own manifest |
-| `<testPackage>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | synthesised by AGP for the test application |
+| `android.permission.REORDER_TASKS` | `androidx.test`'s own manifest (test only) |
+| `<testPackage>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | `androidx.core`'s manifest (reaches your app) |
 
-If a future dependency upgrade adds a third, that test fails rather than the permission arriving
+If a future dependency upgrade adds another, that test fails rather than the permission arriving
 silently in someone's app — which is the point of pinning the exact set.
 
 Your app declares:

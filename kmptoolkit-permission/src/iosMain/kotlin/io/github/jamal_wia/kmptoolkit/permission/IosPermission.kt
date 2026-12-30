@@ -52,9 +52,20 @@ public sealed interface IosPermission : Permission {
         override val id: String = "FOCUS_STATUS"
     }
 
+    /**
+     * Scheduling alarms with AlarmKit (iOS 26+), purpose string `NSAlarmKitUsageDescription`.
+     *
+     * AlarmKit has a Swift API only, so the app supplies the two calls as
+     * [IosPermissionOptions.alarmAuthorization]. Without it, and below iOS 26, this entry reads
+     * [PermissionStatus.Unavailable]. Android's counterpart is `AndroidPermission.ExactAlarm`.
+     */
+    public data object Alarms : IosPermission {
+        override val id: String = "ALARMS"
+    }
+
     public companion object {
 
         /** Every iOS-only permission, in declaration order. */
-        public val entries: List<IosPermission> by lazy { listOf(Tracking, SpeechRecognition, Reminders, FocusStatus) }
+        public val entries: List<IosPermission> by lazy { listOf(Tracking, SpeechRecognition, Reminders, FocusStatus, Alarms) }
     }
 }

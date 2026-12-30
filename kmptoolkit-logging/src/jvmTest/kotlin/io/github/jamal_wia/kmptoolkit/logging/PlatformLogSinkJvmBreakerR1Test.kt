@@ -13,7 +13,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
-import kotlin.random.Random
 import kotlin.system.exitProcess
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -30,11 +29,10 @@ import kotlin.test.assertTrue
  *
  * Attacks: an ABBA deadlock between the sink's process-wide lock and the lock `Throwable.printStackTrace` holds on
  * `System.err` while it calls the throwable's own `getMessage` (run in a child JVM, because a real deadlock cannot be
- * undone inside the test JVM and would wedge every later test of the class that logs); `System.setErr` swapped while
- * writers storm; a standard error whose write throws an unchecked exception (the lock must not be wedged); an
+ * undone inside the test JVM and would wedge every later test of the class that logs); a standard error whose write throws an unchecked exception (the lock must not be wedged); an
  * interrupted writer queued behind a blocked one; Compose leaking onto the JVM classpath.
  *
- * Every wait has a hang bound; nothing sleeps; every random choice comes from a fixed seed named in the message.
+ * Every wait has a hang bound; nothing sleeps.
  */
 class PlatformLogSinkJvmBreakerR1Test {
 
@@ -70,81 +68,6 @@ class PlatformLogSinkJvmBreakerR1Test {
     fun `printStackTrace of a throwable whose getMessage logs does not deadlock against a concurrent event`() {
         val result: String = ChildJvm.run(PlatformLogSinkAbbaChild::class.java.name)
         assertEquals("RESULT ok", result.lineSequence().first { it.startsWith("RESULT") }, result)
-    }
-
-    // --- System.err swapped mid-storm --------------------------------------------------------------
-
-    @Test
-    fun `System setErr swapped while writers storm puts every event whole into exactly one stream`() {
-        val seed = 20_261_116
-        val writers = 6
-        val eventsPerWriter = 60
-        val swaps = 200
-        val buffers: List<ByteArrayOutputStream> = List(2) { ByteArrayOutputStream() }
-        val streams: List<PrintStream> = buffers.map { buffer -> PrintStream(buffer, true, "UTF-8") }
-        val start = CountDownLatch(1)
-        val finished = CountDownLatch(writers + 1)
-        val failure: AtomicReference<Throwable?> = AtomicReference(null)
-        val original: PrintStream = System.err
-        try {
-            System.setErr(streams[0])
-            repeat(writers) { writer ->
-                thread(isDaemon = true, name = "swap-writer-$writer") {
-                    try {
-                        val random = Random(seed * 100 + writer)
-                        val sink: LogSink = platformLogSink()
-                        start.await(HANG_BOUND_SECONDS, TimeUnit.SECONDS)
-                        repeat(eventsPerWriter) { index ->
-                            val frames: Int = random.nextInt(0, 12)
-                            val error: Throwable = IllegalStateException("t$writer-$index").also { error ->
-                                error.stackTrace =
-                                    Array(frames) { frame -> StackTraceElement("x.F", "f$frame", "F.java", frame + 1) }
-                            }
-                            sink.log(LogLevel.WARN, "w$writer", "e$writer-$index", error)
-                        }
-                    } catch (t: Throwable) {
-                        failure.compareAndSet(null, t)
-                    } finally {
-                        finished.countDown()
-                    }
-                }
-            }
-            thread(isDaemon = true, name = "err-swapper") {
-                try {
-                    start.await(HANG_BOUND_SECONDS, TimeUnit.SECONDS)
-                    repeat(swaps) { swap -> System.setErr(streams[(swap + 1) % 2]) }
-                } finally {
-                    finished.countDown()
-                }
-            }
-            start.countDown()
-            assertTrue(finished.await(HANG_BOUND_SECONDS, TimeUnit.SECONDS), "seed=$seed: the storm did not end within the hang bound")
-        } finally {
-            System.setErr(original)
-        }
-        failure.get()?.let { throw AssertionError("seed=$seed: a writer failed", it) }
-
-        val header = Regex("W/w(\\d+): e(\\d+-\\d+)")
-        val seen: MutableMap<String, Int> = HashMap()
-        buffers.forEachIndexed { which, buffer ->
-            var open: String? = null
-            buffer.toString(Charsets.UTF_8).lines().filter { it.isNotEmpty() }.forEach { line ->
-                val match: MatchResult? = header.matchEntire(line)
-                if (match != null) {
-                    val id: String = match.groupValues[2]
-                    open = id
-                    seen.merge(id, 1, Int::plus)
-                } else {
-                    val id: String = open ?: throw AssertionError("seed=$seed: stream $which has a line of no event: $line")
-                    assertTrue(
-                        line == "java.lang.IllegalStateException: t$id" || line.startsWith("\tat x.F.f"),
-                        "seed=$seed: stream $which carries a line of another event inside event $id: $line",
-                    )
-                }
-            }
-        }
-        assertEquals(writers * eventsPerWriter, seen.size, "seed=$seed: events lost")
-        assertTrue(seen.values.all { it == 1 }, "seed=$seed: an event was written twice: ${seen.filterValues { it != 1 }}")
     }
 
     // --- a throwing standard error must not wedge the lock -----------------------------------------

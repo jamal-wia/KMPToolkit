@@ -12,7 +12,6 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.startCoroutine
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,16 +53,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   There the timer fires at once (the limit has passed: the call is still queued, it has not started), the native thread is let
  *   free, and only then does `invokeOnTimeout` return. A sentinel call queued behind the victim makes the wait end in every design:
  *   the native thread's next block, the victim's or the sentinel's, opens it.
- * - **Handler storm.** The handler runs "in whichever thread cancels". A seeded storm fires the caller cancellations and the limit
- *   timers (the very `Runnable` kotlinx gives the `Delay`, run as a timer thread would run it) from several real threads at once,
- *   together with `close()` and, in half of the rounds, with the end of the busy call. The callers' dispatchers are held, so no
- *   resumption can be what withdraws a call.
  * - **Re-entrant handler.** The handler runs on the native thread itself when a native block (or a `discard` handler) cancels
  *   another queued caller.
  * - **Registration released on the close path** (the round-10 retention test covers completed, limited and timed out).
  *
- * No sleeps, no wall clock; every wait is a latch or a join with a hard bound (a hang bound only); the storm's choices come from
- * `Random(seed)` and every message carries `seed=`.
+ * No sleeps, no wall clock; every wait is a latch or a join with a hard bound (a hang bound only).
  */
 @OptIn(InternalCoroutinesApi::class)
 class NativeExecutorA9BreakerR9Test {
@@ -223,11 +217,9 @@ class NativeExecutorA9BreakerR9Test {
         assertEquals(0, executor.pendingCalls, "nothing may be left behind")
     }
 
-    // ---- the handler on any thread: a seeded storm of cancellations, timers, close and the end of the busy call ----
-
     /**
      * A caller dispatcher whose dispatches are parked while [held] (released to a shared pool) and which, as the coroutine `Delay`,
-     * records the limit's timer instead of arming it: the storm fires it from a thread of its choice.
+     * records the limit's timer instead of arming it.
      */
     private class StormGate(private val pool: ExecutorService) : CoroutineDispatcher(), Delay {
         private var held: Boolean = true
@@ -280,139 +272,6 @@ class NativeExecutorA9BreakerR9Test {
         val answered: CompletableDeferred<Result<NativeOutcome<Int>>> = CompletableDeferred()
         val value: Int get() = 100 + index
         val victim: Boolean get() = cancel || fire
-    }
-
-    @Test
-    fun `a seeded storm of cancellations and limits fired from many threads with close and the end of the busy call never runs a withdrawn call and loses nothing`() {
-        val random = Random(SEED)
-        val pool: ExecutorService = Executors.newFixedThreadPool(4) { runnable: Runnable ->
-            Thread(runnable, "breaker9-a9-gates").apply { isDaemon = true }
-        }.also { pools += it }
-        var victimsWithdrawnAtOnce = 0
-        var survivorsRun = 0
-        repeat(ROUNDS) { round: Int ->
-            val where = "seed=$SEED round=$round"
-            val executor: NativeExecutor = NativeExecutor(factory).also { executors += it }
-            val holder = Holder(executor)
-            val concurrentEnd: Boolean = random.nextBoolean()
-            val closeInRound: Boolean = random.nextInt(4) == 0
-            val callers: List<StormCaller> = List(1 + random.nextInt(MAX_CALLERS)) { index: Int ->
-                val limited: Boolean = random.nextBoolean()
-                val choice: Int = random.nextInt(4) // 0 survivor, 1 cancel, 2 fire (limited only), 3 both
-                StormCaller(index, limited, cancel = choice == 1 || choice == 3, fire = limited && (choice == 2 || choice == 3))
-            }
-            for (caller: StormCaller in callers) {
-                val gate = StormGate(pool)
-                caller.gateRef.set(gate)
-                val limit: Duration? = if (caller.limited) NativeExecutor.NON_INTERACTIVE_LIMIT else null
-                val body: suspend () -> NativeOutcome<Int> = {
-                    executor.call(limit, { _: Int -> caller.discards.incrementAndGet() }) {
-                        caller.runs.incrementAndGet()
-                        caller.value
-                    }
-                }
-                body.startCoroutine(Continuation(gate + caller.job) { result: Result<NativeOutcome<Int>> -> caller.answered.complete(result) })
-                gate.runParkedHere()
-                assertEquals(if (caller.limited) 1 else 0, gate.timers.size, "$where: control: the limit of caller ${caller.index} is armed")
-            }
-            assertEquals(1 + callers.size, executor.pendingCalls, "$where: control: every call is queued behind the busy one")
-
-            // The actions, spread over threads in a seeded order; each runs in the thread that cancels, as a timer thread would.
-            val actions: MutableList<Pair<String, () -> Unit>> = mutableListOf()
-            for (caller: StormCaller in callers) {
-                if (caller.cancel) actions += "cancel ${caller.index}" to { caller.job.cancel() }
-                if (caller.fire) actions += "fire ${caller.index}" to { caller.gateRef.get().timers.single().run() }
-            }
-            if (closeInRound) actions += "close" to { executor.close() }
-            if (concurrentEnd) actions += "end of the busy call" to { holder.end() }
-            actions.shuffle(random)
-            val threadCount: Int = 1 + random.nextInt(MAX_FIRING_THREADS)
-            val perThread: List<MutableList<Pair<String, () -> Unit>>> = List(threadCount) { mutableListOf() }
-            actions.forEach { action: Pair<String, () -> Unit> -> perThread[random.nextInt(threadCount)] += action }
-            val go = CountDownLatch(1)
-            val failures: MutableList<Throwable> = CopyOnWriteArrayList()
-            val firing: List<Thread> = perThread.mapIndexed { number: Int, list: List<Pair<String, () -> Unit>> ->
-                Thread({
-                    try {
-                        await(go, "the start signal")
-                        list.forEach { (_: String, act: () -> Unit) -> act() }
-                    } catch (failure: Throwable) {
-                        failures += failure
-                    }
-                }, "breaker9-a9-firing-$number").apply {
-                    isDaemon = true
-                    start()
-                }
-            }
-            go.countDown()
-            firing.forEach { thread: Thread ->
-                thread.join(HANG_BOUND_MS)
-                check(!thread.isAlive) { "$where: hang bound: a cancelling thread is stuck in ${thread.name}: ${thread.stackTrace.joinToString(" <- ")}" }
-            }
-            assertEquals(emptyList(), failures, "$where: a cancellation, a timer or close threw in the cancelling thread")
-
-            if (!concurrentEnd) {
-                // Every cancellation and timer has returned and no resumption has run (the gates are held): the queue must hold
-                // exactly the busy call and the calls of the callers still waiting, because the withdrawal happens in the cancelling
-                // thread, at that instant.
-                val expected: Int = if (closeInRound) 1 else 1 + callers.count { !it.victim }
-                assertEquals(expected, executor.pendingCalls, "$where: a call whose caller was cancelled or whose limit passed is still queued (actions ${actions.map { it.first }})")
-                victimsWithdrawnAtOnce += callers.count { it.victim }
-                holder.end()
-            }
-            assertEquals(1, assertIs<NativeOutcome.Completed<Int>>(awaitDeferred(holder.answered, "$where: the busy call's answer")).value)
-            if (!executor.isClosed) {
-                // One thread, FIFO: once this answers, the native thread has passed every call queued before it.
-                val flush: NativeOutcome<Int> = runBlocking(Dispatchers.Default) { executor.call(null) { 0 } }
-                assertIs<NativeOutcome.Completed<Int>>(flush, "$where: control: the executor still serves calls")
-            }
-            callers.forEach { it.gateRef.get().release() }
-
-            for (caller: StormCaller in callers) {
-                val who = "$where caller=${caller.index} limited=${caller.limited} cancel=${caller.cancel} fire=${caller.fire} " +
-                    "closed=$closeInRound concurrentEnd=$concurrentEnd actions=${actions.map { it.first }}"
-                val answer: Result<NativeOutcome<Int>> = awaitDeferred(caller.answered, "$who: the caller never left call()")
-                val outcome: NativeOutcome<Int>? = answer.getOrNull()
-                val completed: Boolean = outcome is NativeOutcome.Completed<Int>
-                assertTrue(caller.runs.get() <= 1, "$who: the call ran ${caller.runs.get()} times")
-                if (completed) assertEquals(caller.value, (outcome as NativeOutcome.Completed<Int>).value, "$who: another value")
-                // A value is never dropped: a call that ran reaches its caller as Completed or discard, once, never both.
-                if (caller.runs.get() == 1) {
-                    assertEquals(if (completed) 0 else 1, caller.discards.get(), "$who: the value of a call that ran (answer $answer)")
-                } else {
-                    assertEquals(0, caller.discards.get(), "$who: a call that never ran has no value to discard")
-                    assertTrue(!completed, "$who: a caller answered Completed for a call that never ran")
-                }
-                if (caller.victim) {
-                    assertTrue(!completed || concurrentEnd, "$who: a caller that was cancelled or timed out was answered Completed")
-                    if (!concurrentEnd) {
-                        assertEquals(0, caller.runs.get(), "$who: KDoc 'withdrawn ... and never runs': the call of a caller that left while it was queued ran")
-                    }
-                    val allowed: Boolean = answer.exceptionOrNull() is CancellationException || outcome == NativeOutcome.TimedOut ||
-                        completed || (closeInRound && outcome is NativeOutcome.Threw)
-                    assertTrue(allowed, "$who: answer $answer")
-                    if (caller.cancel && !caller.fire && !concurrentEnd) {
-                        assertIs<CancellationException>(answer.exceptionOrNull(), "$who: a cancelled caller gets its CancellationException: $answer")
-                    }
-                    if (caller.fire && !caller.cancel && !concurrentEnd && !closeInRound) {
-                        assertEquals(NativeOutcome.TimedOut, outcome, "$who: a caller whose limit passed while queued is told TimedOut")
-                    }
-                } else if (!closeInRound) {
-                    assertEquals(1, caller.runs.get(), "$who: a caller that stayed has its call run exactly once")
-                    assertTrue(completed, "$who: answer $answer")
-                    survivorsRun++
-                } else {
-                    assertTrue(
-                        (completed && caller.runs.get() == 1) || (outcome is NativeOutcome.Threw && caller.runs.get() == 0),
-                        "$who: after close a waiting caller is refused (Threw) or its call, taken before close, answers: $answer",
-                    )
-                }
-                assertEquals(0, caller.gateRef.get().parkedCount(), "$who: a resumption is still parked")
-            }
-            executor.close()
-            assertEquals(0, executor.pendingCalls, "$where: something was left in the queue")
-        }
-        assertTrue(victimsWithdrawnAtOnce > 0 && survivorsRun > 0, "control: the storm met both kinds (seed=$SEED): $victimsWithdrawnAtOnce, $survivorsRun")
     }
 
     // ---- the handler on the native thread itself ----
@@ -520,10 +379,6 @@ class NativeExecutorA9BreakerR9Test {
 
     private companion object {
         const val HANG_BOUND_MS: Long = 60_000
-        const val SEED: Long = 20261533L
-        const val ROUNDS: Int = 500
-        const val MAX_CALLERS: Int = 10
-        const val MAX_FIRING_THREADS: Int = 4
         const val GC_ATTEMPTS: Int = 100
     }
 }

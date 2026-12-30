@@ -75,7 +75,7 @@ In a test that is not about timing, pass a long delay so nothing hides mid-asser
   holding the target after, the scrub time in the position label, and a drag that is cancelled —
   by the platform, by the bar being disabled, or by the player failing under the finger — leaving
   nothing frozen and seeking nothing; custom slots; `pauseOnBackground` at `ON_STOP`, off, and not
-  resuming; `rememberVideoPlayer` preparing per source, a superseded prepare cancelled and never
+  resuming; `rememberVideoPlayer` preparing per source, a superseded prepare replaced without an `Idle` in between and never
   starting playback (exactly one start, for the newer source), `autoPlay`, unloading on `null`,
   releasing on dispose; progress reporting only with a known duration; surface sizing per scale
   mode and keep-screen-on only while playing. A test-only seam replaces the platform surface in
@@ -93,5 +93,4 @@ In a test that is not about timing, pass a long delay so nothing hides mid-asser
 - **iOS** (`iosTest`): the idle-timer reference counting — two surfaces, the app's own value
   restored by the last one — as pure logic.
 
-Not covered, because it needs a real decoder and display: pictures actually coming out of Media3
-and `AVPlayerLayer`. Check those on a device.
+Pictures coming out of Media3 and `AVPlayerLayer` need a real decoder and display: check those on a device.

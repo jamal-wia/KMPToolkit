@@ -48,7 +48,7 @@ class JavaFxSoakAndMisuseR8AdversarialTest {
         Thread.getAllStackTraces().keys.filter { it.isAlive }.groupingBy { it.name.replace(Regex("[0-9]+"), "#") }.eachCount()
 
     private fun cycle(random: Random, weak: MutableList<WeakReference<Any>>, trace: StringBuilder = StringBuilder()) {
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         val player: VideoPlayer = createVideoPlayer(engine, VideoPlayerConfig(positionUpdateIntervalMs = 20L), Dispatchers.Default)
         weak += WeakReference(engine); weak += WeakReference(player)
         val loads: MutableList<Job> = mutableListOf()

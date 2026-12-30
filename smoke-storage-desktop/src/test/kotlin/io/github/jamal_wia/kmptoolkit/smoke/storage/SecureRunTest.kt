@@ -19,7 +19,7 @@ import kotlinx.coroutines.withTimeout
  * the cleanup on every way out, the control that the key item is found at the derived identity, and the report of a failure. The store is
  * a fake that makes its key item in a fake keychain on the first `put`, exactly as the real one does, so "the item existed before the
  * cleanup" is a control the tests can assert, and a leftover is visible.
- * (Breaker round 2, finding M1: the failure path of a secure run was unguarded and untested.)
+ * (Breaker round 2, finding M1: the failure path of a secure run was unguarded.)
  */
 class SecureRunTest {
 
