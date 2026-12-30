@@ -697,6 +697,9 @@ internal class DesktopCaptureEngine(
              * the app is the recorder's to say; under any other the input is dead.
              */
             private fun nothingToRecordFrom(dead: DesktopCaptureStream, error: DesktopAudioException) {
+                // A resume opened another one meanwhile: that one records.
+                val now: DesktopCaptureStream? = stream.value
+                if (now != null && now !== dead) return
                 if (request.interruptions.inputLost == InterruptionAction.PAUSE && scope == null) {
                     if (stream.compareAndSet(dead, null)) dead.close()
                     emit(index, EngineEvent.InputGone(error.platformCode?.toInt()))
@@ -785,8 +788,10 @@ internal class DesktopCaptureEngine(
             }
 
             /** Whether this track records a headset of one of [priority]'s kinds. */
-            fun records(priority: List<HeadsetKind>): Boolean {
-                val id: String = deviceId.value ?: return false
+            fun records(priority: List<HeadsetKind>): Boolean =
+                deviceId.value?.let { listed(it, priority) } ?: false
+
+            private fun listed(id: String, priority: List<HeadsetKind>): Boolean {
                 val kinds: List<DesktopDeviceKind> = priority.map { it.toDesktop() }
                 return host.devices.value.any { it.id == id && it.isInput && it.kind in kinds }
             }
@@ -798,7 +803,15 @@ internal class DesktopCaptureEngine(
                 if (strict && followed != null && !records(followed.priority)) {
                     return RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
                 }
-                val error: RecorderError = openChosen(operation) ?: return null
+                var error: RecorderError = openChosen(operation) ?: return null
+                // The other listed headsets come before the default.
+                while (followed != null) {
+                    val refused: String = deviceId.value ?: break
+                    failed.update { it + refused }
+                    val next: String = bestOf(followed.priority)?.takeIf { listed(it, followed.priority) } ?: break
+                    deviceId.value = next
+                    error = openChosen(operation) ?: return null
+                }
                 // A headset that will not open must not fail the recording: the default records instead, as it does
                 // for a chosen device that may be replaced.
                 val replaceable: Boolean = followed != null ||
@@ -1019,7 +1032,12 @@ internal class DesktopCaptureEngine(
                     try {
                         fresh.start()
                     } catch (error: DesktopAudioException) {
-                        if (followed == null) return false
+                        if (followed == null) {
+                            // Left in place, a resume would take the unstarted stream for a running one.
+                            if (stream.compareAndSet(fresh, null)) fresh.close()
+                            deviceId.value = before
+                            return false
+                        }
                         // The old stream is gone: treated as a death of the new one, or nothing would record.
                         followAway(fresh, error)
                         return true

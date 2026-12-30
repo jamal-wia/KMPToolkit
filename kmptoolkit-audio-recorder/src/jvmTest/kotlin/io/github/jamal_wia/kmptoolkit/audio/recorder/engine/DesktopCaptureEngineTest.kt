@@ -1347,5 +1347,63 @@ class DesktopCaptureEngineTest {
         engine.close()
     }
 
+    private fun pausingOnLoss(pause: PauseBehavior) =
+        ruled(InterruptionRules(inputLost = InterruptionAction.PAUSE), pause = pause)
+
+    @Test
+    fun `a replacement that opens and will not start is not left for a resume`() = runTest {
+        val engine = engine()
+        engine.opened(pausingOnLoss(PauseBehavior.KEEP_INPUT))
+        engine.start()
+        host.captures.single().deliver(0.5f)
+        host.startFailureFor = { DesktopAudioError.BUSY }
+
+        host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+        engine.pause()
+
+        assertTrue(host.captures.all { it.closed })
+        assertEquals(EngineEvent.InputGone(null), sink.kinds().last())
+        host.startFailureFor = { null }
+        assertEquals(EngineCallResult.Success, engine.resume())
+        assertTrue(host.captures.last().running)
+        engine.close()
+    }
+
+    @Test
+    fun `an input is not told gone once a resume has opened another`() = runTest {
+        val engine = engine()
+        engine.opened(pausingOnLoss(PauseBehavior.RELEASE_INPUT))
+        engine.start()
+        host.captures.single().deliver(0.5f)
+        // While the replacement is being opened, the app's pause and resume open one of their own.
+        host.onOpenCapture = {
+            host.onOpenCapture = {}
+            engine.pause()
+            engine.resume()
+            host.openFailure = DesktopAudioError.DEVICE_NOT_FOUND
+        }
+
+        host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+
+        assertFalse(sink.kinds().any { it is EngineEvent.InputGone }, "${sink.kinds()}")
+        assertTrue(host.captures.last().running)
+        engine.close()
+    }
+
+    @Test
+    fun `a headset that will not open gives way to the next listed one`() = runTest {
+        for (start in listOf(InputStart.WaitOrFail(), InputStart.WaitOrFallBack(), InputStart.Immediate)) {
+            val host = native(builtin, usbMic, buds)
+            host.openFailureFor = { id -> DesktopAudioError.BUSY.takeIf { id == "usb" } }
+            val engine = engine(host)
+
+            engine.opened(ruled(InterruptionRules(), InputSelection.ConnectedHeadset(), start = start))
+
+            assertEquals("bt", host.recording(), "$start")
+            assertEquals(0, currentTime, "$start")
+            engine.close()
+        }
+    }
+
 }
 
