@@ -297,7 +297,7 @@ class InterruptionRulesTest {
                 TrackLayout.Separate,
             ),
             format = CaptureFormat(sampleRate = 22_050),
-            id = RecordingId.random(),
+            id = RecordingId("combined"),
             interruptions = InterruptionRules(audioTaken = PAUSE, phoneCall = CONTINUE, inputLost = STOP),
             pause = PauseBehavior.KEEP_INPUT,
             preRoll = 1.seconds,

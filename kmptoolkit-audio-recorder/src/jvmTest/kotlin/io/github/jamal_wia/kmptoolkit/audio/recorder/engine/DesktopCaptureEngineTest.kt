@@ -1246,8 +1246,10 @@ class DesktopCaptureEngineTest {
         assertFalse(opening.isCompleted)
 
         host.openFailure = null
-        host.devices.value = host.devices.value +
-            DesktopDevice("other", "Other", isInput = true, isOutput = false)
+        host.devices.value = listOf(
+            DesktopDevice("usb", "USB mic", isInput = true, isOutput = false),
+            DesktopDevice("other", "Other", isInput = true, isOutput = false),
+        )
         runCurrent()
 
         assertIs<EngineOpenResult.Opened>(opening.await())
