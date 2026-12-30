@@ -127,6 +127,10 @@ public class ScriptedAudioInput(
      * that waits for its input ([io.github.jamal_wia.kmptoolkit.audio.recorder.InputStart]) waits this out; otherwise,
      * or when the wait is over first, it records from what is ready until [connectHeadset] brings the link up.
      *
+     * With a delay or an [io.github.jamal_wia.kmptoolkit.audio.recorder.InputStart], a
+     * [InputSelection.BluetoothHeadset] or a `WaitOrFail` of [InputSelection.PreferWired] fails at once where no such
+     * headset is connected; [InputSelection.Device] is not modelled.
+     *
      * @since 8.1.0
      */
     public var bluetoothLinkDelay: Duration = Duration.ZERO
@@ -242,7 +246,10 @@ public class ScriptedAudioInput(
         stays = followed?.switching == HeadsetSwitching.STAY_WITH_CURRENT
         recordingRate = spec.request.format.sampleRate
         linkDown = bluetoothLinkDelay > Duration.ZERO
-        val refusal: RecorderError? = if (selection is InputSelection.BluetoothHeadset && followed == null) {
+        val wired: Boolean = HeadsetKind.WIRED in connectedHeadsets || HeadsetKind.USB in connectedHeadsets
+        val refusal: RecorderError? = if (selection == InputSelection.PreferWired && start is InputStart.WaitOrFail) {
+            absent().takeUnless { wired }
+        } else if (selection is InputSelection.BluetoothHeadset && followed == null) {
             refusalOfLink(start)
         } else {
             refusalOfStart(start, followed)
@@ -276,17 +283,24 @@ public class ScriptedAudioInput(
             linkDown = bluetoothLinkDelay > timeout
         }
         if (start !is InputStart.WaitOrFail || winner(followed.priority) != null) return null
-        return RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+        return absent()
     }
+
+    private fun absent(): RecorderError =
+        RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
 
     /** A Bluetooth headset that must record is waited for, for four seconds where no start says how long. */
     private suspend fun refusalOfLink(start: InputStart?): RecorderError? {
+        // As on the platforms, a headset nobody connected is not waited for. A script of 8.0.0, with neither a start
+        // nor a link delay, needs no headset.
+        val scripted: Boolean = start != null || bluetoothLinkDelay > Duration.ZERO
+        if (scripted && HeadsetKind.BLUETOOTH !in connectedHeadsets) return absent()
         if (!linkDown) return null
         val timeout: Duration = (start as? InputStart.WaitOrFail)?.timeout ?: 4.seconds
         delay(minOf(bluetoothLinkDelay, timeout))
         linkDown = bluetoothLinkDelay > timeout
         if (!linkDown) return null
-        return RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+        return absent()
     }
 
     override fun start(): EngineCallResult {

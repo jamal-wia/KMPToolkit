@@ -234,4 +234,28 @@ class InputStartTest {
         InputStart.WaitOrFail(100.milliseconds)
         InputStart.WaitOrFallBack(30.seconds)
     }
+    @Test
+    fun aHeadsetNobodyConnectedIsNotWaitedForAndFailsAtOnce() = runTest {
+        val cases: List<Triple<InputSelection, InputStart?, Duration>> = listOf(
+            Triple(InputSelection.BluetoothHeadset(), InputStart.WaitOrFail(), Duration.ZERO),
+            Triple(InputSelection.BluetoothHeadset(), InputStart.WaitOrFail(), 3.seconds),
+            Triple(InputSelection.BluetoothHeadset(), null, 3.seconds),
+            Triple(InputSelection.PreferWired, InputStart.WaitOrFail(), Duration.ZERO),
+        )
+        for ((selection, start, link) in cases) {
+            val (result, took) = prepare(selection, start, link)
+
+            val failure = assertIs<RecorderResult.Failure>(result, "$selection $start $link")
+            assertIs<RecorderError.InputUnavailable>(failure.error, "$selection $start $link")
+            assertEquals(0, took, "$selection $start $link")
+        }
+    }
+
+    @Test
+    fun aScriptWithoutAStartNeedsNoBluetoothHeadset() = runTest {
+        val (result, _) = prepare(InputSelection.BluetoothHeadset(), null, Duration.ZERO)
+
+        assertIs<RecorderResult.Success<PreparedRecording>>(result)
+    }
+
 }
