@@ -219,11 +219,15 @@ abstract interface io.github.jamal_wia.kmptoolkit.core/ReentrantLockHandle { // 
 sealed interface io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent|null[0]
     final class InterruptionBegan : io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan|null[0]
         constructor <init>(kotlin/Boolean, kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.<init>|<init>(kotlin.Boolean;kotlin.Boolean){}[0]
+        constructor <init>(kotlin/Boolean, kotlin/Boolean, kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.<init>|<init>(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
 
         final val builtInMicMuted // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.builtInMicMuted|{}builtInMicMuted[0]
             final fun <get-builtInMicMuted>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.builtInMicMuted.<get-builtInMicMuted>|<get-builtInMicMuted>(){}[0]
         final val wasSuspended // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.wasSuspended|{}wasSuspended[0]
             final fun <get-wasSuspended>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.wasSuspended.<get-wasSuspended>|<get-wasSuspended>(){}[0]
+
+        final var routeDisconnected // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.routeDisconnected|{}routeDisconnected[0]
+            final fun <get-routeDisconnected>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.routeDisconnected.<get-routeDisconnected>|<get-routeDisconnected>(){}[0]
 
         final fun component1(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.component1|component1(){}[0]
         final fun component2(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.component2|component2(){}[0]

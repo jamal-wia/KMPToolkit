@@ -53,6 +53,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/FakeAud
 	public final fun setSupportReport (Lio/github/jamal_wia/kmptoolkit/audio/recorder/SupportReport;)V
 	public final fun simulateInterruption (Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionReason;)Z
 	public final fun simulateOutputFailure-X-SV1YU (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/OutputError;)Z
+	public final fun simulatePause (Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionReason;)Z
 	public fun start ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderResult;
 	public fun stop (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun support (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -138,6 +139,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/Scripte
 	public final fun connectHeadset (Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;)V
 	public final fun disconnectHeadset (Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;)V
 	public final fun getActualInput ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput;
+	public final fun getBluetoothLinkDelay-UwyO8pc ()J
 	public final fun getCloseCount ()I
 	public final fun getConnectedHeadsets ()Ljava/util/Set;
 	public fun getDevices ()Lkotlinx/coroutines/flow/StateFlow;
@@ -154,6 +156,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/Scripte
 	public final fun play ()I
 	public fun resume ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineCallResult;
 	public final fun setActualInput (Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput;)V
+	public final fun setBluetoothLinkDelay-LRDsOJo (J)V
 	public final fun setOpenFailure (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError;)V
 	public final fun setPermissionState (Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;)V
 	public final fun setSupportAnswer (Lkotlin/jvm/functions/Function1;)V

@@ -160,6 +160,18 @@ final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/InputSignal : kot
     final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.recorder/InputSignal> // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSignal.values|values#static(){}[0]
 }
 
+final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction> { // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction|null[0]
+    enum entry CONTINUE // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction.CONTINUE|null[0]
+    enum entry PAUSE // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction.PAUSE|null[0]
+    enum entry STOP // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction.STOP|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction> // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction> // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction.values|values#static(){}[0]
+}
+
 final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionPolicy : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionPolicy> { // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionPolicy|null[0]
     enum entry CONTINUE // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionPolicy.CONTINUE|null[0]
     enum entry STOP // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionPolicy.STOP|null[0]
@@ -527,6 +539,19 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEven
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.Died.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.Died.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.Died.toString|toString(){}[0]
+    }
+
+    final class InPhoneCall : io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent { // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InPhoneCall|null[0]
+        constructor <init>(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InPhoneCall.<init>|<init>(kotlin.Boolean){}[0]
+
+        final val active // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InPhoneCall.active|{}active[0]
+            final fun <get-active>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InPhoneCall.active.<get-active>|<get-active>(){}[0]
+
+        final fun component1(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InPhoneCall.component1|component1(){}[0]
+        final fun copy(kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InPhoneCall // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InPhoneCall.copy|copy(kotlin.Boolean){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InPhoneCall.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InPhoneCall.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InPhoneCall.toString|toString(){}[0]
     }
 
     final class InputChanged : io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent { // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.InputChanged|null[0]
@@ -1472,11 +1497,14 @@ abstract class io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources { // i
         final fun <get-layout>(): io.github.jamal_wia.kmptoolkit.audio.recorder/TrackLayout? // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources.layout.<get-layout>|<get-layout>(){}[0]
     final val microphoneInput // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources.microphoneInput|{}microphoneInput[0]
         final fun <get-microphoneInput>(): io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection? // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources.microphoneInput.<get-microphoneInput>|<get-microphoneInput>(){}[0]
+    final val microphoneStart // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources.microphoneStart|{}microphoneStart[0]
+        final fun <get-microphoneStart>(): io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart? // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources.microphoneStart.<get-microphoneStart>|<get-microphoneStart>(){}[0]
 
     final object Companion { // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources.Companion|null[0]
         final fun combined(io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources, io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources, io.github.jamal_wia.kmptoolkit.audio.recorder/TrackLayout): io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources.Companion.combined|combined(io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources;io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources;io.github.jamal_wia.kmptoolkit.audio.recorder.TrackLayout){}[0]
         final fun deviceAudio(io.github.jamal_wia.kmptoolkit.audio.recorder/DeviceAudioScope): io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources.Companion.deviceAudio|deviceAudio(io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope){}[0]
         final fun microphone(io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection = ...): io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources.Companion.microphone|microphone(io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection){}[0]
+        final fun microphone(io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection, io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart): io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources.Companion.microphone|microphone(io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection;io.github.jamal_wia.kmptoolkit.audio.recorder.InputStart){}[0]
     }
 }
 
@@ -1605,6 +1633,34 @@ abstract class io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection { //
 
     final object SystemDefault : io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.SystemDefault|null[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.SystemDefault.toString|toString(){}[0]
+    }
+}
+
+abstract class io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart|null[0]
+    final class WaitOrFail : io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFail|null[0]
+        constructor <init>(kotlin.time/Duration = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFail.<init>|<init>(kotlin.time.Duration){}[0]
+
+        final val timeout // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFail.timeout|{}timeout[0]
+            final fun <get-timeout>(): kotlin.time/Duration // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFail.timeout.<get-timeout>|<get-timeout>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFail.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFail.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFail.toString|toString(){}[0]
+    }
+
+    final class WaitOrFallBack : io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFallBack|null[0]
+        constructor <init>(kotlin.time/Duration = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFallBack.<init>|<init>(kotlin.time.Duration){}[0]
+
+        final val timeout // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFallBack.timeout|{}timeout[0]
+            final fun <get-timeout>(): kotlin.time/Duration // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFallBack.timeout.<get-timeout>|<get-timeout>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFallBack.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFallBack.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.WaitOrFallBack.toString|toString(){}[0]
+    }
+
+    final object Immediate : io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.Immediate|null[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder/InputStart.Immediate.toString|toString(){}[0]
     }
 }
 
@@ -1839,6 +1895,21 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder/EncodedOutput : io.git
     final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder/EncodedOutput.toString|toString(){}[0]
 }
 
+final class io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules { // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules|null[0]
+    constructor <init>(io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction;io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction;io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction){}[0]
+
+    final val audioTaken // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules.audioTaken|{}audioTaken[0]
+        final fun <get-audioTaken>(): io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules.audioTaken.<get-audioTaken>|<get-audioTaken>(){}[0]
+    final val inputLost // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules.inputLost|{}inputLost[0]
+        final fun <get-inputLost>(): io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules.inputLost.<get-inputLost>|<get-inputLost>(){}[0]
+    final val phoneCall // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules.phoneCall|{}phoneCall[0]
+        final fun <get-phoneCall>(): io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionAction // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules.phoneCall.<get-phoneCall>|<get-phoneCall>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules.toString|toString(){}[0]
+}
+
 final class io.github.jamal_wia.kmptoolkit.audio.recorder/LevelReading { // io.github.jamal_wia.kmptoolkit.audio.recorder/LevelReading|null[0]
     constructor <init>(kotlin/Long, kotlin/Float, kotlin/Float, kotlin/Float) // io.github.jamal_wia.kmptoolkit.audio.recorder/LevelReading.<init>|<init>(kotlin.Long;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
 
@@ -2023,6 +2094,7 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingOutputs { // 
 
 final class io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest { // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest|null[0]
     constructor <init>(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingOutputs, io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/CaptureFormat = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/ProcessingRequest = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingId = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionPolicy = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/DeviceLossPolicy = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/PauseBehavior = ..., kotlin.time/Duration = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/StartTrigger = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/SplitPolicy? = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/Monitoring? = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/LevelSettings = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingStorage = ..., kotlin/Long = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy? = ..., kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/InputSignal = ..., kotlin.time/Duration = ..., kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingOutputs;io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources;io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat;io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest;io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingId;io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy;io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy;io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior;kotlin.time.Duration;io.github.jamal_wia.kmptoolkit.audio.recorder.StartTrigger;io.github.jamal_wia.kmptoolkit.audio.recorder.SplitPolicy?;io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring?;io.github.jamal_wia.kmptoolkit.audio.recorder.LevelSettings;io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingStorage;kotlin.Long;io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy?;kotlin.Boolean;io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal;kotlin.time.Duration;kotlin.Boolean){}[0]
+    constructor <init>(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingOutputs, io.github.jamal_wia.kmptoolkit.audio.recorder/AudioSources = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/CaptureFormat = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/ProcessingRequest = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingId = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules, io.github.jamal_wia.kmptoolkit.audio.recorder/PauseBehavior = ..., kotlin.time/Duration = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/StartTrigger = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/SplitPolicy? = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/Monitoring? = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/LevelSettings = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingStorage = ..., kotlin/Long = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy? = ..., kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/InputSignal = ..., kotlin.time/Duration = ..., kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingOutputs;io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources;io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat;io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest;io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingId;io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionRules;io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior;kotlin.time.Duration;io.github.jamal_wia.kmptoolkit.audio.recorder.StartTrigger;io.github.jamal_wia.kmptoolkit.audio.recorder.SplitPolicy?;io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring?;io.github.jamal_wia.kmptoolkit.audio.recorder.LevelSettings;io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingStorage;kotlin.Long;io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy?;kotlin.Boolean;io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal;kotlin.time.Duration;kotlin.Boolean){}[0]
 
     final val deviceLoss // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest.deviceLoss|{}deviceLoss[0]
         final fun <get-deviceLoss>(): io.github.jamal_wia.kmptoolkit.audio.recorder/DeviceLossPolicy // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest.deviceLoss.<get-deviceLoss>|<get-deviceLoss>(){}[0]
@@ -2034,6 +2106,8 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest { // 
         final fun <get-inputSignal>(): io.github.jamal_wia.kmptoolkit.audio.recorder/InputSignal // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest.inputSignal.<get-inputSignal>|<get-inputSignal>(){}[0]
     final val interruption // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest.interruption|{}interruption[0]
         final fun <get-interruption>(): io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionPolicy // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest.interruption.<get-interruption>|<get-interruption>(){}[0]
+    final val interruptions // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest.interruptions|{}interruptions[0]
+        final fun <get-interruptions>(): io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionRules // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest.interruptions.<get-interruptions>|<get-interruptions>(){}[0]
     final val level // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest.level|{}level[0]
         final fun <get-level>(): io.github.jamal_wia.kmptoolkit.audio.recorder/LevelSettings // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest.level.<get-level>|<get-level>(){}[0]
     final val minimumFreeSpaceBytes // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest.minimumFreeSpaceBytes|{}minimumFreeSpaceBytes[0]
