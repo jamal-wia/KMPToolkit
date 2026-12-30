@@ -521,11 +521,13 @@ internal class DesktopCaptureEngine(
 
         private fun resumeNow(): EngineCallResult {
             tracks.forEach { it.forgetDelivery() }
-            if (request.pause == PauseBehavior.KEEP_INPUT) {
+            // A kept input that was lost meanwhile is opened anew, like a released one.
+            if (request.pause == PauseBehavior.KEEP_INPUT && tracks.all { it.isOpen }) {
                 tracks.forEach { it.announceNextAudio() }
                 paused.value = false
                 return EngineCallResult.Success
             }
+            tracks.forEach { it.release() }
             val refused: RecorderError? = tracks.firstNotNullOfOrNull { it.open(RecorderOperation.RESUME) }
             if (refused != null) {
                 tracks.forEach { it.release() }
@@ -668,7 +670,19 @@ internal class DesktopCaptureEngine(
                     if (best == null) break
                     failed.update { it + best }
                 }
-                emit(index, EngineEvent.Died(error.platformCode?.toInt()))
+                nothingToRecordFrom(dead, error)
+            }
+
+            /**
+             * No other device opens in the place of [dead]. A recording that pauses for a lost input waits for the app,
+             * whose resume opens anew; any other has no input left.
+             */
+            private fun nothingToRecordFrom(dead: DesktopCaptureStream, error: DesktopAudioException) {
+                if (request.interruptions.inputLost == InterruptionAction.PAUSE && started.value) {
+                    if (stream.compareAndSet(dead, null)) dead.close()
+                } else {
+                    emit(index, EngineEvent.Died(error.platformCode?.toInt()))
+                }
             }
 
             private fun tellLoss() {
@@ -879,6 +893,8 @@ internal class DesktopCaptureEngine(
                     ?: open.format.channelCount.takeIf { it != request.format.channelCount }
             }
 
+            val isOpen: Boolean get() = stream.value != null
+
             fun release() {
                 stream.getAndUpdate { null }?.close()
             }
@@ -928,8 +944,10 @@ internal class DesktopCaptureEngine(
                 } else {
                     // Told before the input that replaces it.
                     if (gone && scope == null && onLoss == InterruptionAction.PAUSE) emit(index, EngineEvent.DeviceLost)
-                    if (!gone || scope != null || !reader.delivered || !followDefault(dead)) {
+                    if (!gone || scope != null || !reader.delivered) {
                         emit(index, EngineEvent.Died(error.platformCode?.toInt()))
+                    } else if (!followDefault(dead)) {
+                        nothingToRecordFrom(dead, error)
                     }
                 }
             }
