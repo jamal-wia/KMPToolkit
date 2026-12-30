@@ -235,6 +235,8 @@ class AvEngineCaptureRouteLossTest {
             interrupted(),
         )
         assertTrue(sink.events.none { it is EngineEvent.Died }, sink.events.toString())
+        // Nothing else would say it is over: a rule that goes on by itself ends the recording on this.
+        assertEquals(listOf(false), sink.events.filterIsInstance<EngineEvent.InterruptionEnded>().map { it.shouldResume })
         control.refuseActivation = null
         port.instances.last().refuseStarts = 0
         assertEquals(EngineCallResult.Success, capture.resume())
@@ -460,5 +462,115 @@ class AvEngineCaptureRouteLossTest {
         assertEquals(0, currentTime)
         capture.close()
     }
+    @Test
+    fun aLossBeforeTheRecorderStarts_underAPausingRule_leavesTheInputRunning() = runTest {
+        for (input in followedAndOthers) {
+            platform.ports = listOf(mic, usb)
+            platform.current = usb
+            val capture = engine()
+            val request = ruled(input, InterruptionRules(inputLost = InterruptionAction.PAUSE))
+            assertIs<EngineOpenResult.Opened>(capture.open(EngineOpenSpec(request, 7), sink))
+            // A pre-roll or a trigger starts the input at prepare; the recorder's start does not reach the engine.
+            assertEquals(EngineCallResult.Success, capture.start())
+
+            disconnect()
+            advanceUntilIdle()
+            sink.audio.clear()
+            platform.block(block(2 * SECOND))
+
+            assertTrue(running, "$input")
+            assertEquals(1, sink.audio.size, "$input")
+            capture.close()
+        }
+    }
+
+    /** A releasing pause restores the app's category, under which the system lists no headset. */
+    private fun categoryRestored() {
+        platform.ports = listOf(mic)
+        platform.current = mic
+        routeChange()
+    }
+
+    @Test
+    fun aPauseThatReleasedTheInput_isNotTakenForALostHeadset() = runTest {
+        for (input in followedAndOthers) {
+            for (action in listOf(InterruptionAction.STOP, InterruptionAction.PAUSE)) {
+                val cell = "$input $action"
+                platform.ports = listOf(mic, usb)
+                platform.current = usb
+                val capture = recording(ruled(input, InterruptionRules(inputLost = action)))
+                capture.pause()
+
+                categoryRestored()
+                platform.ports = listOf(mic, usb)
+                platform.current = usb
+                assertEquals(EngineCallResult.Success, capture.resume(), cell)
+                routeChange()
+
+                assertEquals(0, lost(), cell)
+                assertEquals(emptyList(), inputs(), cell)
+                capture.close()
+            }
+        }
+    }
+
+    @Test
+    fun aHeadsetThatLeftDuringAReleasedPause_isFoundOnResume() = runTest {
+        for (input in followedAndOthers) {
+            for (action in InterruptionAction.entries) {
+                val cell = "$input $action"
+                platform.ports = listOf(mic, usb)
+                platform.current = usb
+                val capture = recording(ruled(input, InterruptionRules(inputLost = action)))
+                capture.pause()
+
+                unplug()
+                routeChange()
+                assertEquals(0, lost(), cell)
+                assertEquals(EngineCallResult.Success, capture.resume(), cell)
+                routeChange()
+
+                assertEquals(if (action == InterruptionAction.STOP) 1 else 0, lost(), cell)
+                assertEquals(listOf<String?>("mic"), inputs(), cell)
+                assertTrue(running, cell)
+                capture.close()
+            }
+        }
+    }
+
+    @Test
+    fun aChosenDeviceLostWhileRecording_isNotAskedForByAResume() = runTest {
+        val capture = recording(
+            ruled(InputSelection.Device(AudioDeviceId("usb")), InterruptionRules(inputLost = InterruptionAction.PAUSE)),
+        )
+        disconnect()
+        capture.pause()
+
+        assertEquals(EngineCallResult.Success, capture.resume())
+        assertTrue(running)
+    }
+
+    @Test
+    fun aStrictWaitForAChosenBluetoothDevice_failsWithoutItsLink() = runTest {
+        for (linkUp in listOf(false, true)) {
+            platform.ports = listOf(mic, buds)
+            platform.current = mic
+            val capture = engine()
+            val request =
+                ruled(InputSelection.Device(AudioDeviceId("buds")), InterruptionRules(), InputStart.WaitOrFail(2.seconds))
+            val opening = async { capture.open(EngineOpenSpec(request, 7), sink) }
+            runCurrent()
+            if (linkUp) {
+                platform.current = buds
+                routeChange()
+            }
+            advanceTimeBy(3.seconds)
+
+            val result = opening.await()
+            assertEquals(linkUp, result is EngineOpenResult.Opened, "$linkUp $result")
+            capture.close()
+        }
+    }
+
 }
 

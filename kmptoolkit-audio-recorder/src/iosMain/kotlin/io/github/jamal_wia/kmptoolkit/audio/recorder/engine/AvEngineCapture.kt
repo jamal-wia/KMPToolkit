@@ -331,6 +331,8 @@ internal class AvEngineCapture(
             return EngineCallResult.Failure(failure)
         }
         lock.exclusive { capture.interrupted = false }
+        // What the route did while the session was not held is looked at now.
+        capture.routeChanged()
         return EngineCallResult.Success
     }
 
@@ -468,6 +470,9 @@ internal class AvEngineCapture(
         var outputKind: AudioOutputKind? = null
         private var preferredId: String? = null
 
+        /** A chosen device left: a resume takes the system's choice where it is still gone. */
+        private var pinnedLost: Boolean = false
+
         /** The wanted and the then current port of the last repeated wish of a followed headset. */
         private var repeated: Pair<String, String>? = null
 
@@ -539,7 +544,7 @@ internal class AvEngineCapture(
 
         /** Session and port only. */
         fun take(operation: RecorderOperation): RecorderError? =
-            releasingOnFailure(operation) { if (managesAudioSession) takeSession() else null }
+            releasingOnFailure(operation) { if (managesAudioSession) takeSession(operation) else null }
 
         fun attach(operation: RecorderOperation): RecorderError? = releasingOnFailure(operation) {
             attachments.exclusive {
@@ -556,7 +561,8 @@ internal class AvEngineCapture(
         suspend fun awaitInput(timeout: Duration): RecorderError? {
             withTimeoutOrNull(timeout) { routeRevision.first { linkSettled() } }
             if (request.sources.microphoneStart !is InputStart.WaitOrFail) return null
-            val current: InputKind? = platform.currentInput()?.kind
+            val recording: AudioDeviceInfo? = platform.currentInput()
+            val current: InputKind? = recording?.kind
             val got: Boolean = when (val wanted: InputSelection = selection) {
                 is InputSelection.ConnectedHeadset -> wanted.priority.any { kind: HeadsetKind ->
                     // A cable that is there records, whatever the link does.
@@ -565,6 +571,9 @@ internal class AvEngineCapture(
                 }
 
                 is InputSelection.BluetoothHeadset -> current in HeadsetKind.BLUETOOTH.ports()
+                is InputSelection.Device -> platform.inputs().firstOrNull { it.id == wanted.id }
+                    .let { it != null && (it.kind !in HeadsetKind.BLUETOOTH.ports() || recording?.id == it.id) }
+
                 else -> true
             }
             if (got) return null
@@ -610,16 +619,27 @@ internal class AvEngineCapture(
             lock.exclusive { hold }?.setPrefersNoSystemAlertInterruptions(recording)
         }
 
-        private fun takeSession(): RecorderError? {
+        /**
+         * Looks for a loss that happened while the input was released, when the port list could not be trusted. Only a
+         * stopping rule hears of it: a pausing one does not pause again what the app resumes.
+         */
+        private fun lostWhileReleased() {
+            val lost: Boolean = lock.exclusive { takeLoss(deviceList.value) }
+            if (lost && request.interruptions.inputLost == InterruptionAction.STOP) report(EngineEvent.DeviceLost)
+        }
+
+        private fun takeSession(operation: RecorderOperation): RecorderError? {
             val taken: AudioSessionHold = acquireSession()
             // A hold left from a lease the retry lost is given up only now, so the session stays active.
             lock.exclusive { hold.also { hold = taken } }?.release()
             deviceList.value = platform.inputs()
+            if (operation == RecorderOperation.RESUME) lostWhileReleased()
             val inUse: String? = lock.exclusive { preferredId }
-            return when (
-                val route: IosRoute =
-                    iosStartRoute(selection, request.sources.microphoneStart, deviceList.value, inUse)
-            ) {
+            val chosen: IosRoute =
+                iosStartRoute(selection, request.sources.microphoneStart, deviceList.value, inUse)
+            val gone: Boolean = chosen is IosRoute.Unavailable && selection is InputSelection.Device &&
+                lock.exclusive { pinnedLost }
+            return when (val route: IosRoute = if (gone) IosRoute.Port(null) else chosen) {
                 is IosRoute.Unavailable -> route.error
                 is IosRoute.Port -> {
                     val port: String? = route.port?.id?.value
@@ -1008,6 +1028,7 @@ internal class AvEngineCapture(
 
         private fun regainAgain() {
             var interruption: EngineEvent? = null
+            var gaveUp = false
             var regained = false
             attachments.exclusive {
                 val wanted: Boolean = lock.exclusive {
@@ -1023,11 +1044,14 @@ internal class AvEngineCapture(
                         sessionAway = false
                         interrupted = true
                         absorbedDisconnect = false
+                        // Nothing will say this interruption is over: a recording that captures is told so here.
+                        gaveUp = delivering
                         EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
                     }
                 }
             }
             report(interruption)
+            if (gaveUp) report(EngineEvent.InterruptionEnded(shouldResume = false))
             if (regained) routeChanged()
         }
 
@@ -1043,9 +1067,12 @@ internal class AvEngineCapture(
 
         // Called with `lock` held. True when the device that records, or the pinned one, is not among [inputs].
         private fun takeLoss(inputs: List<AudioDeviceInfo>): Boolean {
+            // Without the session the system lists what the app's own category allows, which says nothing.
+            if (managesAudioSession && hold == null) return false
             val preferred: String? = preferredId
             if (!follows && preferred != null && inputs.none { it.id.value == preferred }) {
                 preferredId = null
+                pinnedLost = true
                 if (inputId == preferred) inputId = null
                 return true
             }
@@ -1058,11 +1085,13 @@ internal class AvEngineCapture(
             return true
         }
 
-        // Called with `attachments` held. True when the loss ends or pauses the recording: nothing is restarted then.
+        // Called with `attachments` held. True when the loss ends the recording: nothing is restarted then.
         private fun lostInput(): Boolean {
             val inputs: List<AudioDeviceInfo> = platform.inputs()
             if (!lock.exclusive { takeLoss(inputs) }) return false
-            val ends: Boolean = request.interruptions.inputLost != InterruptionAction.CONTINUE
+            // A pausing rule pauses only a recording that captures, which the engine cannot tell: it goes on until
+            // the recorder pauses it.
+            val ends: Boolean = request.interruptions.inputLost == InterruptionAction.STOP
             // No retry of the engine may report it dead, or restart it, while the recorder acts on the loss.
             if (ends) lock.exclusive { interrupted = true }
             report(EngineEvent.DeviceLost)
@@ -1126,7 +1155,7 @@ internal class AvEngineCapture(
             }
         }
 
-        private fun routeChanged() {
+        fun routeChanged() {
             followHeadset()
             val inputs: List<AudioDeviceInfo> = platform.inputs()
             val port: AudioDeviceInfo? = platform.currentInput()
@@ -1136,7 +1165,8 @@ internal class AvEngineCapture(
                 if (current !== this) return@exclusive emptyList()
                 val found: MutableList<EngineEvent> = mutableListOf()
                 if (takeLoss(inputs)) found.add(EngineEvent.DeviceLost)
-                if (port != null && port.id.value != inputId) {
+                // A released input records from nowhere.
+                if (port != null && port.id.value != inputId && (!managesAudioSession || hold != null)) {
                     inputId = port.id.value
                     found.add(EngineEvent.InputChanged(ActualInput(port, port.kind, deviceRate, signal)))
                 }

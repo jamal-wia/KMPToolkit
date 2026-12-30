@@ -207,7 +207,10 @@ class AppAudioCaptureTest {
         advanceUntilIdle()
 
         assertEquals(
-            listOf<EngineEvent>(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false))),
+            listOf(
+                EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false)),
+                EngineEvent.InterruptionEnded(shouldResume = false),
+            ),
             sink.events,
         )
     }
@@ -291,4 +294,24 @@ class AppAudioCaptureTest {
         assertIs<RecorderError.UnsupportedSource>(assertIs<EngineOpenResult.Refused>(result).error)
         assertEquals(emptyList(), control.log)
     }
+    @Test
+    fun aRefusedRestartAfterALostRoute_isTriedOnceMore() = runTest {
+        for (refusals in listOf(1, 2)) {
+            sink.events.clear()
+            val capture = capture(manages = true, scheduler = testScheduler)
+            capture.open(EngineOpenSpec(request(AudioSources.deviceAudio(DeviceAudioScope.ThisApp)), 3), sink)
+            capture.start()
+            val engine = port.instances.last()
+            engine.refuseStarts = refusals
+
+            routeDisconnected()
+            assertTrue(sink.events.isEmpty(), "$refusals ${sink.events}")
+            advanceUntilIdle()
+
+            assertEquals(refusals == 1, engine.isRunning, "$refusals")
+            assertEquals(refusals == 2, EngineEvent.Died(null) in sink.events, "$refusals ${sink.events}")
+            capture.close()
+        }
+    }
+
 }

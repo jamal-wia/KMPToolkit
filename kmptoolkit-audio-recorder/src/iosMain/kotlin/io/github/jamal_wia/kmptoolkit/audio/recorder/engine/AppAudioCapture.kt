@@ -390,6 +390,7 @@ internal class AppAudioCapture(
 
         private fun regainAgain() {
             var interruption: EngineEvent? = null
+            var gaveUp = false
             attachments.exclusive {
                 val wanted: Boolean = lock.exclusive { sessionAway && current === this && !stopped && !interrupted }
                 if (!wanted || takeBack()) return@exclusive
@@ -398,10 +399,13 @@ internal class AppAudioCapture(
                     interrupted = true
                     first = true
                     absorbedDisconnect = false
+                    // Nothing will say this interruption is over: a recording that captures is told so here.
+                    gaveUp = delivering
                     EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
                 }
             }
             interruption?.let { sink.onEvent(spec.generation, 0, it) }
+            if (gaveUp) sink.onEvent(spec.generation, 0, EngineEvent.InterruptionEnded(shouldResume = false))
         }
 
         // Called with `attachments` held. False when the system refuses the session.
@@ -415,17 +419,39 @@ internal class AppAudioCapture(
                 sessionAway = false
                 lease.takeIf { started }
             }
-            if (running != null) {
-                try {
-                    running.stop()
-                    lock.exclusive { restarted = true }
-                    running.start()
-                } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") broken: Throwable) {
+            if (running != null) restart(running, lastTry = false)
+            return true
+        }
+
+        // Called with `attachments` held. A refused start is tried once more, then the recording has no input left.
+        private fun restart(running: AudioEngineLease, lastTry: Boolean) {
+            try {
+                running.stop()
+                lock.exclusive { restarted = true }
+                running.start()
+            } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") broken: Throwable) {
+                if (lastTry) {
                     lock.exclusive { delivering = false }
                     sink.onEvent(spec.generation, 0, EngineEvent.Died(null))
+                } else {
+                    lock.exclusive {
+                        regaining?.cancel()
+                        regaining = CoroutineScope(eventDispatcher).launch {
+                            delay(RESTART_RETRY)
+                            restartAgain()
+                        }
+                    }
                 }
             }
-            return true
+        }
+
+        private fun restartAgain() {
+            attachments.exclusive {
+                val running: AudioEngineLease = lock.exclusive {
+                    lease.takeIf { current === this && !stopped && !interrupted && !sessionAway && started }
+                } ?: return@exclusive
+                restart(running, lastTry = true)
+            }
         }
 
         override val kind: AudioEngineClientKind = AudioEngineClientKind.MIXER_TAP
