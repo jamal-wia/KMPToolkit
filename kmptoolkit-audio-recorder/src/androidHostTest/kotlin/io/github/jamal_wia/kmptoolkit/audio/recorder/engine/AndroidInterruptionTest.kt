@@ -402,4 +402,27 @@ class AndroidInterruptionTest {
         engine.close()
     }
 
+    @Test
+    fun `a link freed by a short call has its full time to come back`() = runTest {
+        for (silenced in listOf(true, false)) {
+            for (comesBack in listOf(true, false)) {
+                val cell = "silenced=$silenced comesBack=$comesBack"
+                val route = headset(InterruptionAction.PAUSE)
+                if (silenced) route.silenced() else inCall = true
+                link(LINK_DOWN, settleMillis = 3_500)
+
+                if (silenced) route.unsilenced() else inCall = false
+                advanceTimeBy(1_000)
+                runCurrent()
+                assertEquals(0, lost(), "$cell $events")
+                if (comesBack) link(LINK_UP)
+                advanceTimeBy(20_000)
+                runCurrent()
+
+                assertEquals(if (comesBack) 0 else 1, lost(), "$cell $events")
+                route.close()
+            }
+        }
+    }
+
 }

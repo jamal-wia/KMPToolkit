@@ -148,7 +148,8 @@ written as the audio arrives.
   paused or the input silenced. A link that was up and was lost is not asked for again.
   Under an `inputLost` of `PAUSE` or `STOP` a headset that leaves the list is lost at once. A link that drops while its
   headset stays listed is given half a second to be told apart from a call: where a call is on or the input is silenced,
-  `phoneCall` or `audioTaken` rules and nothing is lost unless the link then fails to come back. A link that drops
+  `phoneCall` or `audioTaken` rules and nothing is lost unless the link then fails to come back, for which it has the
+  whole wait again once the call or silencing is over. A link that drops
   during a pause is no loss.
   Explicit `BluetoothHeadset` without an `InputStart` waits 4 s once and fails `prepare`; give it
   `WaitOrFail(timeout)` for a slow headset.

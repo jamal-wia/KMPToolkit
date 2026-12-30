@@ -120,6 +120,9 @@ internal class FollowingRoute(
     private var doubted: PlatformDevice? = null
     private var doubt: Job? = null
 
+    /** A call or a silencing had the doubted link, whose time to come back counts from when it let go. */
+    private var excused: Boolean = false
+
     init {
         lock.exclusive {
             observing = devices.observe { post { follow() } }
@@ -193,12 +196,15 @@ internal class FollowingRoute(
     // Lock held. Nothing is lost while paused, and what a call or a silencing took is theirs to rule on.
     private fun judge() {
         val headset: PlatformDevice = doubted ?: return
-        if (binding == null || paused.value || silenced.value || isInCall()) return
+        if (binding == null || paused.value) return
+        if (silenced.value || isInCall()) excused = true
+        if (excused) return
         lose(headset)
     }
 
     // Lock held.
     private fun endDoubt() {
+        excused = false
         doubted = null
         doubt?.cancel()
         doubt = null
@@ -260,6 +266,7 @@ internal class FollowingRoute(
         silenced.value = false
         // Handed off: the caller may be the thread that reads the audio, and a request is a call into the system.
         post {
+            if (doubted != null) excused = true
             forgetFailures()
             follow()
         }
@@ -400,6 +407,8 @@ internal class FollowingRoute(
         }
         val pending = Link(headset, hold)
         link = pending
+        // A new request has its full time from now.
+        if (doubted?.id == headset.id) excused = false
         val first: Duration = if (waiting) maxOf(SCO_WAIT, firstWait) else SCO_WAIT
         pending.waiting = scope.launch {
             var up: Boolean = awaitUp(pending, needsRouted = false, limit = first)
@@ -411,6 +420,7 @@ internal class FollowingRoute(
                 flush()
                 // Down is not gone: a link renegotiates. It gets the same time to come back as to come up.
                 up = awaitUp(pending, needsRouted = wasRouted)
+                if (!up && lock.exclusive { freed(pending) }) up = awaitUp(pending, needsRouted = wasRouted)
                 lock.exclusive { connected(pending, up) }
                 flush()
             }
@@ -465,6 +475,14 @@ internal class FollowingRoute(
         }
         pending.up = false
         follow()
+    }
+
+    // Lock held. Whether what took the doubted link let go during its wait, which then starts over.
+    private fun freed(pending: Link): Boolean {
+        if (closed || link !== pending || doubted?.id != pending.headset.id) return false
+        if (!excused || silenced.value || isInCall()) return false
+        excused = false
+        return true
     }
 
     // Lock held. A report of a link that was given up meanwhile changes nothing.
