@@ -42,7 +42,7 @@ if you build the string by plain concatenation. Isolate the foreign-direction ru
 The conversion takes a date, not an instant, so the zone question is settled before you call:
 
 ```kotlin
-val zone: TimeZone = TimeZone.currentSystemDefault()
+val zone: TimeZone = TimeZoneContext.System.currentTimeZone()
 val hijri: HijriDate = Clock.System.todayIn(zone).toHijriDate()
 ```
 

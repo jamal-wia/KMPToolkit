@@ -349,6 +349,22 @@ public class FakeAudioRecorder(
     }
 
     /**
+     * The system pauses the recording for [reason], as a rule of
+     * [io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction.PAUSE] does: the event, then
+     * [RecorderState.Paused], until the test resumes, stops or cancels.
+     *
+     * @return false when the recording is neither recording nor waiting for sound.
+     * @since 8.1.0
+     */
+    public fun simulatePause(reason: InterruptionReason): Boolean {
+        val current: RecorderState = _state.value
+        if (current !is RecorderState.Recording && current !is RecorderState.WaitingForSound) return false
+        _events.tryEmit(RecordingEvent.Interrupted(checkNotNull(request).id, frames, reason))
+        val paused: RecorderResult<Unit> = pause()
+        return paused is RecorderResult.Success
+    }
+
+    /**
      * The file output [output] fails with [error]; the recording goes on.
      *
      * @return false when no recording is under way or it has no such output.

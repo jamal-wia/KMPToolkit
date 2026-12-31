@@ -9,6 +9,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputStart
+import io.github.jamal_wia.kmptoolkit.audio.recorder.mayFallBack
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
@@ -78,6 +80,27 @@ internal sealed interface IosRoute {
     class Unavailable(val error: RecorderError) : IosRoute
 }
 
+/** [iosRoute] as the start of the recording bends it: what may fall back, and what must not. */
+internal fun iosStartRoute(
+    selection: InputSelection,
+    start: InputStart?,
+    inputs: List<AudioDeviceInfo>,
+    inUse: String? = null,
+): IosRoute {
+    val route: IosRoute = iosRoute(selection, inputs, inUse)
+    val absent: IosRoute = IosRoute.Unavailable(
+        RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT)),
+    )
+    return when {
+        route is IosRoute.Unavailable && selection is InputSelection.Device && start.mayFallBack -> IosRoute.Port(null)
+        start !is InputStart.WaitOrFail -> route
+        selection == InputSelection.PreferWired && route is IosRoute.Port && route.port == null -> absent
+        selection is InputSelection.ConnectedHeadset &&
+            inputs.none { port -> selection.priority.any { port.kind in it.ports() } } -> absent
+        else -> route
+    }
+}
+
 /** Picks the port among [inputs], which the system lists only after the session has the selection's options. */
 internal fun iosRoute(
     selection: InputSelection,
@@ -119,7 +142,7 @@ private fun InputSelection.ConnectedHeadset.staying(
 }
 
 /** The port kinds of one kind of headset. */
-private fun HeadsetKind.ports(): Set<InputKind> = when (this) {
+internal fun HeadsetKind.ports(): Set<InputKind> = when (this) {
     HeadsetKind.WIRED -> setOf(InputKind.WIRED_HEADSET)
     HeadsetKind.USB -> setOf(InputKind.USB)
     HeadsetKind.BLUETOOTH -> setOf(InputKind.BLUETOOTH_SCO, InputKind.BLUETOOTH_HIGH_QUALITY, InputKind.BLUETOOTH_LE)

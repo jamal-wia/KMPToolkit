@@ -129,6 +129,7 @@ applied. `AudioInputs.support` and `AudioRecorder.support` answer `No` for an `I
 | `format` | 48000 Hz, mono, `FLOAT32`, `ALLOW_LIBRARY_RESAMPLER` (`PLATFORM_ONLY` is the strict opt-in), 100 ms chunks |
 | `processing` | off |
 | `interruption`, `deviceLoss`, `pause` | `STOP`, `FOLLOW_SYSTEM`, `RELEASE_INPUT` |
+| `interruptions` | what `interruption` and `deviceLoss` mean; by default `InterruptionRules()`. A constructor of its own takes it, without those two |
 | `preRoll`, `trigger`, `split`, `monitoring` | none, `Immediate`, none, none |
 | `level` | 50 ms window, floor -50 dBFS, silence below -50 dBFS for 1 s |
 | `storage` | app-private directory, prefix `recording` |
@@ -137,7 +138,7 @@ applied. `AudioInputs.support` and `AudioRecorder.support` answer `No` for an `I
 | `playback` | null: the platform's own behaviour (iOS: headset or loudspeaker, other apps stopped) |
 | `inputSignal` | `InputSignal.AUTO`: the library picks (Android: `UNPROCESSED` where declared, else `VOICE_RECOGNITION`, `VOICE_COMMUNICATION` with echo cancellation or noise suppression). `RAW`, `SPEECH` and `STANDARD` choose exactly and are refused, never replaced, where the platform cannot (`SupportReport.inputSignals` answers) |
 | `preferNoSystemAlertInterruptions` | `false`. iOS 14.5+: while recording, ringtones and system alerts do not interrupt (banner call display only; the call still interrupts when answered). Ignored by Android and desktop; refused with an app-owned session. *Since 8.0.0.* |
-| `silencedGrace` | 400 ms: how long the system must keep the input silenced before that ends the recording under `InterruptionPolicy.STOP` (Android 10+; no effect elsewhere; `Duration.INFINITE`: a silencing never ends it) |
+| `silencedGrace` | 400 ms: how long the system must keep the input silenced before a rule of `STOP` ends or one of `PAUSE` pauses the recording (Android 10+; no effect elsewhere; `Duration.INFINITE`: a silencing never does either) |
 
 `RecordingStorage(directoryPath, directoryName, fileNamePrefix)`: see its KDoc for the rules of the three.
 
@@ -170,7 +171,9 @@ Invalid literal arguments throw `IllegalArgumentException`.
 | `CaptureFormat`, `ActualFormat`, `wav.PcmFormat` | requested and delivered format | capture 8000..192000 Hz, 1..8 channels, chunk 1 ms..1 s |
 | `ProcessingRequest`, `AppliedProcessing` | processing asked for and applied | off by default |
 | `InputSelection`, `AudioDeviceId`, `AudioDeviceInfo`, `ActualInput` | which microphone | |
-| `InputSelection.ConnectedHeadset(priority, preferHighQuality, switching, callMode)`, `BluetoothCallMode` (`HOLD`, the default; `AVOID`: Android only; also on `BluetoothHeadset`), `HeadsetSwitching` (`TO_PREFERRED`, the default; `STAY_WITH_CURRENT`: no arrival takes over from a headset that records), `HeadsetKind` (`WIRED`, `USB`, `BLUETOOTH`) | whichever headset is connected, followed for the whole recording, else the built-in microphone; `DeviceLossPolicy` does not apply | `priority` not empty, no kind twice; default `[WIRED, USB, BLUETOOTH]`; 8.0.0 |
+| `InputSelection.ConnectedHeadset(priority, preferHighQuality, switching, callMode)`, `BluetoothCallMode` (`HOLD`, the default; `AVOID`: Android only; also on `BluetoothHeadset`), `HeadsetSwitching` (`TO_PREFERRED`, the default; `STAY_WITH_CURRENT`: no arrival takes over from a headset that records), `HeadsetKind` (`WIRED`, `USB`, `BLUETOOTH`) | whichever headset is connected, followed for the whole recording, else the built-in microphone; `DeviceLossPolicy` does not apply, `InterruptionRules.inputLost` does | `priority` not empty, no kind twice; default `[WIRED, USB, BLUETOOTH]`; 8.0.0 |
+| `InterruptionRules(audioTaken, phoneCall, inputLost)`, `InterruptionAction` (`STOP`, `PAUSE`, `CONTINUE`) | what each kind of interruption does, see [the guide](03-guide.md#interruptions) | defaults `STOP`, the same as `audioTaken`, `CONTINUE`; 8.1.0 |
+| `InputStart`: `Immediate`, `WaitOrFallBack(timeout)`, `WaitOrFail(timeout)`, given to `AudioSources.microphone(input, start)` and read as `microphoneStart` | whether `prepare` waits for the wanted input, see [the guide](03-guide.md#waiting-for-the-input) | timeout 100 ms..30 s, 4 s by default; 8.1.0 |
 | `InputSignal`, `ActualSignal` | which signal of it: `InputSignal` (`AUTO`, `RAW`, `SPEECH`, `STANDARD`) in the request, `ActualInput.signal` (`RAW`, `SPEECH`, `COMMUNICATION`, `STANDARD`, `UNKNOWN`) tells what opened | 8.0.0 |
 | `RecordingOutputs`, `StreamOutput`, `WavOutput`, `EncodedOutput`, `ProcessorOutput`, `Codec`, `AudioProcessor` | where the audio goes | at least one output, distinct `OutputId`s; AAC 16000..320000, Opus 6000..510000 and complexity 0..10, FLAC 0..8. Opus files are named `.opus`; `application` and `complexity` are hints a platform encoder may ignore: it then keeps its own defaults (Android has no application setting) |
 | `SplitPolicy`, `StartTrigger`, `Monitoring`, `LevelSettings`, policy enums | how it behaves | a split limit of at least 1 s or 64 KiB; level window 1 ms..10 s |

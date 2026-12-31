@@ -313,16 +313,57 @@ Ask for 8, 12, 16, 24 or 48 kHz, mono or stereo. AAC stays unavailable on Linux:
 
 | `InterruptionReason` | Cause |
 |---|---|
-| `AudioSessionInterrupted(wasSuspended)` | iOS: call, Siri, another app, or the app was suspended |
+| `AudioSessionInterrupted(wasSuspended)` | iOS: call, Siri, another app, or the app was suspended. Android 7 to 9: a phone call. Desktop: the computer slept |
 | `BuiltInMicrophoneMuted` | iOS: the hardware muted the built-in microphone (a closed iPad cover) |
-| `MicrophoneSilenced` | Android 10+: the system silenced the input (another app, or background without a service) |
+| `MicrophoneSilenced` | Android 10+: the system silenced the input (a call, another app, or background without a service) |
 | `EngineDied(platformCode)` | the media service or stream failed |
-| `InputDeviceLost` | the device went away under `DeviceLossPolicy.STOP` |
+| `InputDeviceLost` | the device that was recording is gone, under an `inputLost` rule of `STOP` or `PAUSE` |
 | `ProjectionStopped` | the Android projection stopped or the broadcast ended |
 
-With `InterruptionPolicy.CONTINUE` the first two carry on when the system allows it; the gap is reported. The default
-`DeviceLossPolicy.FOLLOW_SYSTEM` keeps recording from whatever the system chooses. Neither value applies to
-`InputSelection.ConnectedHeadset`, below: there losing a headset is no loss.
+## Interruptions
+
+`InterruptionRules` says what each kind of interruption does:
+
+| Rule | Applies to | Default |
+|---|---|---|
+| `audioTaken` | the system or another app took the microphone | `STOP` |
+| `phoneCall` | a phone call, where the platform names it: Android, calls of the phone itself. On iOS and desktop a call follows `audioTaken` | same as `audioTaken` |
+| `inputLost` | the device that was recording is gone | `CONTINUE` |
+
+Each rule is one `InterruptionAction`:
+
+- `STOP`: the recording ends as `Interrupted`; its files are kept.
+- `PAUSE`: `RecordingEvent.Interrupted` says why and the state becomes `Paused`. It stays there until the app calls
+  `resume()`; it never resumes by itself. Before `start` there is nothing to pause, so it acts as `CONTINUE`.
+- `CONTINUE`: the recording goes on as soon as the system allows, from another input if the device is gone; the gap is
+  reported as `AudioLost`. If the system says not to resume, or refuses, the recording ends.
+
+A rule of `PAUSE` wins over whatever comes after it: once a rule has asked for a pause, no end of a call or of another
+interruption ends or resumes the recording, only the app does. Where the app resumed before that end arrives, it is told
+as `InterruptionEnded(resumed = true)`.
+
+```kotlin
+// A lesson: an assistant is waited out, a call or a lost headset pauses until the user taps "continue".
+val request = RecordingRequest(
+    outputs = RecordingOutputs(files = listOf(WavOutput())),
+    sources = AudioSources.microphone(InputSelection.ConnectedHeadset()),
+    interruptions = InterruptionRules(
+        audioTaken = InterruptionAction.CONTINUE,
+        phoneCall = InterruptionAction.PAUSE,
+        inputLost = InterruptionAction.PAUSE,
+    ),
+)
+```
+
+Offer "continue" whenever the state is `Paused` rather than wait for `InterruptionEnded`: not every platform tells a
+paused recording that the interruption is over. A `resume()` during a call may fail, or be paused again.
+
+A request with `interruption` and `deviceLoss` instead of `interruptions` keeps its meaning: `CONTINUE` for both kinds of
+taken input, `STOP` for a lost device. With those two, a followed headset is never subject to the loss policy, and with
+`SystemDefault` only desktop can tell that a device was lost; with `interruptions`, `inputLost` applies to every
+selection.
+
+A failed engine and an ended projection or broadcast always end the recording.
 
 ## Watching events
 
@@ -364,6 +405,29 @@ A Bluetooth headset is brought up without holding the recording: it goes on from
 is up, and if the link cannot be made it simply stays there. While a Bluetooth headset is the input, playback goes
 through its call link, in **call quality**, and follows back when it leaves; a playback policy's built-in output
 applies only while no headset is connected.
+
+### Waiting for the input
+
+By default `prepare` does not wait for a followed headset: a Bluetooth one takes some seconds to come up, and the first
+words are recorded by the phone. `InputStart` changes that, for any selection:
+
+```kotlin
+AudioSources.microphone(InputSelection.ConnectedHeadset(), InputStart.WaitOrFallBack(5.seconds))  // wait, then record anyway
+AudioSources.microphone(InputSelection.ConnectedHeadset(), InputStart.WaitOrFail())               // only with a headset
+AudioSources.microphone(InputSelection.BluetoothHeadset(), InputStart.WaitOrFallBack())           // the phone if it must be
+```
+
+Only a connected input is waited for: with no headset there is no delay, and `SystemDefault` and `BuiltIn` are never
+waited for. `release()` or cancelling `prepare` ends the
+wait and leaves nothing open. `resume()` never waits.
+
+| Selection | No start given | With `Immediate` or `WaitOrFallBack` | With `WaitOrFail` |
+|---|---|---|---|
+| `SystemDefault`, `BuiltIn`, `BuiltInWithBluetoothOutput` | nothing to wait for | the same | the same |
+| `PreferWired` | the wired or USB microphone, else the system's | the same | fails without a wired or USB microphone |
+| `Device` | fails when it is not connected | the system's choice instead | as with no start given; a Bluetooth one (iOS) or one that does not open yet (desktop) is waited for, then fails |
+| `BluetoothHeadset` | Android: `WaitOrFail(4.seconds)`; iOS and desktop: no wait, fails only without a Bluetooth microphone | may begin on another microphone and moves to the headset | fails unless the headset is up in time |
+| `ConnectedHeadset` | `Immediate` | `WaitOrFallBack` waits for the headset the list selects | also fails when no listed headset can record |
 
 ## Recording in the background
 

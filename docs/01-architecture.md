@@ -386,12 +386,13 @@ one does not rediscover them:
   ships SDK 36 and 37 images, but Compose UI tests fail on them with `NoSuchMethodException:
   android.hardware.input.InputManager.getInstance()`, and every SDK 36+ run additionally needs
   `--add-exports=java.base/jdk.internal.access=ALL-UNNAMED` on the test JVM. The default is
-  `compileSdk` 37, so an unpinned test lands on exactly that.
+  `compileSdk` 37.1, so an unpinned test lands on exactly that.
 - Compose dependencies come from the version catalog (`libs.compose.runtime`, `libs.compose.ui`,
   `libs.compose.ui.test`, …), not from the Compose Gradle plugin's `compose.*` aliases, which are
   deprecated since Compose Multiplatform 1.10. The catalog's `compose.ui.test` also needs no
   `@file:OptIn(ExperimentalComposeLibrary::class)`, which the old `compose.uiTest` alias did.
-  `compose.desktop.currentOs` (desktop UI tests only) is not deprecated and stays.
+  `compose.desktop.currentOs` is deprecated since 1.13 as well: the desktop `ui` artifact brings the
+  native libraries of every desktop system, so no module names a per-system artifact.
 - `androidx.compose.ui.test.runComposeUiTest` is deprecated in 1.11; import
   `androidx.compose.ui.test.v2.runComposeUiTest` instead — same signature.
 - A module-wide `src/androidHostTest/resources/robolectric.properties` holding `sdk=35` is

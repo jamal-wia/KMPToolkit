@@ -24,7 +24,7 @@ import kotlin.test.assertTrue
  */
 @RunWith(RobolectricTestRunner::class)
 // Pinned, not left to default: nothing under test is API-level sensitive, so a stable emulated
-// runtime keeps the test independent of the module's compileSdk (37). Robolectric 4.17 ships an
+// runtime keeps the test independent of the module's compileSdk (37.1). Robolectric 4.17 ships an
 // SDK 37 image, but running it needs a JVM access flag this build does not pass (see the modules'
 // robolectric.properties), so the pin stays at a level that runs without it.
 @Config(sdk = [34])

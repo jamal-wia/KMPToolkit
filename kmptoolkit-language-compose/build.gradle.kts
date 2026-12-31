@@ -64,9 +64,6 @@ kotlin {
             implementation(project(":kmptoolkit-systembars"))
             implementation(project(":kmptoolkit-hardware-keys"))
             implementation(libs.compose.ui.test)
-            // The Skia runtime runComposeUiTest renders through on desktop. Test-only, and for the
-            // machine running the tests — nothing here reaches a published artifact.
-            implementation(compose.desktop.currentOs)
         }
     }
 }

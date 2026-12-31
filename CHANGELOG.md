@@ -7,6 +7,74 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) — with o
 1.0.0**, a breaking API change is called out explicitly under its own `Breaking` heading rather than
 silently folded into `Changed`, since minor version bumps are not yet a compatibility guarantee.
 
+## [8.1.0] - <date at release>
+
+### What you need now
+
+- **Android: `compileSdk` 37.1 or newer, for every Android artifact of the suite** (was 37.0). Compose 1.13 needs it, and
+  every Android library of the suite is now compiled with it and states it as its own minimum. With the Android Gradle
+  plugin:
+
+  ```kotlin
+  compileSdk {
+      version = release(37) {
+          minorApiLevel = 1
+      }
+  }
+  ```
+
+  The minimum Android Gradle plugin (9.1.0), `minSdk` (24) and `targetSdk` choice are unchanged.
+- The minimum Kotlin version (all platforms) and Xcode version are those of 8.0.0.
+
+### Changed
+
+- Compose Multiplatform 1.13.0 (was 1.12.2) in the Compose modules, and Compose Multiplatform material3 1.13.0 (was
+  1.9.0) in `kmptoolkit-logging-overlay`. Compose 1.13 has breaking changes of its own, listed in its
+  [release notes](https://github.com/JetBrains/compose-multiplatform/releases/tag/v1.13.0).
+- On Android this means Jetpack Compose 1.13.0 and, with `kmptoolkit-logging-overlay`,
+  `androidx.compose.material3` 1.5.0 (was 1.4.0). material3 1.5.0 changes APIs your own code may use, among them
+  `ToggleButton` and `Slider`, and adds inset focus rings; see the
+  [material3 release notes](https://developer.android.com/jetpack/androidx/releases/compose-material3).
+- On desktop, Compose `ui` now brings the Skia native libraries of every desktop system
+  (`skiko-awt-runtime-all`, about 45 MB). The Compose Gradle plugin removes the ones you do not package for; a fat jar
+  built without it keeps them all. `compose.desktop.currentOs` is deprecated and can be dropped.
+- `kmptoolkit-hijri` brings `kotlinx-datetime` 0.9.1 (was 0.8.0). Its own API is unchanged. If your code uses
+  `kotlinx-datetime` directly, read the
+  [0.9.0 changes](https://github.com/Kotlin/kotlinx-datetime/releases): among them, `TimeZone.currentSystemDefault()`
+  and `TimeZone.of` are deprecated in favour of `TimeZoneContext.System`, `TimeZone.toString()` no longer returns the
+  bare identifier, and `LocalDateTime.toInstant(timeZone)` without a `TransitionHandler` is deprecated.
+- Other libraries of your app can be affected too: `kotlinx-datetime` 0.9 is not binary compatible with libraries
+  compiled against 0.6.x or older, which can fail at run time, for example with `NoSuchMethodError` on
+  `LocalDate.month`. Update such libraries. 0.9.1 also replaces a `0.8.0-0.6.x-compat` selection of yours; if a library
+  still needs `kotlinx.datetime.Instant` or `Clock`, select the
+  [compatibility release](https://github.com/Kotlin/kotlinx-datetime#deprecation-of-instant) `0.9.1-0.6.x-compat`.
+
+### Fixed
+
+- `kmptoolkit-audio-recorder` (iOS 17 and newer): unplugging or losing a headset no longer ends a recording. The
+  interruption the system posts for the disconnected route is not treated as one: the audio session is taken back, the
+  input restarted on what is left, the time without input reported as `RecordingEvent.AudioLost`, and the new input as
+  `RecordingEvent.InputChanged`. A recording of the app's own audio goes on the same way. With an app-owned audio
+  session it stays an interruption.
+- `kmptoolkit-audio-recorder`: `preferNoSystemAlertInterruptions` was silently dropped for combined microphone and
+  device-audio sources.
+- `kmptoolkit-audio-recorder` (iOS): a pause that releases the input no longer takes the restored session category for
+  the loss of a chosen device. A loss during such a pause is now found on `resume()`.
+- `kmptoolkit-audio-recorder` (iOS, desktop): `resume()` after a chosen device was lost records on the system's default
+  where the device is still gone, instead of failing.
+
+### Added
+
+- `kmptoolkit-audio-recorder`: `InterruptionRules` and `InterruptionAction`, and a second `RecordingRequest`
+  constructor that takes them in place of `interruption` and `deviceLoss`: stop, pause or continue, separately for a
+  taken input, a phone call (Android) and a lost input device.
+- `kmptoolkit-audio-recorder`: `InputStart` for `AudioSources.microphone(input, start)`: begin at once, wait for the
+  wanted input and fall back, or wait and fail. `release()` ends such a wait.
+- `kmptoolkit-audio-recorder-testing`: `ScriptedAudioInput.bluetoothLinkDelay` and
+  `FakeAudioRecorder.simulatePause`. An unplugged headset that records is now told to the recorder as a lost input.
+  With a start or a link delay, a scripted `BluetoothHeadset` fails at once without a connected headset, as the
+  platforms do.
+
 ## [8.0.0] - 2026-12-29
 
 8.0.0. The audio recorder is rebuilt around a PCM pipeline and captures on Android, iOS and desktop, a live audio

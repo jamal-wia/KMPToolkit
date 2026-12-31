@@ -21,6 +21,24 @@ module declares a permission in its own manifest. If a module you use needs one 
 Every module targets `minSdk = 24`. If your app's `minSdk` is lower, raise it — there is no
 lower-API fallback path.
 
+### compileSdk
+
+From 8.1.0, every Android artifact of the suite requires your app and libraries to compile with SDK 37.1 or newer, with
+Android Gradle plugin 9.1.0 or newer. 37.1 is a minor release, so it is stated in two parts:
+
+```kotlin
+android {
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
+}
+```
+
+In a Kotlin Multiplatform library module (`com.android.kotlin.multiplatform.library`) the same `compileSdk` block goes
+inside `kotlin { android { } }`. `targetSdk` is your own choice.
+
 ## iOS
 
 ### `Info.plist` entries

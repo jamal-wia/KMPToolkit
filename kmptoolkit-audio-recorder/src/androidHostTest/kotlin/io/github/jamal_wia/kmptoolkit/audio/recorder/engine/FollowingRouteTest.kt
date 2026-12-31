@@ -3,11 +3,11 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.BluetoothCallMode
-import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -54,7 +54,7 @@ class FollowingRouteTest {
     private suspend fun TestScope.follow(
         selection: InputSelection = InputSelection.ConnectedHeadset(),
         sdk: Int = 34,
-    ): MicrophoneRoute = routing(sdk).open(selection, DeviceLossPolicy.STOP, wish).also {
+    ): MicrophoneRoute = routing(sdk).open(selection, InterruptionAction.CONTINUE, wish).also {
         it.bind(record) { event -> events.add(event) }
         it.actualInput(record)
     }
@@ -113,7 +113,7 @@ class FollowingRouteTest {
     @Test
     fun `a headset connected before prepare or before the record is bound is taken`() = runTest {
         catalog.present.add(WIRED)
-        val route = routing().open(InputSelection.ConnectedHeadset(), DeviceLossPolicy.STOP)
+        val route = routing().open(InputSelection.ConnectedHeadset(), InterruptionAction.CONTINUE)
 
         unplug(WIRED)
         plug(USB_HEADSET)

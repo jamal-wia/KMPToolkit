@@ -91,11 +91,8 @@ kotlin {
 
         jvmTest.dependencies {
             // DesktopNoOpsTest composes AutoSystemBarsIconStyle through runComposeUiTest to prove the
-            // desktop reader is null. Test scope only, and for the machine running the tests: the
-            // Skia runtime runComposeUiTest renders through on desktop. Nothing here reaches a
-            // published artifact.
+            // desktop reader is null.
             implementation(libs.compose.ui.test)
-            implementation(compose.desktop.currentOs)
         }
 
         androidHostTest.dependencies {

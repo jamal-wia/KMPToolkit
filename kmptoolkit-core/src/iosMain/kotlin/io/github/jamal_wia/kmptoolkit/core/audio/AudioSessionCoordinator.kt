@@ -17,6 +17,7 @@ import platform.AVFAudio.AVAudioSessionInterruptionOptionShouldResume
 import platform.AVFAudio.AVAudioSessionInterruptionReasonAppWasSuspended
 import platform.AVFAudio.AVAudioSessionInterruptionReasonBuiltInMicMuted
 import platform.AVFAudio.AVAudioSessionInterruptionReasonKey
+import platform.AVFAudio.AVAudioSessionInterruptionReasonRouteDisconnected
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
 import platform.AVFAudio.AVAudioSessionInterruptionWasSuspendedKey
@@ -109,12 +110,39 @@ public sealed interface AudioSessionEvent {
 
     /**
      * An interruption began; [wasSuspended] tells that the app was suspended and learns of it late,
-     * [builtInMicMuted] that the hardware muted the built-in microphone (a closed iPad cover).
+     * [builtInMicMuted] that the hardware muted the built-in microphone (a closed iPad cover),
+     * [routeDisconnected] that the device of the route went away (iOS 17 and newer, as when a headset is
+     * unplugged): the session is deactivated, and no end of the interruption has to follow.
      */
     public data class InterruptionBegan(
         public val wasSuspended: Boolean,
         public val builtInMicMuted: Boolean = false,
-    ) : AudioSessionEvent
+    ) : AudioSessionEvent {
+
+        /**
+         * Outside the primary constructor, which keeps the binary signatures of 8.0.0.
+         *
+         * @since 8.1.0
+         */
+        public var routeDisconnected: Boolean = false
+            private set
+
+        /** @since 8.1.0 */
+        public constructor(wasSuspended: Boolean, builtInMicMuted: Boolean, routeDisconnected: Boolean) :
+            this(wasSuspended, builtInMicMuted) {
+            this.routeDisconnected = routeDisconnected
+        }
+
+        override fun equals(other: Any?): Boolean =
+            this === other || other is InterruptionBegan && wasSuspended == other.wasSuspended &&
+                builtInMicMuted == other.builtInMicMuted && routeDisconnected == other.routeDisconnected
+
+        override fun hashCode(): Int =
+            31 * (31 * wasSuspended.hashCode() + builtInMicMuted.hashCode()) + routeDisconnected.hashCode()
+
+        override fun toString(): String = "InterruptionBegan(wasSuspended=$wasSuspended, " +
+            "builtInMicMuted=$builtInMicMuted, routeDisconnected=$routeDisconnected)"
+    }
 
     /** An interruption ended; [shouldResume] is the system's advice. */
     public data class InterruptionEnded(public val shouldResume: Boolean) : AudioSessionEvent
@@ -620,6 +648,7 @@ internal class DefaultAudioSessionCoordinator(
                 wasSuspended = reason == AVAudioSessionInterruptionReasonAppWasSuspended ||
                     suspended?.boolValue == true,
                 builtInMicMuted = reason == AVAudioSessionInterruptionReasonBuiltInMicMuted,
+                routeDisconnected = reason == AVAudioSessionInterruptionReasonRouteDisconnected,
             )
         }
         val options: NSNumber? = userInfo[AVAudioSessionInterruptionOptionKey] as? NSNumber

@@ -50,6 +50,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,6 +78,12 @@ internal class AppAudioCapture(
 
     // Guarded by `lock`.
     private var current: Capture? = null
+
+    /**
+     * Held around every use of a capture's lease and hold, which the session observer shares with the caller. The
+     * engine's callbacks never take it.
+     */
+    private val attachments: StateMachineLock = StateMachineLock()
 
     override val devices: StateFlow<List<AudioDeviceInfo>> =
         MutableStateFlow<List<AudioDeviceInfo>>(emptyList()).asStateFlow()
@@ -196,11 +203,14 @@ internal class AppAudioCapture(
             }
         } ?: return
         capture.observer?.cancel()
+        lock.exclusive { capture.regaining?.cancel() }
         capture.playerAudio?.close()
-        val _ = runCatching { capture.lease?.release() }
-        capture.lease = null
-        capture.hold?.release()
-        capture.hold = null
+        attachments.exclusive {
+            val _ = runCatching { capture.lease?.release() }
+            capture.lease = null
+            capture.hold?.release()
+            capture.hold = null
+        }
     }
 
     override fun close() {
@@ -211,14 +221,19 @@ internal class AppAudioCapture(
     private fun run(operation: RecorderOperation): EngineCallResult {
         val capture: Capture = lock.exclusive { current }
             ?: return EngineCallResult.Failure(RecorderError.EngineFailure(operation))
-        return try {
+        return attachments.exclusive { runAttached(capture, operation) }
+    }
+
+    // Called with `attachments` held.
+    private fun runAttached(capture: Capture, operation: RecorderOperation): EngineCallResult =
+        try {
             val lease: AudioEngineLease = checkNotNull(capture.lease)
             val interrupted: Boolean = lock.exclusive {
                 capture.delivering = true
                 capture.discardPlayers()
                 if (operation == RecorderOperation.START) capture.forgetGap()
                 if (operation == RecorderOperation.RESUME && capture.interrupted) capture.afterInterruption = true
-                capture.interrupted
+                capture.interrupted || capture.sessionAway
             }
             if (interrupted) {
                 // The system left the session inactive and stopped the engine behind the lease's back.
@@ -232,13 +247,17 @@ internal class AppAudioCapture(
             } else {
                 lease.start()
             }
-            lock.exclusive { capture.interrupted = false }
+            lock.exclusive {
+                capture.interrupted = false
+                capture.sessionAway = false
+                capture.regaining?.cancel()
+                capture.started = true
+            }
             EngineCallResult.Success
         } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
             lock.exclusive { capture.delivering = false }
             EngineCallResult.Failure(RecorderError.EngineFailure(operation, broken))
         }
-    }
 
     private fun refused(error: RecorderError): EngineOpenResult = EngineOpenResult.Refused(error)
 
@@ -260,6 +279,13 @@ internal class AppAudioCapture(
         var delivering: Boolean = false
         var stopped: Boolean = false
         var interrupted: Boolean = false
+        var started: Boolean = false
+
+        // A route disconnection deactivated the session and it is not back yet, and the second attempt to take it.
+        var sessionAway: Boolean = false
+        var regaining: Job? = null
+        private var absorbedDisconnect: Boolean = false
+        private var restarted: Boolean = false
 
         /** A configuration change left the mixer without a tap. */
         var untapped: Boolean = false
@@ -300,6 +326,7 @@ internal class AppAudioCapture(
             discardPlayers()
             lastEndNanos = null
             afterInterruption = false
+            restarted = false
         }
 
         fun observeSession() {
@@ -310,6 +337,12 @@ internal class AppAudioCapture(
         }
 
         private fun onSessionEvent(event: AudioSessionEvent) {
+            // Losing the output is no interruption of this recording, unless the session is the app's: only the app
+            // can activate that one again.
+            if (event is AudioSessionEvent.InterruptionBegan && event.routeDisconnected && managesAudioSession) {
+                regainRoute()
+                return
+            }
             // Decided under the lock, reported outside it: the sink may run work that waits for another thread.
             val reported: EngineEvent? = lock.exclusive {
                 if (current !== this || stopped) return@exclusive null
@@ -317,14 +350,108 @@ internal class AppAudioCapture(
                     is AudioSessionEvent.InterruptionBegan -> {
                         interrupted = true
                         first = true
+                        absorbedDisconnect = false
+                        sessionAway = false
+                        regaining?.cancel()
                         EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(event.wasSuspended))
                     }
-                    is AudioSessionEvent.InterruptionEnded -> EngineEvent.InterruptionEnded(event.shouldResume)
+                    is AudioSessionEvent.InterruptionEnded -> {
+                        // The end of a disconnection that was never reported as an interruption.
+                        val swallowed: Boolean = absorbedDisconnect && !interrupted
+                        absorbedDisconnect = false
+                        if (swallowed) null else EngineEvent.InterruptionEnded(event.shouldResume)
+                    }
                     // The dead engine lease reports a reset; this app's audio has no input route.
                     is AudioSessionEvent.RouteChanged, AudioSessionEvent.MediaServicesReset -> null
                 }
             }
             if (reported != null) sink.onEvent(spec.generation, 0, reported)
+        }
+
+        /** Takes the session back and restarts the tap; a refusal is tried once more, then it is an interruption. */
+        private fun regainRoute() {
+            attachments.exclusive {
+                val concerned: Boolean = lock.exclusive {
+                    if (current !== this || stopped || interrupted) return@exclusive false
+                    absorbedDisconnect = true
+                    sessionAway = true
+                    true
+                }
+                if (!concerned || takeBack()) return@exclusive
+                lock.exclusive {
+                    regaining?.cancel()
+                    regaining = CoroutineScope(eventDispatcher).launch {
+                        delay(RESTART_RETRY)
+                        regainAgain()
+                    }
+                }
+            }
+        }
+
+        private fun regainAgain() {
+            var interruption: EngineEvent? = null
+            var gaveUp = false
+            attachments.exclusive {
+                val wanted: Boolean = lock.exclusive { sessionAway && current === this && !stopped && !interrupted }
+                if (!wanted || takeBack()) return@exclusive
+                interruption = lock.exclusive {
+                    sessionAway = false
+                    interrupted = true
+                    first = true
+                    absorbedDisconnect = false
+                    // Nothing will say this interruption is over: a recording that captures is told so here.
+                    gaveUp = delivering
+                    EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
+                }
+            }
+            interruption?.let { sink.onEvent(spec.generation, 0, it) }
+            if (gaveUp) sink.onEvent(spec.generation, 0, EngineEvent.InterruptionEnded(shouldResume = false))
+        }
+
+        // Called with `attachments` held. False when the system refuses the session.
+        private fun takeBack(): Boolean {
+            try {
+                hold?.reactivate()
+            } catch (@Suppress("SwallowedException") refused: AudioSessionRefusedException) {
+                return false
+            }
+            val running: AudioEngineLease? = lock.exclusive {
+                sessionAway = false
+                lease.takeIf { started }
+            }
+            if (running != null) restart(running, lastTry = false)
+            return true
+        }
+
+        // Called with `attachments` held. A refused start is tried once more, then the recording has no input left.
+        private fun restart(running: AudioEngineLease, lastTry: Boolean) {
+            try {
+                running.stop()
+                lock.exclusive { restarted = true }
+                running.start()
+            } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") broken: Throwable) {
+                if (lastTry) {
+                    lock.exclusive { delivering = false }
+                    sink.onEvent(spec.generation, 0, EngineEvent.Died(null))
+                } else {
+                    lock.exclusive {
+                        regaining?.cancel()
+                        regaining = CoroutineScope(eventDispatcher).launch {
+                            delay(RESTART_RETRY)
+                            restartAgain()
+                        }
+                    }
+                }
+            }
+        }
+
+        private fun restartAgain() {
+            attachments.exclusive {
+                val running: AudioEngineLease = lock.exclusive {
+                    lease.takeIf { current === this && !stopped && !interrupted && !sessionAway && started }
+                } ?: return@exclusive
+                restart(running, lastTry = true)
+            }
         }
 
         override val kind: AudioEngineClientKind = AudioEngineClientKind.MIXER_TAP
@@ -350,7 +477,7 @@ internal class AppAudioCapture(
             val died: Boolean = lock.exclusive {
                 if (current !== this || stopped) return@exclusive false
                 // An interrupted session refuses every start; resuming restarts the engine.
-                if (interrupted && error !is AudioEngineResetException) return@exclusive false
+                if ((interrupted || sessionAway) && error !is AudioEngineResetException) return@exclusive false
                 delivering = false
                 true
             }
@@ -366,6 +493,19 @@ internal class AppAudioCapture(
             }
             // Outside the lock, and before the audio it is about.
             if (announce) sink.onEvent(spec.generation, 0, EngineEvent.FirstAudio)
+            var restart: Long? = null
+            lock.exclusive {
+                if (current !== this || !delivering || !restarted) return@exclusive
+                val time: Long? = block.hostTimeNanos
+                val previousEnd: Long? = lastEndNanos
+                if (time != null && previousEnd != null) {
+                    val gap: Long = (time - previousEnd) * spec.request.format.sampleRate / NANOS_PER_SECOND
+                    if (gap >= block.frames) restart = gap
+                }
+                restarted = false
+            }
+            // Before the audio it is about, and outside the lock.
+            restart?.let { sink.onEvent(spec.generation, 0, EngineEvent.Restarted(it)) }
             lock.exclusive {
                 if (current !== this) return@exclusive
                 if (!delivering) {
@@ -384,6 +524,8 @@ internal class AppAudioCapture(
                     afterInterruption = false
                 }
                 lastEndNanos = time?.plus(block.frames * NANOS_PER_SECOND / rate)
+                // The reported restart covers what the tap counts as lost.
+                if (restart != null) platformGap = 0
                 // The mixer's channels become the recording's before the players are added to them.
                 val channels: Int = spec.request.format.channelCount
                 val samples: FloatArray = if (block.channelCount == channels) {

@@ -22,6 +22,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.openedInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -89,7 +90,7 @@ internal class AudioRecordEngine(
         if (records.hasRecordPermission()) PermissionState.GRANTED else PermissionState.DENIED
 
     override suspend fun support(request: RecordingRequest): SupportReport {
-        val microphone: InputSelection? = request.sources.microphoneInput
+        val microphone: InputSelection? = request.openedInput
         val format: CaptureFormat = request.format
         val opens: Boolean = channelCounts(format).any { channels ->
             rates(format).any { rate ->
@@ -108,7 +109,11 @@ internal class AudioRecordEngine(
                 }
             },
             codecs = encoderSupport(request),
-            input = if (microphone == null) Support.Supported else routing.support(microphone),
+            input = if (microphone == null) {
+                Support.Supported
+            } else {
+                routing.support(microphone, request.sources.microphoneStart)
+            },
             // Without a microphone the monitor would play device audio back into what is being captured.
             monitoring = if (microphone == null) {
                 no(UnsupportedCode.COMBINATION_NOT_OFFERED)
@@ -340,10 +345,10 @@ internal class AudioRecordEngine(
 
         /** Wishes the built-in output of the policy, unless the input is a Bluetooth headset, which carries both. */
         private fun wishBuiltIn() {
-            if (request.sources.microphoneInput is InputSelection.BluetoothHeadset) return
+            if (request.openedInput is InputSelection.BluetoothHeadset) return
             val policy: PlaybackPolicy = request.playbackOrDefault
             // A followed headset is taken by the route alone, which also says when it holds one.
-            val bluetooth: RouteBluetooth = if (request.sources.microphoneInput is InputSelection.ConnectedHeadset) {
+            val bluetooth: RouteBluetooth = if (request.openedInput is InputSelection.ConnectedHeadset) {
                 RouteBluetooth.AVOID
             } else {
                 RouteBluetooth.FOLLOW
@@ -359,10 +364,16 @@ internal class AudioRecordEngine(
         suspend fun build(): ActualInput? {
             if (!holdFocus()) throw CaptureRefusedException(SESSION_REFUSED)
             wishBuiltIn()
-            val selection: InputSelection? = request.sources.microphoneInput
+            val selection: InputSelection? = request.openedInput
             var input: ActualInput? = null
             if (selection != null) {
-                val opened: MicrophoneRoute = routing.open(selection, request.deviceLoss, builtIn)
+                val opened: MicrophoneRoute = routing.open(
+                    selection,
+                    request.interruptions.inputLost,
+                    builtIn,
+                    request.sources.microphoneStart,
+                    request.reportsEveryLoss,
+                )
                 route = opened
                 val microphone = Track(index = 0, isMicrophone = true)
                 tracks.add(microphone)
@@ -589,6 +600,13 @@ internal class AudioRecordEngine(
             private var halting: MutableStateFlow<Boolean> = MutableStateFlow(false) // replaced by every start
             /** What the platform last said about silencing: only its end is news to the route. */
             private val wasSilenced: MutableStateFlow<Boolean> = MutableStateFlow(false)
+            /** Whether the recorder was told of a phone call. */
+            private val toldCall: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+            /** From API 29 a silenced input is a phone call's where the audio mode says so. */
+            private fun tellCall(calling: Boolean) {
+                if (toldCall.getAndUpdate { calling } != calling) emit(index, EngineEvent.InPhoneCall(calling))
+            }
             var effects: AttachedProcessing? = null
                 private set
             var encoding: PcmEncoding = PcmEncoding.INT16
@@ -694,9 +712,12 @@ internal class AudioRecordEngine(
                 val attached: AttachedProcessing? = effects
                 if (isMicrophone) {
                     wasSilenced.value = false
+                    toldCall.value = false
                     bestEffort {
                         record.setSilenceListener { silenced ->
+                            if (silenced && records.sdk >= 29) tellCall(records.isInCall())
                             emit(index, EngineEvent.Silenced(silenced))
+                            if (!silenced) tellCall(false)
                             if (silenced) route?.silenced()
                             // Told on every change of the record's configuration, not only when silencing ends.
                             if (wasSilenced.getAndUpdate { silenced } && !silenced) route?.unsilenced()
@@ -714,12 +735,14 @@ internal class AudioRecordEngine(
                 if (isMicrophone && bestEffort { record.isSilenced } == true) {
                     wasSilenced.compareAndSet(expect = false, update = true)
                     route?.silenced()
+                    tellCall(records.isInCall())
                     emit(index, EngineEvent.Silenced(true))
                     // It may have ended meanwhile, reported before the lines above: looked at again, so that neither
                     // the recording nor the route stays silenced.
                     if (bestEffort { record.isSilenced } == false) {
                         wasSilenced.value = false
                         emit(index, EngineEvent.Silenced(false))
+                        tellCall(false)
                         route?.unsilenced()
                     }
                 }
@@ -837,11 +860,17 @@ internal class AudioRecordEngine(
                  * looked at while the microphone is read.
                  */
                 private fun watchCall() {
-                    if (!isMicrophone || records.sdk >= 29) return
+                    if (!isMicrophone || records.sdk >= 29 && !wasSilenced.value) return
                     if (readsUntilCallCheck-- > 0) return
                     readsUntilCallCheck = CALL_CHECK_READS - 1
                     val calling: Boolean = records.isInCall()
+                    // A call can begin while something else already silences the input.
+                    if (records.sdk >= 29) {
+                        tellCall(calling)
+                        return
+                    }
                     if (inCall.getAndUpdate { calling } == calling) return
+                    emit(index, EngineEvent.InPhoneCall(calling))
                     val event: EngineEvent = if (calling) {
                         EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
                     } else {

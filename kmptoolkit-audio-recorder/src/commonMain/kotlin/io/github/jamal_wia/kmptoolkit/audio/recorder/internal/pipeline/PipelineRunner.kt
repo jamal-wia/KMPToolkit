@@ -3,8 +3,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioChunk
-import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
-import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionAction
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.LevelReading
 import io.github.jamal_wia.kmptoolkit.audio.recorder.LossCause
@@ -188,6 +187,7 @@ internal class PipelineRunner(
     private var recordedPreRoll: Long = 0
     private var restartGap: Long = 0
     private var interruptionGap: Boolean = false
+    private var inCall: Boolean = false
 
     private val position: Long get() = assemblers[0]?.position ?: 0L
 
@@ -313,8 +313,18 @@ internal class PipelineRunner(
             is EngineEvent.Interrupted -> if (!ignores(event.reason)) {
                 emit { RecordingEvent.Interrupted(request.id, it, event.reason) }
             }
-            EngineEvent.DeviceLost -> if (request.deviceLoss == DeviceLossPolicy.STOP) {
+            // A pause before the start is no pause, so there is nothing to tell.
+            EngineEvent.DeviceLost -> if (request.interruptions.inputLost == InterruptionAction.STOP ||
+                request.interruptions.inputLost == InterruptionAction.PAUSE && phase != Phase.Idle
+            ) {
                 emit { RecordingEvent.Interrupted(request.id, it, InterruptionReason.InputDeviceLost) }
+            }
+
+            is EngineEvent.InPhoneCall -> inCall = event.active
+
+            // Only before the start does it end the recording; later the pause for the loss has been told.
+            is EngineEvent.InputGone -> if (phase == Phase.Idle) {
+                emit { RecordingEvent.Interrupted(request.id, it, InterruptionReason.EngineDied(event.platformCode)) }
             }
 
             is EngineEvent.Died -> emit {
@@ -330,8 +340,8 @@ internal class PipelineRunner(
 
     /** A silenced microphone that does not end a recording which is not capturing is not an interruption. */
     private fun ignores(reason: InterruptionReason): Boolean =
-        reason == InterruptionReason.MicrophoneSilenced && request.interruption == InterruptionPolicy.STOP &&
-            phase != Phase.Running && phase != Phase.Buffering
+        reason == InterruptionReason.MicrophoneSilenced &&
+            request.interruptions.ruleFor(inCall) != InterruptionAction.CONTINUE && phase != Phase.Running && phase != Phase.Buffering
 
     private fun onBlock(block: FrameBlock) {
         when (phase) {

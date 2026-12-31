@@ -16,6 +16,19 @@ public abstract class AudioSources internal constructor() {
         }
 
     /**
+     * When the recording may begin if the microphone input is still coming up; null when not asked, which leaves the
+     * selection's own behaviour, and without a microphone.
+     *
+     * @since 8.1.0
+     */
+    public val microphoneStart: InputStart?
+        get() = when (this) {
+            is MicrophoneSources -> start
+            is CombinedSources -> microphone.start
+            else -> null
+        }
+
+    /**
      * Whose device audio is recorded; null without device audio and for platform sources (a projection, a broadcast),
      * which carry no scope.
      */
@@ -34,6 +47,13 @@ public abstract class AudioSources internal constructor() {
         /** The microphone through [input]; the system chooses by default. */
         public fun microphone(input: InputSelection = InputSelection.SystemDefault): AudioSources =
             MicrophoneSources(input)
+
+        /**
+         * The microphone through [input], which begins as [start] says.
+         *
+         * @since 8.1.0
+         */
+        public fun microphone(input: InputSelection, start: InputStart): AudioSources = MicrophoneSources(input, start)
 
         /** The device's own output as far as the platform allows; [scope] says whose audio. */
         public fun deviceAudio(scope: DeviceAudioScope): AudioSources = ScopedDeviceSources(scope)
@@ -56,10 +76,17 @@ public abstract class AudioSources internal constructor() {
     }
 }
 
-internal class MicrophoneSources(val input: InputSelection) : AudioSources() {
-    override fun equals(other: Any?): Boolean = other is MicrophoneSources && input == other.input
-    override fun hashCode(): Int = input.hashCode()
-    override fun toString(): String = "AudioSources.microphone($input)"
+internal class MicrophoneSources(val input: InputSelection, val start: InputStart? = null) : AudioSources() {
+    override fun equals(other: Any?): Boolean =
+        other is MicrophoneSources && input == other.input && start == other.start
+
+    override fun hashCode(): Int = 31 * input.hashCode() + (start?.hashCode() ?: 0)
+
+    override fun toString(): String = if (start == null) {
+        "AudioSources.microphone($input)"
+    } else {
+        "AudioSources.microphone($input, $start)"
+    }
 }
 
 /** Base of every source that carries what the device plays. */
