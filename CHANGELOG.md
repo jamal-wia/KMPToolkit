@@ -11,7 +11,7 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ### What you need now
 
-- **Android: `compileSdk` 37.1 or newer, for every artifact of the suite** (was 37.0). Compose 1.13 needs it, and
+- **Android: `compileSdk` 37.1 or newer, for every Android artifact of the suite** (was 37.0). Compose 1.13 needs it, and
   every Android library of the suite is now compiled with it and states it as its own minimum. With the Android Gradle
   plugin:
 
