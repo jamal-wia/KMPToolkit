@@ -101,6 +101,8 @@ order.
 
 ## Installation
 
+From 8.1.0, every Android artifact of the suite requires your app and libraries to compile with SDK 37.1 or newer.
+
 Add the BOM to align every module on one version, then pull in only what you use:
 
 ```kotlin
