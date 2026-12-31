@@ -59,6 +59,10 @@ gradlePlugin {
             id = "kmptoolkit.compose"
             implementationClass = "io.github.jamal_wia.kmptoolkit.buildlogic.ComposeConventionPlugin"
         }
+        register("composeSdk") {
+            id = "kmptoolkit.composesdk"
+            implementationClass = "io.github.jamal_wia.kmptoolkit.buildlogic.ComposeSdkConventionPlugin"
+        }
         register("publish") {
             id = "kmptoolkit.publish"
             implementationClass = "io.github.jamal_wia.kmptoolkit.buildlogic.PublishConventionPlugin"

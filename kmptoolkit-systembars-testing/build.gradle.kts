@@ -1,5 +1,7 @@
 plugins {
     id("kmptoolkit.library")
+    // kmptoolkit-systembars, an api dependency, brings Compose UI.
+    id("kmptoolkit.composesdk")
     id("kmptoolkit.publish")
     // For LibraryManifestTest: the no-permissions invariant is asserted against a real package
     // manager, which needs the Robolectric rig this convention plugin sets up.

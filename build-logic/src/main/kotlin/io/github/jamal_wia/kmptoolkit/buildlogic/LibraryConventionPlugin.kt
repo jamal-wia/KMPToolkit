@@ -68,11 +68,7 @@ class LibraryConventionPlugin : Plugin<Project> {
                 // The plugin creates exactly one Android target, named `android`, as it is applied;
                 // the module's own `kotlin { android { } }` block then only adds the namespace.
                 targets.withType<KotlinMultiplatformAndroidLibraryTarget>().configureEach {
-                    compileSdk {
-                        version = release(libs.intVersion("compileSdk")) {
-                            minorApiLevel = libs.intVersion("compileSdkMinor")
-                        }
-                    }
+                    compileSdk = libs.intVersion("compileSdk")
                     minSdk = libs.intVersion("minSdk")
                     // One level for Kotlin and Java: this plugin has no separate compileOptions.
                     compilerOptions {

@@ -24,7 +24,7 @@ kotlin {
         namespace = "io.github.jamal_wia.kmptoolkit.sample.lab"
         compileSdk {
             version = release(libs.versions.compileSdk.get().toInt()) {
-                minorApiLevel = libs.versions.compileSdkMinor.get().toInt()
+                minorApiLevel = libs.versions.composeCompileSdkMinor.get().toInt()
             }
         }
         minSdk = libs.versions.minSdk.get().toInt()

@@ -386,7 +386,7 @@ one does not rediscover them:
   ships SDK 36 and 37 images, but Compose UI tests fail on them with `NoSuchMethodException:
   android.hardware.input.InputManager.getInstance()`, and every SDK 36+ run additionally needs
   `--add-exports=java.base/jdk.internal.access=ALL-UNNAMED` on the test JVM. The default is
-  `compileSdk` 37.1, so an unpinned test lands on exactly that.
+  `compileSdk` 37 (37.1 in the Compose modules), so an unpinned test lands on exactly that.
 - Compose dependencies come from the version catalog (`libs.compose.runtime`, `libs.compose.ui`,
   `libs.compose.ui.test`, …), not from the Compose Gradle plugin's `compose.*` aliases, which are
   deprecated since Compose Multiplatform 1.10. The catalog's `compose.ui.test` also needs no
