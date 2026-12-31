@@ -22,7 +22,11 @@ val publishedVersion: String = providers.gradleProperty("kmptoolkit.version").ge
 kotlin {
     android {
         namespace = "io.github.jamal_wia.kmptoolkit.sample.lab"
-        compileSdk = libs.versions.compileSdk.get().toInt()
+        compileSdk {
+            version = release(libs.versions.compileSdk.get().toInt()) {
+                minorApiLevel = libs.versions.compileSdkMinor.get().toInt()
+            }
+        }
         minSdk = libs.versions.minSdk.get().toInt()
         compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
     }
@@ -114,7 +118,6 @@ kotlin {
         }
         getByName("desktopMain") {
             dependencies {
-                implementation(compose.desktop.currentOs)
                 // Desktop only: Android and iOS encode Opus with the system's codec.
                 if (usePublishedArtifacts) {
                     implementation("io.github.jamal-wia:kmptoolkit-audio-recorder-opus:$publishedVersion")

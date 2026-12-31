@@ -2,20 +2,21 @@
 # --- Toolchain ---
 agp = "9.5.3"
 kotlin = "2.5.0"
-composeMultiplatform = "1.12.2"
-# Compose Multiplatform's material3 is versioned on its own line, not with the CMP version. It is held
-# together with Compose Multiplatform: material3 1.13.0 belongs to Compose 1.13, which needs
-# compileSdk 37.1 from every consumer (kmptoolkit-logging-overlay).
-composeMaterial3 = "1.9.0"
+composeMultiplatform = "1.13.0"
+# Compose Multiplatform's material3 is versioned on its own line, so it is stated apart from the CMP
+# version and moved together with it: material3 1.13.0 is the one released with Compose Multiplatform 1.13.0.
+composeMaterial3 = "1.13.0"
 mavenPublish = "0.37.0"
 
 # --- SDK levels — single source of truth, read via libs.versions.compileSdk / .minSdk ---
+# Compose 1.13 needs API 37.1, a minor release: the major and minor levels are stated apart.
 compileSdk = "37"
+compileSdkMinor = "1"
 minSdk = "24"
 
 # --- Kotlinx ---
 coroutines = "1.11.0"
-datetime = "0.8.0"
+datetime = "0.9.1"
 
 # --- AndroidX (consumed by kmptoolkit-platform, -permission, -notification, -biometric, -uploader, sample) ---
 coreKtx = "1.20.0"
@@ -34,7 +35,7 @@ androidxSqlite = "2.7.1"
 # --- Classic Jetpack Compose BOM: the sample app, plus the androidHostTest source sets of five
 # library modules (video-player-compose, hardware-keys, language-compose, systembars,
 # logging-overlay), which pull in the androidx ui-test artifacts it versions ---
-composeBom = "2026.09.00"
+composeBom = "2026.12.00"
 
 # --- Test tooling ---
 junit = "4.13.2"

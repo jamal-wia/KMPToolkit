@@ -56,9 +56,6 @@ kotlin {
             kotlin.srcDir("src/uiTest/kotlin")
             dependencies {
                 implementation(libs.compose.ui.test)
-                // The Skia runtime runComposeUiTest renders through on desktop. Test-only, and for
-                // the machine running the tests — nothing here reaches a published artifact.
-                implementation(compose.desktop.currentOs)
             }
         }
     }
