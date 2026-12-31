@@ -19,13 +19,6 @@ kmptoolkitPublish {
 kotlin {
     android {
         namespace = "io.github.jamal_wia.kmptoolkit.permission.compose"
-        // Compiled with 37.1 for the Compose UI of its host tests alone. What it ships needs only the Compose
-        // runtime, so consumers are asked for the same level as by the modules without Compose.
-        aarMetadata {
-            minCompileSdk {
-                version = release(libs.versions.compileSdk.get().toInt())
-            }
-        }
     }
 
     // No jvm(): kmptoolkit-permission has none.

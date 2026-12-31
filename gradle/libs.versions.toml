@@ -9,11 +9,9 @@ composeMaterial3 = "1.13.0"
 mavenPublish = "0.37.0"
 
 # --- SDK levels — single source of truth, read via libs.versions.compileSdk / .minSdk ---
-# Compiling against compileSdk is what every Android library demands of its consumers. Compose UI 1.13 needs the minor
-# release 37.1, so composeCompileSdkMinor is added only to the modules that bring it (kmptoolkit.composesdk) and to the
-# sample; every other library stays on 37.0.
+# Compose 1.13 needs API 37.1, a minor release: the major and minor levels are stated apart.
 compileSdk = "37"
-composeCompileSdkMinor = "1"
+compileSdkMinor = "1"
 minSdk = "24"
 
 # --- Kotlinx ---

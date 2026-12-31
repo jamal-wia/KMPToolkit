@@ -10,7 +10,7 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
     namespace = "io.github.jamal_wia.kmptoolkit.sample"
     compileSdk {
         version = release(libs.versions.compileSdk.get().toInt()) {
-            minorApiLevel = libs.versions.composeCompileSdkMinor.get().toInt()
+            minorApiLevel = libs.versions.compileSdkMinor.get().toInt()
         }
     }
 
