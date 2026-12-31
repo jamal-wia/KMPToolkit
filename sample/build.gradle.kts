@@ -8,7 +8,11 @@ plugins {
 // typed to the legacy BaseAppModuleExtension, which AGP 9 deprecates.
 extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
     namespace = "io.github.jamal_wia.kmptoolkit.sample"
-    compileSdk = libs.versions.compileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.compileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.compileSdkMinor.get().toInt()
+        }
+    }
 
     defaultConfig {
         applicationId = "io.github.jamal_wia.kmptoolkit.sample"

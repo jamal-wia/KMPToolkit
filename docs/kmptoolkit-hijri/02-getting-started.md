@@ -33,10 +33,11 @@ import io.github.jamal_wia.kmptoolkit.hijri.HijriDate
 import io.github.jamal_wia.kmptoolkit.hijri.toHijriDate
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.todayIn
 import kotlin.time.Clock
 
-val today: LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
+val today: LocalDate = Clock.System.todayIn(TimeZoneContext.System.currentTimeZone())
 val hijri: HijriDate = today.toHijriDate()
 
 println("${hijri.dayOfMonth}/${hijri.month}/${hijri.year}")   // 5/4/1448
@@ -69,7 +70,7 @@ The conversion is date-to-date. Which civil day it currently is depends on a tim
 decision is yours:
 
 ```kotlin
-val zone: TimeZone = TimeZone.currentSystemDefault()
+val zone: TimeZone = TimeZoneContext.System.currentTimeZone()
 val hijriHere: HijriDate = Clock.System.todayIn(zone).toHijriDate()
 ```
 

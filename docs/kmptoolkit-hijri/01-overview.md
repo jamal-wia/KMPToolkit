@@ -3,7 +3,7 @@
 Two symbols: a `HijriDate` value, and a `LocalDate.toHijriDate()` that fills it in.
 
 ```kotlin
-val today: LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
+val today: LocalDate = Clock.System.todayIn(TimeZoneContext.System.currentTimeZone())
 val hijri: HijriDate = today.toHijriDate()   // HijriDate(year = 1448, month = 4, dayOfMonth = 5)
 ```
 
