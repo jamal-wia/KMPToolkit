@@ -9,6 +9,34 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ## [8.1.0] - <date at release>
 
+### What you need now
+
+- **Android: `compileSdk` 37.1 or newer, for every artifact of the suite** (was 37.0). Compose 1.13 needs it, and
+  every Android library of the suite is now compiled with it and states it as its own minimum. With the Android Gradle
+  plugin:
+
+  ```kotlin
+  compileSdk {
+      version = release(37) {
+          minorApiLevel = 1
+      }
+  }
+  ```
+
+  The minimum Android Gradle plugin (9.1.0), `minSdk` (24) and `targetSdk` choice are unchanged.
+- iOS and desktop: the minimum Kotlin and Xcode versions are those of 8.0.0.
+
+### Changed
+
+- Compose Multiplatform 1.13.0 (was 1.12.2) in the Compose modules, and Compose Multiplatform material3 1.13.0 (was
+  1.9.0) in `kmptoolkit-logging-overlay`. Compose 1.13 has breaking changes of its own, listed in its
+  [release notes](https://github.com/JetBrains/compose-multiplatform/releases/tag/v1.13.0).
+- `kmptoolkit-hijri` brings `kotlinx-datetime` 0.9.1 (was 0.8.0). Its own API is unchanged. If your code uses
+  `kotlinx-datetime` directly, read the
+  [0.9.0 changes](https://github.com/Kotlin/kotlinx-datetime/releases): among them, `TimeZone.currentSystemDefault()`
+  and `TimeZone.of` are deprecated in favour of `TimeZoneContext.System`, `TimeZone.toString()` no longer returns the
+  bare identifier, and `LocalDateTime.toInstant(timeZone)` without a `TransitionHandler` is deprecated.
+
 ### Fixed
 
 - `kmptoolkit-audio-recorder` (iOS 17 and newer): unplugging or losing a headset no longer ends a recording. The
