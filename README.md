@@ -101,7 +101,8 @@ order.
 
 ## Installation
 
-From 8.1.0, every Android artifact of the suite requires your app and libraries to compile with SDK 37.1 or newer.
+From 8.1.0, every Android artifact of the suite requires your app and libraries to compile with SDK 37.1 or newer
+([how to set it](docs/02-platform-setup.md#compilesdk)).
 
 Add the BOM to align every module on one version, then pull in only what you use:
 

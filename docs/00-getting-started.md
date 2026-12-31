@@ -4,6 +4,8 @@ This walks through the first integration of KMPToolkit into a Kotlin Multiplatfo
 zero to a compiling example. It does not cover any one module in depth — that's what each module's
 own `docs/<module>/02-getting-started.md` is for.
 
+Android modules need `compileSdk` 37.1; see [platform setup](02-platform-setup.md#compilesdk).
+
 ## 1. Add the BOM
 
 The BOM pins a matching version for every `kmptoolkit-*` artifact, so you never have to track
